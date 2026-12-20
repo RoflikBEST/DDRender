@@ -245,7 +245,7 @@ void *CGameClient::TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn)
 			// }
 		}
 
-		if(Conn != g_Config.m_ClDummy)
+		if(Conn != IClient::CONN_MAIN)
 			return nullptr;
 
 		if(pMsg7->m_Silent == 0)
@@ -355,71 +355,6 @@ void *CGameClient::TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn)
 		*pMsgId = NETMSGTYPE_SV_VOTECLEAROPTIONS;
 		return s_aRawMsg;
 	}
-	else if(*pMsgId == protocol7::NETMSGTYPE_SV_VOTEOPTIONADD)
-	{
-		*pMsgId = NETMSGTYPE_SV_VOTEOPTIONADD;
-		protocol7::CNetMsg_Sv_VoteOptionAdd *pMsg7 = (protocol7::CNetMsg_Sv_VoteOptionAdd *)pRawMsg;
-		::CNetMsg_Sv_VoteOptionAdd *pMsg = (::CNetMsg_Sv_VoteOptionAdd *)s_aRawMsg;
-		pMsg->m_pDescription = pMsg7->m_pDescription;
-		return s_aRawMsg;
-	}
-	else if(*pMsgId == protocol7::NETMSGTYPE_SV_VOTEOPTIONREMOVE)
-	{
-		*pMsgId = NETMSGTYPE_SV_VOTEOPTIONREMOVE;
-		protocol7::CNetMsg_Sv_VoteOptionRemove *pMsg7 = (protocol7::CNetMsg_Sv_VoteOptionRemove *)pRawMsg;
-		::CNetMsg_Sv_VoteOptionRemove *pMsg = (::CNetMsg_Sv_VoteOptionRemove *)s_aRawMsg;
-		pMsg->m_pDescription = pMsg7->m_pDescription;
-		return s_aRawMsg;
-	}
-	else if(*pMsgId == protocol7::NETMSGTYPE_SV_VOTEOPTIONLISTADD)
-	{
-		::CNetMsg_Sv_VoteOptionListAdd *pMsg = (::CNetMsg_Sv_VoteOptionListAdd *)s_aRawMsg;
-		int NumOptions = pUnpacker->GetInt();
-		if(NumOptions > 14)
-		{
-			for(int i = 0; i < NumOptions; i++)
-			{
-				const char *pDescription = pUnpacker->GetString(CUnpacker::SANITIZE_CC);
-				if(pUnpacker->Error())
-					continue;
-
-				m_Voting.AddOption(pDescription);
-			}
-			// 0.7 can send more vote options than
-			// the 0.6 protocol fit
-			// in that case we do not translate it but just
-			// reimplement what 0.6 would do
-			return nullptr;
-		}
-		pMsg->m_NumOptions = 0;
-		for(int i = 0; i < NumOptions; i++)
-		{
-			const char *pDescription = pUnpacker->GetString(CUnpacker::SANITIZE_CC);
-			if(pUnpacker->Error())
-				continue;
-
-			pMsg->m_NumOptions++;
-			switch(i)
-			{
-			case 0: (pMsg->m_pDescription0 = pDescription); break;
-			case 1: (pMsg->m_pDescription1 = pDescription); break;
-			case 2: (pMsg->m_pDescription2 = pDescription); break;
-			case 3: (pMsg->m_pDescription3 = pDescription); break;
-			case 4: (pMsg->m_pDescription4 = pDescription); break;
-			case 5: (pMsg->m_pDescription5 = pDescription); break;
-			case 6: (pMsg->m_pDescription6 = pDescription); break;
-			case 7: (pMsg->m_pDescription7 = pDescription); break;
-			case 8: (pMsg->m_pDescription8 = pDescription); break;
-			case 9: (pMsg->m_pDescription9 = pDescription); break;
-			case 10: (pMsg->m_pDescription10 = pDescription); break;
-			case 11: (pMsg->m_pDescription11 = pDescription); break;
-			case 12: (pMsg->m_pDescription12 = pDescription); break;
-			case 13: (pMsg->m_pDescription13 = pDescription); break;
-			case 14: (pMsg->m_pDescription14 = pDescription);
-			}
-		}
-		return s_aRawMsg;
-	}
 	else if(*pMsgId == protocol7::NETMSGTYPE_SV_VOTESET)
 	{
 		*pMsgId = NETMSGTYPE_SV_VOTESET;
@@ -469,37 +404,16 @@ void *CGameClient::TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn)
 				m_Chat.AddLine(-1, 0, aBuf);
 				break;
 			case protocol7::VOTE_END_ABORT:
-				m_Voting.OnReset();
 				m_Chat.AddLine(-1, 0, "Vote aborted");
 				break;
 			case protocol7::VOTE_END_PASS:
-				m_Voting.OnReset();
 				m_Chat.AddLine(-1, 0, pMsg7->m_ClientId == -1 ? "Admin forced vote yes" : "Vote passed");
 				break;
 			case protocol7::VOTE_END_FAIL:
-				m_Voting.OnReset();
 				m_Chat.AddLine(-1, 0, pMsg7->m_ClientId == -1 ? "Admin forced vote no" : "Vote failed");
 			}
 		}
 
-		return s_aRawMsg;
-	}
-	else if(*pMsgId == protocol7::NETMSGTYPE_SV_VOTESTATUS)
-	{
-		*pMsgId = NETMSGTYPE_SV_VOTESTATUS;
-		protocol7::CNetMsg_Sv_VoteStatus *pMsg7 = (protocol7::CNetMsg_Sv_VoteStatus *)pRawMsg;
-		::CNetMsg_Sv_VoteStatus *pMsg = (::CNetMsg_Sv_VoteStatus *)s_aRawMsg;
-
-		pMsg->m_Yes = pMsg7->m_Yes;
-		pMsg->m_No = pMsg7->m_No;
-		pMsg->m_Pass = pMsg7->m_Pass;
-		pMsg->m_Total = pMsg7->m_Total;
-
-		return s_aRawMsg;
-	}
-	else if(*pMsgId == protocol7::NETMSGTYPE_SV_READYTOENTER)
-	{
-		*pMsgId = NETMSGTYPE_SV_READYTOENTER;
 		return s_aRawMsg;
 	}
 	else if(*pMsgId == protocol7::NETMSGTYPE_SV_CLIENTDROP)
@@ -516,7 +430,7 @@ void *CGameClient::TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn)
 		if(pMsg7->m_Silent)
 			return nullptr;
 
-		if(Conn != g_Config.m_ClDummy)
+		if(Conn != IClient::CONN_MAIN)
 			return nullptr;
 
 		static char s_aBuf[128];
@@ -557,7 +471,7 @@ void *CGameClient::TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn)
 		if(pMsg7->m_Silent || pMsg7->m_Local)
 			return nullptr;
 
-		if(Conn != g_Config.m_ClDummy)
+		if(Conn != IClient::CONN_MAIN)
 			return nullptr;
 
 		DoTeamChangeMessage7(
@@ -640,7 +554,7 @@ void *CGameClient::TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn)
 		auto SendChat = [Conn, GameMsgId, this](const char *pText) -> void {
 			if(GameMsgId != protocol7::GAMEMSG_TEAM_BALANCE_VICTIM && GameMsgId != protocol7::GAMEMSG_SPEC_INVALIDID)
 			{
-				if(Conn != g_Config.m_ClDummy)
+				if(Conn != IClient::CONN_MAIN)
 					return;
 			}
 			m_Chat.AddLine(-1, 0, pText);
@@ -677,11 +591,11 @@ void *CGameClient::TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn)
 			switch(GameMsgId)
 			{
 			case protocol7::GAMEMSG_CTF_DROP:
-				if(Conn == g_Config.m_ClDummy)
+				if(Conn == IClient::CONN_MAIN)
 					m_Sounds.Enqueue(CSounds::CHN_GLOBAL, SOUND_CTF_DROP);
 				break;
 			case protocol7::GAMEMSG_CTF_RETURN:
-				if(Conn == g_Config.m_ClDummy)
+				if(Conn == IClient::CONN_MAIN)
 					m_Sounds.Enqueue(CSounds::CHN_GLOBAL, SOUND_CTF_RETURN);
 				break;
 			case protocol7::GAMEMSG_TEAM_ALL:
@@ -709,7 +623,7 @@ void *CGameClient::TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn)
 			}
 			break;
 			case protocol7::GAMEMSG_CTF_GRAB:
-				if(Conn == g_Config.m_ClDummy)
+				if(Conn == IClient::CONN_MAIN)
 					m_Sounds.Enqueue(CSounds::CHN_GLOBAL, SOUND_CTF_GRAB_EN);
 				break;
 			case protocol7::GAMEMSG_GAME_PAUSED:
@@ -720,7 +634,7 @@ void *CGameClient::TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn)
 			}
 			break;
 			case protocol7::GAMEMSG_CTF_CAPTURE:
-				if(Conn == g_Config.m_ClDummy)
+				if(Conn == IClient::CONN_MAIN)
 					m_Sounds.Enqueue(CSounds::CHN_GLOBAL, SOUND_CTF_CAPTURE);
 				int ClientId = std::clamp(aParaI[1], 0, MAX_CLIENTS - 1);
 				m_aStats[ClientId].m_FlagCaptures++;

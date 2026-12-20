@@ -19,13 +19,8 @@ def read_plist(path):
 #   dmgbuild -s settings.py -D app=/path/to/My.app "My Application" MyApp.dmg
 
 # .. Useful stuff ..............................................................
-server_enabled = 'server' in defines
-
-application_client = defines.get('client', 'DDNet.app')
+application_client = defines.get('client', 'DDRender.app')
 appname_client = os.path.basename(application_client)
-if server_enabled:
-	application_server = defines.get('server', 'DDNet-Server.app')
-	appname_server = os.path.basename(application_server)
 
 def icon_from_app(app_path):
 	plist_path = os.path.join(app_path, 'Contents', 'Info.plist')
@@ -40,10 +35,10 @@ def icon_from_app(app_path):
 # .. Basics ....................................................................
 
 # Uncomment to override the output filename
-# filename = 'DDNet.dmg'
+# filename = 'DDRender.dmg'
 
 # Uncomment to override the output volume name
-# volume_name = 'DDNet'
+# volume_name = 'DDRender'
 
 # Volume format (see hdiutil create -help)
 format = defines.get('format', 'ULMO')
@@ -53,8 +48,6 @@ size = defines.get('size', None)
 
 # Files to include
 files = [ application_client ]
-if server_enabled:
-	files.append(application_server)
 
 # Symlinks to create
 symlinks = { 'Applications': '/Applications' }
@@ -64,8 +57,6 @@ symlinks = { 'Applications': '/Applications' }
 
 # Files to hide the extension of
 hide_extension = [ appname_client ]
-if server_enabled:
-	hide_extension.append(appname_server)
 
 # Volume icon
 #
@@ -78,17 +69,11 @@ if server_enabled:
 badge_icon = icon_from_app(application_client)
 
 # Where to put the icons
-if server_enabled:
-	icon_locations = {
-		appname_client: (128, 288),
-		appname_server: (272, 288),
-		'Applications': (512, 288)
-	}
-else:
-	icon_locations = {
-		appname_client: (200, 288),
-		'Applications': (440, 288)
-	}
+icon_locations = {
+	appname_client: (200, 288),
+	'Applications': (440, 288)
+}
+
 
 # .. Window configuration ......................................................
 

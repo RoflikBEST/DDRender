@@ -19,8 +19,20 @@
 
 #include "compression.h"
 #include "demo.h"
-#include "network.h"
+#include "huffman.h"
 #include "snapshot.h"
+
+// Demo chunks use DDNet's fixed Huffman table. Initialize it independently
+// of the engine so tools, tests and the player all decode the same format.
+static const CHuffman &DemoHuffman()
+{
+	struct CDemoHuffman : public CHuffman
+	{
+		CDemoHuffman() { Init(); }
+	};
+	static const CDemoHuffman s_Codec;
+	return s_Codec;
+}
 
 const CUuid SHA256_EXTENSION =
 	{{0x6b, 0xe6, 0xda, 0x4a, 0xce, 0xbd, 0x38, 0x0c,
@@ -277,7 +289,7 @@ bool CDemoRecorder::Write(int Type, const void *pData, int Size)
 	if(Size < 0)
 		return false;
 
-	Size = CNetBase::Compress(aBuffer, Size, aBuffer2, sizeof(aBuffer2)); // buffer -> buffer2
+	Size = DemoHuffman().Compress(aBuffer, Size, aBuffer2, sizeof(aBuffer2)); // buffer -> buffer2
 	if(Size < 0)
 		return false;
 
@@ -677,7 +689,7 @@ void CDemoPlayer::DoTick()
 				break;
 			}
 
-			DataSize = CNetBase::Decompress(m_aCompressedSnapshotData, ChunkSize, m_aDecompressedSnapshotData, sizeof(m_aDecompressedSnapshotData));
+			DataSize = DemoHuffman().Decompress(m_aCompressedSnapshotData, ChunkSize, m_aDecompressedSnapshotData, sizeof(m_aDecompressedSnapshotData));
 			if(DataSize < 0)
 			{
 				Stop("Error during network decompression");
@@ -1398,15 +1410,27 @@ bool CDemoEditor::Slice(const char *pDemo, const char *pDst, int StartTick, int 
 	if(!Sha256.has_value())
 	{
 		log_error_color(DEMO_PRINT_COLOR, "demo/slice", "Failed to start demo slicing because map SHA256 could not be determined.");
+		DemoPlayer.Stop();
 		return false;
 	}
 
 	CDemoRecorder DemoRecorder(DemoPlayer.IsSixup() ? m_pSnapshotDeltaSixup : m_pSnapshotDelta);
 	unsigned char *pMapData = DemoPlayer.GetMapData(m_pStorage);
-	const int Result = DemoRecorder.Start(m_pStorage, pDst, pInfo->m_Header.m_aNetversion, pMapInfo->m_aName, Sha256.value(), pMapInfo->m_Crc, pInfo->m_Header.m_aType, pMapInfo->m_Size, pMapData, nullptr, pfnFilter, pUser) == -1;
+	// Keep the previous file intact until the cut has been written successfully.
+	char aTempPath[IO_MAX_PATH_LENGTH];
+	IStorage::FormatTmpPath(aTempPath, sizeof(aTempPath), pDst);
+	if(!str_endswith(aTempPath, ".tmp") || m_pStorage->FileExists(aTempPath, IStorage::TYPE_SAVE))
+	{
+		free(pMapData);
+		DemoPlayer.Stop();
+		return false;
+	}
+	const int Result = DemoRecorder.Start(m_pStorage, aTempPath, pInfo->m_Header.m_aNetversion, pMapInfo->m_aName, Sha256.value(), pMapInfo->m_Crc, pInfo->m_Header.m_aType, pMapInfo->m_Size, pMapData, nullptr, pfnFilter, pUser);
 	free(pMapData);
 	if(Result != 0)
 	{
+		if(m_pStorage->FileExists(aTempPath, IStorage::TYPE_SAVE))
+			m_pStorage->RemoveFile(aTempPath, IStorage::TYPE_SAVE);
 		DemoPlayer.Stop();
 		return false;
 	}
@@ -1438,7 +1462,17 @@ bool CDemoEditor::Slice(const char *pDemo, const char *pDst, int StartTick, int 
 		}
 	}
 
+	const bool Success = DemoPlayer.ErrorMessage()[0] == '\0';
 	DemoPlayer.Stop();
-	DemoRecorder.Stop(IDemoRecorder::EStopMode::KEEP_FILE);
+	if(!Success)
+	{
+		DemoRecorder.Stop(IDemoRecorder::EStopMode::REMOVE_FILE);
+		return false;
+	}
+	if(DemoRecorder.Stop(IDemoRecorder::EStopMode::KEEP_FILE, pDst) != 0)
+	{
+		m_pStorage->RemoveFile(aTempPath, IStorage::TYPE_SAVE);
+		return false;
+	}
 	return true;
 }

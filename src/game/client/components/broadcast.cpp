@@ -32,7 +32,7 @@ void CBroadcast::OnWindowResize()
 
 void CBroadcast::OnRender()
 {
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
 	RenderServerBroadcast();
@@ -48,7 +48,7 @@ void CBroadcast::RenderServerBroadcast()
 		return;
 	}
 
-	const float SecondsRemaining = (m_BroadcastTick - Client()->GameTick(g_Config.m_ClDummy)) / (float)Client()->GameTickSpeed();
+	const float SecondsRemaining = (m_BroadcastTick - Client()->GameTick(IClient::CONN_MAIN)) / (float)Client()->GameTickSpeed();
 	if(SecondsRemaining <= 0.0f)
 	{
 		TextRender()->DeleteTextContainer(m_TextContainerIndex);
@@ -93,7 +93,7 @@ void CBroadcast::OnMessage(int MsgType, void *pRawMsg)
 void CBroadcast::DoBroadcast(const char *pText)
 {
 	str_copy(m_aBroadcastText, pText);
-	m_BroadcastTick = Client()->GameTick(g_Config.m_ClDummy) + Client()->GameTickSpeed() * 10;
+	m_BroadcastTick = Client()->GameTick(IClient::CONN_MAIN) + Client()->GameTickSpeed() * 10;
 	m_BroadcastRenderOffset = -1.0f;
 	TextRender()->DeleteTextContainer(m_TextContainerIndex);
 

@@ -32,7 +32,6 @@
 #include "components/binds.h"
 #include "components/broadcast.h"
 #include "components/camera.h"
-#include "components/censor.h"
 #include "components/chat.h"
 #include "components/console.h"
 #include "components/controls.h"
@@ -40,16 +39,13 @@
 #include "components/damageind.h"
 #include "components/debughud.h"
 #include "components/effects.h"
-#include "components/emoticon.h"
 #include "components/flow.h"
 #include "components/freezebars.h"
-#include "components/ghost.h"
 #include "components/hud.h"
 #include "components/important_alert.h"
 #include "components/infomessages.h"
 #include "components/items.h"
 #include "components/key_binder.h"
-#include "components/local_server.h"
 #include "components/mapimages.h"
 #include "components/maplayers.h"
 #include "components/mapsounds.h"
@@ -60,15 +56,12 @@
 #include "components/nameplates.h"
 #include "components/particles.h"
 #include "components/players.h"
-#include "components/race_demo.h"
 #include "components/scoreboard.h"
 #include "components/skins.h"
 #include "components/skins7.h"
 #include "components/sounds.h"
 #include "components/spectator.h"
 #include "components/statboard.h"
-#include "components/touch_controls.h"
-#include "components/voting.h"
 
 #include <memory>
 #include <vector>
@@ -154,7 +147,6 @@ public:
 	CInfoMessages m_InfoMessages;
 	CCamera m_Camera;
 	CChat m_Chat;
-	CCensor m_Censor;
 	CMotd m_Motd;
 	CBroadcast m_Broadcast;
 	CGameConsole m_GameConsole;
@@ -174,10 +166,7 @@ public:
 	CScoreboard m_Scoreboard;
 	CStatboard m_Statboard;
 	CSounds m_Sounds;
-	CEmoticon m_Emoticon;
 	CDamageInd m_DamageInd;
-	CTouchControls m_TouchControls;
-	CVoting m_Voting;
 	CSpectator m_Spectator;
 	CMultiView m_MultiView;
 
@@ -193,10 +182,6 @@ public:
 	CMenuBackground m_MenuBackground;
 
 	CMapSounds m_MapSounds;
-
-	CRaceDemo m_RaceDemo;
-	CGhost m_Ghost;
-	CLocalServer m_LocalServer;
 
 private:
 	std::vector<class CComponent *> m_vpAll;
@@ -215,16 +200,6 @@ private:
 	class IConsole *m_pConsole;
 	class IStorage *m_pStorage;
 	class IDemoPlayer *m_pDemoPlayer;
-	class IFavorites *m_pFavorites;
-	class IServerBrowser *m_pServerBrowser;
-	class IEditor *m_pEditor;
-	class IFriends *m_pFriends;
-	class IFriends *m_pFoes;
-	class IDiscord *m_pDiscord;
-#if defined(CONF_AUTOUPDATE)
-	class IUpdater *m_pUpdater;
-#endif
-	class IHttp *m_pHttp;
 
 	CLayers m_Layers;
 	CCollision m_Collision;
@@ -234,32 +209,16 @@ private:
 	void ProcessEvents();
 	void UpdatePositions();
 
-	int m_EditorMovementDelay = 5;
-	void UpdateEditorIngameMoved();
-
-	int m_PredictedTick;
-	int m_aLastNewPredictedTick[NUM_DUMMIES];
-
 	int m_LastRoundStartTick;
-	int m_LastRaceTick;
 
 	int m_LastFlagCarrierRed;
 	int m_LastFlagCarrierBlue;
 
-	int m_aCheckInfo[NUM_DUMMIES];
-
 	char m_aDDNetVersionStr[64];
 
-	static void ConTeam(IConsole::IResult *pResult, void *pUserData);
-	static void ConKill(IConsole::IResult *pResult, void *pUserData);
-	static void ConReadyChange7(IConsole::IResult *pResult, void *pUserData);
-
 	static void ConchainLanguageUpdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
-	static void ConchainSpecialInfoupdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
-	static void ConchainSpecialDummyInfoupdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainRefreshSkins(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainRefreshEventSkins(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
-	static void ConchainSpecialDummy(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 
 	static void ConTuneParam(IConsole::IResult *pResult, void *pUserData);
 	static void ConTuneZone(IConsole::IResult *pResult, void *pUserData);
@@ -268,10 +227,6 @@ private:
 	static void ConchainMenuMap(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 
 	static std::function<bool(int, int, int, int)> GetScoreComparator(bool TimeScore, bool ReceivedMillisecondFinishTimes, bool Race7);
-
-	// only used in OnPredict
-	vec2 m_aLastPos[MAX_CLIENTS];
-	bool m_aLastActive[MAX_CLIENTS];
 
 	// only used in OnNewSnapshot
 	bool m_GameOver = false;
@@ -291,28 +246,12 @@ public:
 	class IConsole *Console() { return m_pConsole; }
 	class ITextRender *TextRender() const { return m_pTextRender; }
 	class IDemoPlayer *DemoPlayer() const { return m_pDemoPlayer; }
-	class IDemoRecorder *DemoRecorder(int Recorder) const { return Client()->DemoRecorder(Recorder); }
-	class IFavorites *Favorites() const { return m_pFavorites; }
-	class IServerBrowser *ServerBrowser() const { return m_pServerBrowser; }
 	class CRenderTools *RenderTools() { return &m_RenderTools; }
 	class CRenderMap *RenderMap() { return &m_RenderMap; }
 	class CLayers *Layers() { return &m_Layers; }
 	CCollision *Collision() { return &m_Collision; }
 	const CCollision *Collision() const { return &m_Collision; }
 	const CRaceHelper *RaceHelper() const { return &m_RaceHelper; }
-	class IEditor *Editor() { return m_pEditor; }
-	class IFriends *Friends() { return m_pFriends; }
-	class IFriends *Foes() { return m_pFoes; }
-#if defined(CONF_AUTOUPDATE)
-	class IUpdater *Updater()
-	{
-		return m_pUpdater;
-	}
-#endif
-	class IHttp *Http()
-	{
-		return m_pHttp;
-	}
 
 	int NetobjNumCorrections()
 	{
@@ -322,7 +261,6 @@ public:
 
 	bool m_SuppressEvents;
 	bool m_NewTick;
-	bool m_NewPredictedTick;
 	int m_aFlagDropTick[2];
 
 	enum
@@ -337,17 +275,6 @@ public:
 	int m_DemoSpecId;
 
 	vec2 m_LocalCharacterPos;
-
-	/**
-	 * Our prediction for the local character at tick
-	 * `IClient::PredGameTick() - 1`.
-	 */
-	CCharacterCore m_PredictedPrevChar;
-	/**
-	 * Our prediction for the local character at tick
-	 * `IClient::PredGameTick()`.
-	 */
-	CCharacterCore m_PredictedChar;
 
 	// snap pointers
 	class CSnapState
@@ -417,8 +344,6 @@ public:
 	int m_aExpectingTuningForZone[NUM_DUMMIES]; // tunezone changed, waiting for tuning for that zone
 	int m_aExpectingTuningSince[NUM_DUMMIES]; // how many snaps received since tunezone changed
 	CTuningParams m_aTuning[NUM_DUMMIES]; // current local player tuning, only what the player/dummy has
-
-	std::bitset<RECORDER_MAX> m_ActiveRecordings;
 
 	// spectate cursor data
 	class CCursorInfo
@@ -492,8 +417,7 @@ public:
 		bool m_DeepFrozen;
 		bool m_LiveFrozen;
 
-		CCharacterCore m_Predicted;
-		CCharacterCore m_PrevPredicted;
+		CCharacterCore m_CharacterCore;
 
 		std::shared_ptr<CManagedTeeRenderInfo> m_pSkinInfo = nullptr; // this is what the server reports
 		CTeeRenderInfo m_RenderInfo; // this is what we use
@@ -502,8 +426,6 @@ public:
 		bool m_Active;
 		bool m_ChatIgnore;
 		bool m_EmoticonIgnore;
-		bool m_Friend;
-		bool m_Foe;
 
 		int m_AuthLevel;
 		bool m_Afk;
@@ -519,16 +441,10 @@ public:
 		CNetObj_Character m_Snapped;
 		CNetObj_Character m_Evolved;
 
-		CNetMsg_Sv_PreInput m_aPreInputs[200];
-
 		// rendered characters
 		CNetObj_Character m_RenderCur;
 		CNetObj_Character m_RenderPrev;
 		vec2 m_RenderPos;
-		bool m_IsPredicted;
-		bool m_IsPredictedLocal;
-		int64_t m_aSmoothStart[2];
-		int64_t m_aSmoothLen[2];
 		vec2 m_aPredPos[200];
 		int m_aPredTick[200];
 		bool m_SpecCharPresent;
@@ -608,32 +524,23 @@ public:
 	size_t ComponentCount() const { return m_vpAll.size(); }
 
 	// hooks
-	void OnConnected() override;
+	void OnDemoPlaybackStart() override;
 	void OnRender() override;
 	void OnUpdate() override;
-	void OnDummyDisconnect() override;
 	virtual void OnRelease();
 	void OnInit() override;
 	void OnConsoleInit() override;
 	void OnStateChange(int NewState, int OldState) override;
 	template<typename T>
 	void ApplySkin7InfoFromGameMsg(const T *pMsg, int ClientId, int Conn);
+	void OnSaveCodeNetMessage(const CNetMsg_Sv_SaveCode *pMsg);
 	void ApplySkin7InfoFromSnapObj(const protocol7::CNetObj_De_ClientInfo *pObj, int ClientId) override;
-	int OnDemoRecSnap7(CSnapshot *pFrom, CSnapshotBuffer *pTo, int Conn) override;
 	void *TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn);
 	int TranslateSnap(CSnapshotBuffer *pSnapDstSix, CSnapshot *pSnapSrcSeven, int Conn, bool Dummy) override;
 	void OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dummy) override;
 	void InvalidateSnapshot() override;
 	void OnNewSnapshot(bool DummySwapped) override;
-	void OnPredict() override;
-	void OnActivateEditor() override;
-	void OnDummySwap() override;
-	int OnSnapInput(int *pData, bool Dummy, bool Force) override;
 	void OnShutdown() override;
-	void OnEnterGame() override;
-	void OnRconType(bool UsernameReq) override;
-	void OnRconLine(const char *pLine) override;
-	virtual void OnGameOver();
 	virtual void OnStartGame();
 	virtual void OnStartRound();
 	virtual void OnFlagGrab(int TeamId);
@@ -643,8 +550,6 @@ public:
 	bool m_LanguageChanged = false;
 	void OnLanguageChange();
 	void HandleLanguageChanged();
-
-	void ForceUpdateConsoleRemoteCompletionSuggestions() override;
 
 	void RefreshSkin(const std::shared_ptr<CManagedTeeRenderInfo> &pManagedTeeRenderInfo);
 	void RefreshSkins(int SkinDescriptorFlags);
@@ -666,28 +571,8 @@ public:
 
 	void DoTeamChangeMessage7(const char *pName, int ClientId, int Team, const char *pPrefix = "");
 
-	// actions
-	// TODO: move these
-	void SendSwitchTeam(int Team) const;
-	void SendStartInfo7(bool Dummy);
-	void SendSkinChange7(bool Dummy);
-	// Returns true if the requested skin change got applied by the server
-	bool GotWantedSkin7(bool Dummy);
-	void SendInfo(bool Start);
-	void SendDummyInfo(bool Start) override;
-	void SendKill() const;
-	void SendReadyChange7(); // NOLINT(readability-make-member-function-const)
-
-	void ApplyPreInputs(int Tick, bool Direct, CGameWorld &GameWorld);
-
-	int m_aNextChangeInfo[NUM_DUMMIES];
-
 	// DDRace
 
-	int m_aLocalIds[NUM_DUMMIES];
-	CNetObj_PlayerInput m_DummyInput;
-	CNetObj_PlayerInput m_HammerInput;
-	unsigned int m_DummyFire;
 	bool m_ReceivedDDNetPlayer;
 	bool m_ReceivedDDNetPlayerFinishTimes;
 	bool m_ReceivedDDNetPlayerFinishTimesMillis;
@@ -696,9 +581,6 @@ public:
 
 	int IntersectCharacter(vec2 HookPos, vec2 NewPos, vec2 &NewPos2, int OwnId, vec2 *pPlayerPosition = nullptr);
 
-	int LastRaceTick() const;
-	int CurrentRaceTime() const;
-
 	bool IsTeamPlay() const;
 	int MinTeamSize() const;
 	int MaxTeamSize() const;
@@ -706,25 +588,14 @@ public:
 	bool IsDemoPlaybackPaused() const;
 	float GetAnimationPlaybackSpeed() const;
 
-	int AntiPingPlayers() const;
-	bool AntiPingGrenade() const;
-	bool AntiPingWeapons() const;
-	bool AntiPingGunfire() const;
-	bool Predict() const;
-	bool PredictDummy() const;
-
 	const CTuningParams *GetTuning(int i) const { return &m_aTuningList[i]; }
 	ColorRGBA GetDDTeamColor(int DDTeam, float Lightness = 0.5f) const;
 	void FormatClientId(int ClientId, char (&aClientId)[16], EClientIdFormat Format) const;
 
 	CGameWorld m_GameWorld;
-	CGameWorld m_PredictedWorld;
-	CGameWorld m_PrevPredictedWorld;
 
 	std::vector<SSwitchers> &Switchers() { return m_GameWorld.m_Core.m_vSwitchers; }
-	std::vector<SSwitchers> &PredSwitchers() { return m_PredictedWorld.m_Core.m_vSwitchers; }
 
-	void DummyResetInput() override;
 	void Echo(const char *pString) override;
 	bool IsOtherTeam(int ClientId) const;
 	int SwitchStateTeam() const;
@@ -919,10 +790,6 @@ private:
 	std::vector<CSnapEntities> m_vSnapEntities;
 	void SnapCollectEntities();
 
-	bool m_aDDRaceMsgSent[NUM_DUMMIES];
-	int m_aShowOthers[NUM_DUMMIES];
-	int m_aEnableSpectatorCount[NUM_DUMMIES]; // current setting as sent to the server, -1 if not yet sent
-
 	class CImageAsset
 	{
 	public:
@@ -940,20 +807,11 @@ private:
 	void UpdateManagedTeeRenderInfos();
 
 	void UpdateLocalTuning();
-	void UpdatePrediction();
 	void UpdateSpectatorCursor();
 	void UpdateRenderedCharacters();
-	void HandlePredictedEvents(int Tick);
 
 	void OnInput(const IInput::CEvent &Event);
 
-	int m_aLastUpdateTick[MAX_CLIENTS] = {0};
-	void DetectStrongHook();
-
-	vec2 GetSmoothPos(int ClientId);
-
-	int m_IsDummySwapping;
-	CCharOrder m_CharOrder;
 	int m_aSwitchStateTeam[NUM_DUMMIES];
 
 	void LoadMapSettings();
@@ -963,15 +821,6 @@ private:
 	CTuningParams m_aTuningList[TuneZone::NUM];
 	CTuningParams *TuningList() { return m_aTuningList; }
 
-	float m_LastShowDistanceZoom;
-	float m_LastZoom;
-	float m_LastScreenAspect;
-	float m_LastDeadzone;
-	float m_LastFollowFactor;
-	bool m_LastDummyConnected;
-
-	void OnSaveCodeNetMessage(const CNetMsg_Sv_SaveCode *pMsg);
-	void StoreSave(const char *pTeamMembers, const char *pGeneratedCode) const;
 };
 
 ColorRGBA CalculateNameColor(ColorHSLA TextColorHSL);

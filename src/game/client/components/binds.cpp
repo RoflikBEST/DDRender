@@ -175,8 +175,7 @@ bool CBinds::OnInput(const IInput::CEvent &Event)
 		const auto &&OnKeyRelease = [&](const CBindSlot &Bind) {
 			// Prevent binds from being deactivated while chat, console and menus are open, as these components will
 			// still allow key release events to be forwarded to this component, so the active binds can be cleared.
-			if(GameClient()->m_Chat.IsActive() ||
-				GameClient()->m_GameConsole.IsActive() ||
+			if(GameClient()->m_GameConsole.IsActive() ||
 				GameClient()->m_Menus.IsActive())
 			{
 				return;
@@ -271,46 +270,19 @@ void CBinds::SetDefaults()
 	UnbindAll();
 
 	Bind(KEY_F1, "toggle_local_console");
-	Bind(KEY_F2, "toggle_remote_console");
 	Bind(KEY_TAB, "+scoreboard");
 	Bind(KEY_EQUALS, "+statboard");
 	Bind(KEY_F10, "screenshot");
 
-	Bind(KEY_A, "+left");
-	Bind(KEY_D, "+right");
-
-	Bind(KEY_SPACE, "+jump");
-	Bind(KEY_MOUSE_1, "+fire");
-	Bind(KEY_MOUSE_2, "+hook");
-	Bind(KEY_LSHIFT, "+emote");
-	Bind(KEY_RETURN, "+show_chat; chat all");
-	Bind(KEY_RIGHT, "spectate_next");
-	Bind(KEY_LEFT, "spectate_previous");
-	Bind(KEY_RSHIFT, "+spectate");
-
-	Bind(KEY_1, "+weapon1");
-	Bind(KEY_2, "+weapon2");
-	Bind(KEY_3, "+weapon3");
-	Bind(KEY_4, "+weapon4");
-	Bind(KEY_5, "+weapon5");
-
-	Bind(KEY_MOUSE_WHEEL_UP, "+prevweapon");
-	Bind(KEY_MOUSE_WHEEL_DOWN, "+nextweapon");
-
-	Bind(KEY_T, "+show_chat; chat all");
-	Bind(KEY_Y, "+show_chat; chat team");
 	Bind(KEY_U, "+show_chat");
-	Bind(KEY_I, "+show_chat; chat all /c ");
+	Bind(KEY_RSHIFT, "+spectate");
+	Bind(KEY_MOUSE_3, "+spectate");
+	Bind(KEY_LEFTBRACKET, "spectate_previous");
+	Bind(KEY_RIGHTBRACKET, "spectate_next");
 
-	Bind(KEY_F3, "vote yes");
-	Bind(KEY_F4, "vote no");
-
-	Bind(KEY_K, "kill");
-	Bind(KEY_Q, "say /spec");
-	Bind(KEY_P, "say /pause");
-
-	g_Config.m_ClDDRaceBindsSet = 0;
-	SetDDRaceBinds(false);
+	Bind(KEY_KP_PLUS, "zoom+");
+	Bind(KEY_KP_MINUS, "zoom-");
+	Bind(KEY_KP_MULTIPLY, "zoom");
 }
 
 void CBinds::OnConsoleInit()
@@ -507,51 +479,4 @@ void CBinds::ConfigSaveCallback(IConfigManager *pConfigManager, void *pUserData)
 			free(pBuf);
 		}
 	}
-}
-
-// DDRace
-
-void CBinds::SetDDRaceBinds(bool FreeOnly)
-{
-	if(g_Config.m_ClDDRaceBindsSet < 1)
-	{
-		Bind(KEY_KP_PLUS, "zoom+", FreeOnly);
-		Bind(KEY_KP_MINUS, "zoom-", FreeOnly);
-		Bind(KEY_KP_MULTIPLY, "zoom", FreeOnly);
-		Bind(KEY_PAUSE, "say /pause", FreeOnly);
-		Bind(KEY_UP, "+jump", FreeOnly);
-		Bind(KEY_LEFT, "+left", FreeOnly);
-		Bind(KEY_RIGHT, "+right", FreeOnly);
-		Bind(KEY_LEFTBRACKET, "+prevweapon", FreeOnly);
-		Bind(KEY_RIGHTBRACKET, "+nextweapon", FreeOnly);
-		Bind(KEY_C, "say /rank", FreeOnly);
-		Bind(KEY_V, "say /info", FreeOnly);
-		Bind(KEY_B, "say /top5", FreeOnly);
-		Bind(KEY_S, "+showhookcoll", FreeOnly);
-		Bind(KEY_X, "toggle cl_dummy 0 1", FreeOnly);
-		Bind(KEY_H, "toggle cl_dummy_hammer 0 1", FreeOnly);
-		Bind(KEY_SLASH, "+show_chat; chat all /", FreeOnly);
-		Bind(KEY_KP_0, "say /emote normal 999999", FreeOnly);
-		Bind(KEY_KP_1, "say /emote happy 999999", FreeOnly);
-		Bind(KEY_KP_2, "say /emote angry 999999", FreeOnly);
-		Bind(KEY_KP_3, "say /emote pain 999999", FreeOnly);
-		Bind(KEY_KP_4, "say /emote surprise 999999", FreeOnly);
-		Bind(KEY_KP_5, "say /emote blink 999999", FreeOnly);
-		Bind(KEY_MINUS, "spectate_previous", FreeOnly);
-		Bind(KEY_EQUALS, "spectate_next", FreeOnly);
-	}
-
-	if(g_Config.m_ClDDRaceBindsSet < 2)
-	{
-		const bool DontModifySpectate = FreeOnly && str_comp(Get(KEY_MOUSE_3, KeyModifier::NONE), "+spectate") != 0;
-		Bind(KEY_MOUSE_3, "toggle_scoreboard_cursor; +spectate", DontModifySpectate);
-		Bind(KEY_LALT, "toggle_scoreboard_cursor", FreeOnly);
-	}
-
-	if(g_Config.m_ClDDRaceBindsSet < 3)
-	{
-		Bind(KEY_W, "+jump", FreeOnly);
-	}
-
-	g_Config.m_ClDDRaceBindsSet = 3;
 }

@@ -180,22 +180,19 @@ void CSound::Mix(short *pFinalOut, unsigned Frames)
 #endif
 }
 
-static void SdlCallback(void *pUser, Uint8 *pStream, int Len)
+void SDLCALL CSound::SdlCallback(void *pUser, Uint8 *pStream, int Len)
 {
-	CSound *pSound = static_cast<CSound *>(pUser);
-
+	auto *pSound = static_cast<CSound *>(pUser);
 #if defined(CONF_VIDEORECORDER)
-	if(!(IVideo::Current() && g_Config.m_ClVideoSndEnable))
-	{
-		pSound->Mix((short *)pStream, Len / sizeof(short) / 2);
-	}
-	else
+	if(IVideo::Current() && g_Config.m_ClVideoSndEnable)
 	{
 		mem_zero(pStream, Len);
+		return;
 	}
-#else
-	pSound->Mix((short *)pStream, Len / sizeof(short) / 2);
 #endif
+	pSound->Mix((short *)pStream, Len / sizeof(short) / 2);
+	if(!pSound->m_PlaybackEnabled.load(std::memory_order_relaxed))
+		mem_zero(pStream, Len);
 }
 
 int CSound::Init()
@@ -269,7 +266,14 @@ bool CSound::OpenDevice(bool AllowFrequencyChange)
 	dbg_assert(m_Device == 0, "Audio device already open");
 
 	SDL_AudioSpec FormatOut;
-	m_Device = SDL_OpenAudioDevice(nullptr, 0, &m_AudioSpec, &FormatOut, AllowFrequencyChange ? SDL_AUDIO_ALLOW_FREQUENCY_CHANGE : 0);
+	const int Flags = AllowFrequencyChange ? SDL_AUDIO_ALLOW_FREQUENCY_CHANGE : 0;
+	const char *pDeviceName = g_Config.m_SndDevice[0] ? g_Config.m_SndDevice : nullptr;
+	m_Device = SDL_OpenAudioDevice(pDeviceName, 0, &m_AudioSpec, &FormatOut, Flags);
+	if(m_Device == 0 && pDeviceName)
+	{
+		log_warn("sound", "Unable to open audio device '%s' (%s), using the system default", pDeviceName, SDL_GetError());
+		m_Device = SDL_OpenAudioDevice(nullptr, 0, &m_AudioSpec, &FormatOut, Flags);
+	}
 	if(m_Device == 0)
 		return false;
 
@@ -378,6 +382,7 @@ void CSound::AdvancePlayback()
 
 void CSound::UpdateVolume()
 {
+	m_PlaybackEnabled.store(g_Config.m_SndPlaybackEnable != 0, std::memory_order_relaxed);
 	int WantedVolume = g_Config.m_SndVolume;
 	if(!m_pGraphics->WindowActive() && g_Config.m_SndNonactiveMute)
 		WantedVolume = 0;

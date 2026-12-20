@@ -2,7 +2,6 @@
 #include <base/str.h>
 #include <base/windows.h>
 
-#include <engine/server/server.h>
 
 #include <game/gamecore.h>
 

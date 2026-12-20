@@ -219,7 +219,7 @@ void CSpectator::OnRelease()
 
 void CSpectator::OnRender()
 {
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
 	if(!GameClient()->m_MultiView.IsActivated() && m_MultiViewActivateDelay != 0.0f)
@@ -591,13 +591,6 @@ void CSpectator::OnRender()
 
 		RenderTools()->RenderIdleTeeAtCenter(&TeeInfo, vec2(Width / 2.0f + x + 20.0f, Height / 2.0f + y + BoxMove + LineHeight / 2.0f), EMOTE_NORMAL, vec2(1.0f, 0.0f), TeeAlpha);
 
-		if(GameClient()->m_aClients[GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId].m_Friend)
-		{
-			TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageFriendColor)));
-			TextRender()->Text(Width / 2.0f + x - TeeInfo.m_Size / 2.0f, Height / 2.0f + y + BoxMove + (LineHeight - FontSize) / 2.f, FontSize, "♥", 220.0f);
-			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
-		}
-
 		y += LineHeight;
 	}
 	TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -618,38 +611,12 @@ void CSpectator::Spectate(int SpectatorId)
 {
 	dbg_assert(SpectatorId == SPEC_FREEVIEW || SpectatorId == SPEC_FOLLOW || in_range(SpectatorId, 0, (int)MAX_CLIENTS - 1), "Invalid SpectatorId: %d", SpectatorId);
 
-	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
-	{
-		GameClient()->m_DemoSpecId = SpectatorId;
-		// The tick must be rendered for the spectator mode to be updated, so we do it manually when demo playback is paused
-		// TODO: https://github.com/ddnet/ddnet/issues/11681
-		if(DemoPlayer()->BaseInfo()->m_Paused)
-			GameClient()->m_Menus.DemoSeekTick(IDemoPlayer::TICK_CURRENT);
-		return;
-	}
-
-	if(GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SpectatorId)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
-	if(Client()->IsSixup())
-	{
-		protocol7::CNetMsg_Cl_SetSpectatorMode Msg;
-		if(SpectatorId == SPEC_FREEVIEW)
-		{
-			Msg.m_SpecMode = protocol7::SPEC_FREEVIEW;
-			Msg.m_SpectatorId = -1;
-		}
-		else
-		{
-			Msg.m_SpecMode = protocol7::SPEC_PLAYER;
-			Msg.m_SpectatorId = SpectatorId;
-		}
-		Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL, true);
-		return;
-	}
-	CNetMsg_Cl_SetSpectatorMode Msg;
-	Msg.m_SpectatorId = SpectatorId;
-	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);
+	GameClient()->m_DemoSpecId = SpectatorId;
+	if(DemoPlayer()->BaseInfo()->m_Paused)
+		GameClient()->m_Menus.DemoSeekTick(IDemoPlayer::TICK_CURRENT);
 }
 
 void CSpectator::SpectateClosest()

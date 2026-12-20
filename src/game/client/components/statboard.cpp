@@ -18,8 +18,6 @@
 CStatboard::CStatboard()
 {
 	m_Active = false;
-	m_ScreenshotTaken = false;
-	m_ScreenshotTime = -1;
 }
 
 void CStatboard::OnReset()
@@ -27,8 +25,6 @@ void CStatboard::OnReset()
 	for(auto &Stat : GameClient()->m_aStats)
 		Stat.Reset();
 	m_Active = false;
-	m_ScreenshotTaken = false;
-	m_ScreenshotTime = -1;
 }
 
 void CStatboard::OnRelease()
@@ -127,24 +123,8 @@ void CStatboard::OnMessage(int MsgType, void *pRawMsg)
 
 void CStatboard::OnRender()
 {
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
-
-	if((g_Config.m_ClAutoStatboardScreenshot || g_Config.m_ClAutoCSV) && Client()->State() != IClient::STATE_DEMOPLAYBACK)
-	{
-		if(m_ScreenshotTime < 0 && GameClient()->m_Snap.m_pGameInfoObj && GameClient()->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_GAMEOVER)
-			m_ScreenshotTime = time_get() + time_freq() * 3;
-		if(m_ScreenshotTime > -1 && m_ScreenshotTime < time_get())
-			m_Active = true;
-		if(!m_ScreenshotTaken && m_ScreenshotTime > -1 && m_ScreenshotTime + time_freq() / 5 < time_get())
-		{
-			if(g_Config.m_ClAutoStatboardScreenshot)
-				AutoStatScreenshot();
-			if(g_Config.m_ClAutoCSV)
-				AutoStatCSV();
-			m_ScreenshotTaken = true;
-		}
-	}
 
 	if(IsActive())
 		RenderGlobalStats();
@@ -350,7 +330,7 @@ void CStatboard::RenderGlobalStats()
 		}
 		// FPM
 		{
-			float Fpm = pStats->GetFPM(Client()->GameTick(g_Config.m_ClDummy), Client()->GameTickSpeed());
+			float Fpm = pStats->GetFPM(Client()->GameTick(IClient::CONN_MAIN), Client()->GameTickSpeed());
 			str_format(aBuf, sizeof(aBuf), "%.1f", Fpm);
 			const float TextWidth = TextRender()->TextWidth(FontSize, aBuf, -1, -1.0f);
 			TextRender()->Text(x - TextWidth + px, y + (LineHeight * 0.95f - FontSize) / 2.f, FontSize, aBuf, -1.0f);
@@ -398,33 +378,6 @@ void CStatboard::RenderGlobalStats()
 			TextRender()->Text(x - TextWidth + px, y + (LineHeight * 0.95f - FontSize) / 2.f, FontSize, aBuf, -1.0f);
 		}
 		y += LineHeight;
-	}
-}
-
-void CStatboard::AutoStatScreenshot()
-{
-	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
-		Client()->AutoStatScreenshot_Start();
-}
-
-void CStatboard::AutoStatCSV()
-{
-	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
-	{
-		char aDate[20], aFilename[IO_MAX_PATH_LENGTH];
-		str_timestamp(aDate, sizeof(aDate));
-		str_format(aFilename, sizeof(aFilename), "screenshots/auto/stats_%s.csv", aDate);
-		IOHANDLE File = Storage()->OpenFile(aFilename, IOFLAG_WRITE, IStorage::TYPE_SAVE);
-
-		if(File)
-		{
-			char aStats[1024 * (VANILLA_MAX_CLIENTS + 1)];
-			FormatStats(aStats, sizeof(aStats));
-			io_write(File, aStats, str_length(aStats));
-			io_close(File);
-		}
-
-		Client()->AutoCSV_Start();
 	}
 }
 
@@ -524,7 +477,7 @@ void CStatboard::FormatStats(char *pDest, size_t DestSize)
 			pStats->m_Suicides, // Suicides
 			KillRatio, // Kill ratio
 			pStats->m_Frags - pStats->m_Deaths, // Net
-			pStats->GetFPM(Client()->GameTick(g_Config.m_ClDummy), Client()->GameTickSpeed()), // FPM
+			pStats->GetFPM(Client()->GameTick(IClient::CONN_MAIN), Client()->GameTickSpeed()), // FPM
 			pStats->m_CurrentSpree, // CurSpree
 			pStats->m_BestSpree, // BestSpree
 			aWeaponFD, // WeaponFD

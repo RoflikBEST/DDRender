@@ -89,6 +89,7 @@ class CSound : public IEngineSound
 	std::atomic<float> m_ListenerPositionX = 0.0f;
 	std::atomic<float> m_ListenerPositionY = 0.0f;
 	std::atomic<int> m_SoundVolume = 100;
+	std::atomic<bool> m_PlaybackEnabled = true;
 	int m_MixingRate = 48000;
 
 	class IEngineGraphics *m_pGraphics = nullptr;
@@ -100,6 +101,7 @@ class CSound : public IEngineSound
 	CSample *AllocSample() REQUIRES(!m_SoundLock);
 	void RateConvert(CSample &Sample) const;
 
+	static void SDLCALL SdlCallback(void *pUser, Uint8 *pStream, int Len) REQUIRES(!static_cast<CSound *>(pUser)->m_SoundLock);
 	static int SDLCALL HandleAudioDeviceEvent(void *pUser, SDL_Event *pEvent);
 	bool OpenDevice(bool AllowFrequencyChange);
 	void CloseDevice();

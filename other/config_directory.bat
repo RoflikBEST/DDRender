@@ -1,12 +1,7 @@
 @echo off
 
-if exist "%APPDATA%\DDNet\" (
-	start explorer "%APPDATA%\DDNet\"
-	exit /b
-)
-
-if exist "%APPDATA%\Teeworlds\" (
-	start explorer "%APPDATA%\Teeworlds\"
+if exist "%APPDATA%\DDRender\" (
+	start explorer "%APPDATA%\DDRender\"
 	exit /b
 )
 

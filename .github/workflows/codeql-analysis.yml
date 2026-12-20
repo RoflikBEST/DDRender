@@ -22,6 +22,9 @@ permissions:
   contents: read
   security-events: write  # Required to upload CodeQL results to code scanning
 
+env:
+  DDNET_LIBS_DIR: ${{ github.workspace }}/dependencies/ddnet-libs
+
 jobs:
   analyze:
     name: Analyze
@@ -41,8 +44,17 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v5
+
+    - name: Checkout bundled libraries
+      uses: actions/checkout@v5
       with:
-        submodules: recursive
+        repository: ddnet/ddnet-libs
+        ref: c0e6703fbcdbe03df2f26875427ec3951ce4ec21
+        path: dependencies/ddnet-libs
+
+    - name: Verify bundled libraries revision
+      shell: bash
+      run: test "$(git -C dependencies/ddnet-libs rev-parse HEAD)" = c0e6703fbcdbe03df2f26875427ec3951ce4ec21
 
     - name: Prepare Linux
       if: matrix.language == 'cpp'
@@ -66,18 +78,13 @@ jobs:
 
     - name: Cache Rust dependencies
       uses: Swatinem/rust-cache@v2.9.2
-      with:
-          workspaces: |
-              src/mastersrv
-              src/masterping
-              ./
 
     - name: Build in release mode
       if: matrix.language == 'cpp'
       run: |
        mkdir release
        cd release
-       cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DANTIBOT=ON -DMYSQL=ON -DWEBSOCKETS=ON ..
+       cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo ..
        cmake --build . --config RelWithDebInfo --target everything
 
     - name: Perform CodeQL Analysis

@@ -11,6 +11,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/tags/') }}
 
+env:
+  DDNET_LIBS_DIR: ${{ github.workspace }}/dependencies/ddnet-libs
+
 jobs:
   build-cmake:
     runs-on: ${{ matrix.os }}
@@ -30,10 +33,9 @@ jobs:
         - name: ubuntu-22.04
           os: ubuntu-22.04
           cmake-path: /usr/bin/
-          cmake-args: -G "Unix Makefiles" -DTEST_MYSQL=ON -DPRECOMPILE_HEADERS=OFF
+          cmake-args: -G "Unix Makefiles" -DPRECOMPILE_HEADERS=OFF
           cmake-args-release: -DIPO=ON
           cmake-init-env: CXXFLAGS=-Werror
-          gtest-env: GTEST_FILTER=-*SQLite*
           package-file: "*-linux_x86_64.tar.xz"
         - name: macOS-latest
           os: macOS-latest
@@ -46,21 +48,29 @@ jobs:
           cmake-args: -A x64 -DEXCEPTION_HANDLING=ON -DVULKAN=ON
           cmake-init-env: CXXFLAGS=/WX LDFLAGS=/WX
           package-file: "*-win64.zip"
-          executable-suffix: .exe
         - name: windows-latest-mingw
           os: windows-latest
           cmake-args: -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DEXCEPTION_HANDLING=ON -DCMAKE_RC_COMPILER=windres -DCMAKE_AR=ar -DVULKAN=ON
           cmake-init-env: CXXFLAGS=-Werror LDFLAGS=-Werror
           package-file: "*-win64.zip"
-          executable-suffix: .exe
           # Delete outdated libwinpthread-1.dll after configuring to workaround https://github.com/ddnet/ddnet/issues/10203 when using MinGW.
           # Adding this condition into the individual steps is not possible without using bash shell consistently, which does not work for windows-latest.
           workaround-issue10203-run-after-configure: rm libwinpthread-1.dll
 
     steps:
-    - uses: actions/checkout@v5
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    - name: Checkout bundled libraries
+      uses: actions/checkout@v5
       with:
-        submodules: recursive
+        repository: ddnet/ddnet-libs
+        ref: c0e6703fbcdbe03df2f26875427ec3951ce4ec21
+        path: dependencies/ddnet-libs
+
+    - name: Verify bundled libraries revision
+      shell: bash
+      run: test "$(git -C dependencies/ddnet-libs rev-parse HEAD)" = c0e6703fbcdbe03df2f26875427ec3951ce4ec21
 
     - name: Prepare Linux
       if: contains(matrix.os, 'ubuntu')
@@ -85,7 +95,6 @@ jobs:
           libx264-dev
           ninja-build
           pkg-config
-          valgrind
           # tidy-alphabetical-end
         )
         sudo apt-get install -y "${packages[@]}"
@@ -93,36 +102,8 @@ jobs:
     - name: Prepare Linux (non-fancy)
       if: contains(matrix.os, 'ubuntu') && !contains(matrix.name, 'fancy')
       run: |
-        curl -LO https://github.com/Kitware/CMake/releases/download/v3.13.4/cmake-3.13.4-Linux-x86_64.tar.gz
-        sudo tar --strip-components 1 -C /usr -xf cmake-3.13.4-Linux-x86_64.tar.gz
         # Our minimum supported Rust version (MSRV)
         rustup default 1.85.0
-        sudo rm -rf /var/lib/mysql/ /var/run/mysqld
-        sudo mkdir /var/lib/mysql/ /var/run/mysqld/
-        sudo chown mysql:mysql /var/lib/mysql/ /var/run/mysqld/
-        sudo mysqld --initialize-insecure --user=mysql --basedir=/usr --datadir=/var/lib/mysql/
-        sudo /usr/bin/mysqld_safe --basedir=/usr --datadir='/var/lib/mysql/' &
-        sleep 10
-        sudo mysql <<EOF
-        CREATE DATABASE ddnet;
-        CREATE USER 'ddnet'@'localhost' IDENTIFIED BY 'thebestpassword';
-        GRANT ALL PRIVILEGES ON ddnet.* TO 'ddnet'@'localhost';
-        FLUSH PRIVILEGES;
-        EOF
-
-    - name: Prepare Linux (fancy)
-      if: contains(matrix.os, 'ubuntu') && contains(matrix.name, 'fancy')
-      run: |
-        sudo apt-get install cmake libmariadb-dev libwebsockets-dev mariadb-server -y
-        sudo systemctl start mariadb
-        sudo mariadb --protocol=socket <<'EOF'
-        CREATE DATABASE ddnet;
-        CREATE USER 'ddnet'@'localhost' IDENTIFIED BY 'thebestpassword';
-        GRANT ALL PRIVILEGES ON ddnet.* TO 'ddnet'@'localhost';
-        FLUSH PRIVILEGES;
-        EOF
-        sudo mariadb --protocol=socket \
-          -e "SELECT VERSION(), @@datadir, @@socket;"
 
     - name: Prepare macOS
       if: contains(matrix.os, 'macOS')
@@ -150,23 +131,6 @@ jobs:
 
     - name: Cache Rust dependencies
       uses: Swatinem/rust-cache@v2.9.2
-      with:
-          workspaces: |
-              src/mastersrv
-              src/masterping
-              ./
-
-    - name: Build mastersrv
-      if: ${{ !contains(matrix.os, 'ubuntu-22.04') }}
-      run: |
-        cd src/mastersrv
-        cargo build
-
-    - name: Build masterping
-      if: ${{ !contains(matrix.os, 'ubuntu-22.04') }}
-      run: |
-        cd src/masterping
-        cargo build
 
     - name: Build in debug mode
       run: |
@@ -180,12 +144,8 @@ jobs:
     - name: Test debug
       run: |
         cd debug
-        ${{ matrix.cmake-path }}cmake -E env ${{ matrix.gtest-env }} ${{ matrix.cmake-path }}cmake --build . --config Debug --target run_tests_verbose
-
-    - name: Run debug server
-      run: |
-        cd debug
-        ./DDNet-Server shutdown
+        ${{ matrix.cmake-path }}cmake --build . --config Debug --target ddrender-tests
+        ${{ matrix.cmake-path }}ctest -C Debug --output-on-failure --no-tests=error
 
     - name: Build in release mode
       run: |
@@ -198,12 +158,8 @@ jobs:
     - name: Test release
       run: |
         cd release
-        ${{ matrix.cmake-path }}cmake -E env ${{ matrix.gtest-env }} ${{ matrix.cmake-path }}cmake --build . --config Release --target run_tests_verbose
-
-    - name: Run release server
-      run: |
-        cd release
-        ./DDNet-Server shutdown
+        ${{ matrix.cmake-path }}cmake --build . --config Release --target ddrender-tests
+        ${{ matrix.cmake-path }}ctest -C Release --output-on-failure --no-tests=error
 
     - name: Build headless client
       if: ${{ !contains(matrix.os, 'ubuntu') }}
@@ -219,7 +175,7 @@ jobs:
       run: |
         mkdir headless
         cd headless
-        ${{ matrix.cmake-path }}cmake -E env CXXFLAGS="--coverage -Werror" ${{ matrix.cmake-path }}cmake -E env LDFLAGS="--coverage -Werror" ${{ matrix.cmake-path }}cmake ${{ matrix.cmake-args }} -DHEADLESS_CLIENT=ON -DWEBSOCKETS=ON -DCMAKE_BUILD_TYPE=Debug -Werror=dev -DDOWNLOAD_GTEST=ON -DDEV=ON -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG=. ..
+        ${{ matrix.cmake-path }}cmake -E env CXXFLAGS="--coverage -Werror" ${{ matrix.cmake-path }}cmake -E env LDFLAGS="--coverage -Werror" ${{ matrix.cmake-path }}cmake ${{ matrix.cmake-args }} -DHEADLESS_CLIENT=ON -DCMAKE_BUILD_TYPE=Debug -Werror=dev -DDOWNLOAD_GTEST=ON -DDEV=ON -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG=. ..
         ${{ matrix.workaround-issue10203-run-after-configure }}
         ${{ matrix.cmake-path }}cmake -E env RUSTFLAGS="-Clink-arg=--coverage" ${{ matrix.cmake-path }}cmake --build . --config Debug
 
@@ -227,13 +183,15 @@ jobs:
       if: ${{ !contains(matrix.os, 'ubuntu') }}
       run: |
         cd headless
-        ${{ matrix.cmake-path }}cmake --build . --config Debug --target run_tests_verbose
+        ${{ matrix.cmake-path }}cmake --build . --config Debug --target ddrender-tests
+        ${{ matrix.cmake-path }}ctest -C Debug --output-on-failure --no-tests=error
 
     - name: Test headless client (unit tests) with code coverage
       if: contains(matrix.os, 'ubuntu-latest')
       run: |
         cd headless
-        ${{ matrix.cmake-path }}cmake -E env RUSTFLAGS="-Clink-arg=--coverage" RUSTDOCFLAGS="-Clink-arg=--coverage" ${{ matrix.cmake-path }}cmake --build . --config Debug --target run_tests_verbose
+        ${{ matrix.cmake-path }}cmake --build . --config Debug --target ddrender-tests
+        ${{ matrix.cmake-path }}ctest -C Debug --output-on-failure --no-tests=error
 
     - name: Upload Codecov report (unit tests)
       if: contains(matrix.os, 'ubuntu-latest')
@@ -246,7 +204,7 @@ jobs:
       run: |
         mkdir fancy
         cd fancy
-        ${{ matrix.cmake-path }}cmake -E env ${{ matrix.cmake-init-env }} ${{ matrix.cmake-path }}cmake ${{ matrix.cmake-args }} -DCMAKE_BUILD_TYPE=RelWithDebInfo -DDOWNLOAD_GTEST=ON -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=. -DANTIBOT=ON -DWEBSOCKETS=ON ..
+        ${{ matrix.cmake-path }}cmake -E env ${{ matrix.cmake-init-env }} ${{ matrix.cmake-path }}cmake ${{ matrix.cmake-args }} -DCMAKE_BUILD_TYPE=RelWithDebInfo -DDOWNLOAD_GTEST=ON -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO=. ..
         ${{ matrix.workaround-issue10203-run-after-configure }}
         ${{ matrix.cmake-path }}cmake --build . --config RelWithDebInfo --target everything
 
@@ -254,68 +212,8 @@ jobs:
       if: contains(matrix.name, 'fancy')
       run: |
         cd fancy
-        ${{ matrix.cmake-path }}cmake -E env ${{ matrix.gtest-env }} ${{ matrix.cmake-path }}cmake --build . --config RelWithDebInfo --target run_tests_verbose
-
-    - name: Run fancy server
-      if: contains(matrix.name, 'fancy')
-      run: |
-        cd fancy
-        ./DDNet-Server shutdown
-
-    - name: Run integration tests
-      id: integration_test
-      if: ${{ !contains(matrix.os, 'ubuntu') }}
-      continue-on-error: true
-      run: |
-        cp src/mastersrv/target/debug/mastersrv${{ matrix.executable-suffix }} headless
-        python scripts/integration_test.py --show-full-output --test-mastersrv headless
-
-    - name: Run integration tests with Valgrind's Memcheck and code coverage
-      id: integration_test_valgrind
-      if: contains(matrix.os, 'ubuntu-latest')
-      continue-on-error: true
-      run: |
-        # Remove old coverage data:
-        find headless -name '*.gcno' -o -name '*.gcda' -delete
-        cp src/mastersrv/target/debug/mastersrv${{ matrix.executable-suffix }} headless
-        python scripts/integration_test.py --show-full-output --test-mastersrv --test-websockets --valgrind-memcheck headless
-
-    - name: Upload integration test results
-      id: integration_test_artifact_upload
-      if: steps.integration_test.outcome == 'failure' || steps.integration_test_valgrind.outcome == 'failure'
-      uses: actions/upload-artifact@v6
-      with:
-        name: ddnet-${{ matrix.name }}-integration-test-results
-        path: headless/integration_*
-        if-no-files-found: error
-
-    - name: Summarize integration test results
-      if: steps.integration_test.outcome == 'failure' || steps.integration_test_valgrind.outcome == 'failure'
-      shell: bash
-      run: |
-        echo -e "\033[31mFAILED: Integration test failed. Refer to the workflow logs and uploaded artifacts in the steps above for details.\033[m"
-        echo "### Integration test failed" >> $GITHUB_STEP_SUMMARY
-        echo >> $GITHUB_STEP_SUMMARY
-        echo "See summary below. Refer to the workflow logs and uploaded artifacts for details." >> $GITHUB_STEP_SUMMARY
-        echo >> $GITHUB_STEP_SUMMARY
-        echo "Artifact URL: ${{ steps.integration_test_artifact_upload.outputs.artifact-url }}" >> $GITHUB_STEP_SUMMARY
-        for integration_dir in headless/integration_*; do
-          echo >> $GITHUB_STEP_SUMMARY
-          echo "<details><summary>Test $(basename "$integration_dir")</summary>" >> $GITHUB_STEP_SUMMARY
-          echo >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          cat "$integration_dir/test_failure.log" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo >> $GITHUB_STEP_SUMMARY
-          echo "</details>" >> $GITHUB_STEP_SUMMARY
-        done
-        exit 1
-
-    - name: Upload Codecov report (integration tests)
-      if: contains(matrix.os, 'ubuntu-latest')
-      uses: codecov/codecov-action@v7
-      with:
-        flags: integrationtests
+        ${{ matrix.cmake-path }}cmake --build . --config RelWithDebInfo --target ddrender-tests
+        ${{ matrix.cmake-path }}ctest -C RelWithDebInfo --output-on-failure --no-tests=error
 
     - name: Package
       run: |
@@ -327,7 +225,7 @@ jobs:
     - name: Upload Artifacts
       uses: actions/upload-artifact@v6
       with:
-        name: ddnet-${{ matrix.name }}
+        name: ddrender-${{ matrix.name }}
         path: release/artifacts
 
   build-android:
@@ -335,9 +233,19 @@ jobs:
     env:
       CARGO_HTTP_MULTIPLEXING: false
     steps:
-    - uses: actions/checkout@v5
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    - name: Checkout bundled libraries
+      uses: actions/checkout@v5
       with:
-        submodules: recursive
+        repository: ddnet/ddnet-libs
+        ref: c0e6703fbcdbe03df2f26875427ec3951ce4ec21
+        path: dependencies/ddnet-libs
+
+    - name: Verify bundled libraries revision
+      shell: bash
+      run: test "$(git -C dependencies/ddnet-libs rev-parse HEAD)" = c0e6703fbcdbe03df2f26875427ec3951ce4ec21
 
     - name: Validate Gradle Wrapper
       uses: gradle/actions/wrapper-validation@v5
@@ -365,25 +273,20 @@ jobs:
 
     - name: Cache Rust dependencies
       uses: Swatinem/rust-cache@v2.9.2
-      with:
-          workspaces: |
-              src/mastersrv
-              src/masterping
-              ./
 
     - name: Build Android app
       env:
-        TW_KEY_NAME: /home/runner/DDNet.jks
-        TW_KEY_ALIAS: DDNet-Key
+        TW_KEY_NAME: /home/runner/DDRender.jks
+        TW_KEY_ALIAS: DDRender-Key
       run: |
         export TW_KEY_PW="$(openssl rand -base64 32)"
-        keytool -genkey -v -keystore "$TW_KEY_NAME" -keyalg RSA -keysize 2048 -validity 10000 -alias "$TW_KEY_ALIAS" -storepass "$TW_KEY_PW" -dname "CN=DDNet CI, OU=DDNet, O=DDNet"
+        keytool -genkey -v -keystore "$TW_KEY_NAME" -keyalg RSA -keysize 2048 -validity 10000 -alias "$TW_KEY_ALIAS" -storepass "$TW_KEY_PW" -dname "CN=DDRender CI, OU=DDRender, O=DDRender"
         export ANDROID_HOME="/home/runner/Android/Sdk"
         unset ANDROID_SDK_ROOT
         export PATH=/home/runner/cmake/bin:$PATH
-        scripts/android/cmake_android.sh all DDNet org.ddnet.client Release build-android
+        scripts/android/cmake_android.sh all DDRender org.ddrender.client Release build-android
         mkdir artifacts
-        mv build-android/DDNet.apk artifacts
+        mv build-android/DDRender.apk artifacts
 
     - name: Upload Artifacts
       uses: actions/upload-artifact@v6
@@ -396,9 +299,19 @@ jobs:
     env:
       CARGO_HTTP_MULTIPLEXING: false
     steps:
-    - uses: actions/checkout@v5
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    - name: Checkout bundled libraries
+      uses: actions/checkout@v5
       with:
-        submodules: recursive
+        repository: ddnet/ddnet-libs
+        ref: c0e6703fbcdbe03df2f26875427ec3951ce4ec21
+        path: dependencies/ddnet-libs
+
+    - name: Verify bundled libraries revision
+      shell: bash
+      run: test "$(git -C dependencies/ddnet-libs rev-parse HEAD)" = c0e6703fbcdbe03df2f26875427ec3951ce4ec21
 
     - name: Prepare Linux
       run: |
@@ -414,17 +327,12 @@ jobs:
 
     - name: Cache Rust dependencies
       uses: Swatinem/rust-cache@v2.9.2
-      with:
-          workspaces: |
-              src/mastersrv
-              src/masterping
-              ./
 
     - name: Build headless Emscripten client in debug mode
       run: |
         export PATH=/home/runner/cmake/bin:$PATH
         source emsdk/emsdk_env.sh
-        emcmake cmake -H. -G "Unix Makefiles" -B build-emscripten-headless -DCMAKE_BUILD_TYPE=Debug -DVIDEORECORDER=OFF -DVULKAN=OFF -DSERVER=OFF -DTOOLS=OFF -DHEADLESS_CLIENT=ON -DPREFER_BUNDLED_LIBS=ON
+        emcmake cmake -H. -G "Unix Makefiles" -B build-emscripten-headless -DCMAKE_BUILD_TYPE=Debug -DVIDEORECORDER=OFF -DVULKAN=OFF -DTOOLS=OFF -DHEADLESS_CLIENT=ON -DPREFER_BUNDLED_LIBS=ON -DBUILD_TESTING=OFF
         cmake --build build-emscripten-headless --target game-client -j$(nproc)
 
     - name: Test headless Emscripten client
@@ -445,7 +353,7 @@ jobs:
         export PATH=/home/runner/cmake/bin:$PATH
         source emsdk/emsdk_env.sh
         # -G "Unix Makefiles" required due to https://gitlab.kitware.com/cmake/cmake/-/issues/16395
-        emcmake cmake -H. -G "Unix Makefiles" -B build-emscripten-release -DCMAKE_BUILD_TYPE=Release -DVIDEORECORDER=OFF -DVULKAN=OFF -DSERVER=OFF -DTOOLS=OFF -DPREFER_BUNDLED_LIBS=ON
+        emcmake cmake -H. -G "Unix Makefiles" -B build-emscripten-release -DCMAKE_BUILD_TYPE=Release -DVIDEORECORDER=OFF -DVULKAN=OFF -DTOOLS=OFF -DPREFER_BUNDLED_LIBS=ON -DBUILD_TESTING=OFF
         cmake --build build-emscripten-release --target game-client -j$(nproc)
         cmake --build build-emscripten-release --target package_default
         mkdir artifacts
@@ -462,9 +370,19 @@ jobs:
     env:
       CARGO_HTTP_MULTIPLEXING: false
     steps:
-    - uses: actions/checkout@v5
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    - name: Checkout bundled libraries
+      uses: actions/checkout@v5
       with:
-        submodules: recursive
+        repository: ddnet/ddnet-libs
+        ref: c0e6703fbcdbe03df2f26875427ec3951ce4ec21
+        path: dependencies/ddnet-libs
+
+    - name: Verify bundled libraries revision
+      shell: bash
+      run: test "$(git -C dependencies/ddnet-libs rev-parse HEAD)" = c0e6703fbcdbe03df2f26875427ec3951ce4ec21
 
     - name: Prepare macOS
       run: |
@@ -479,32 +397,32 @@ jobs:
           workspaces: ./
 
     - name: Build iOS simulator app in debug mode
-      run: scripts/ios/cmake_ios.sh sim-arm64 DDNet org.ddnet.client Debug build-ios-sim
+      run: scripts/ios/cmake_ios.sh sim-arm64 DDRender org.ddrender.client Debug build-ios-sim
 
     - name: Smoke test iOS simulator app in debug mode
       timeout-minutes: 15
       run: |
         UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(device["udid"] for devices in json.load(sys.stdin)["devices"].values() for device in devices if "iPhone" in device["name"]))')
         xcrun simctl bootstatus "$UDID" -b
-        xcrun simctl install "$UDID" build-ios-sim/Debug-iphonesimulator/DDNet.app
-        xcrun simctl launch --console-pty "$UDID" org.ddnet.client quit > simulator-console.log 2>&1
+        xcrun simctl install "$UDID" build-ios-sim/Debug-iphonesimulator/DDRender.app
+        xcrun simctl launch --console-pty "$UDID" org.ddrender.client quit > simulator-console.log 2>&1
         cat simulator-console.log
         grep -q "config: saved to settings_ddnet.cfg" simulator-console.log
 
     - name: Build iOS device app in release mode
-      run: scripts/ios/cmake_ios.sh device DDNet org.ddnet.client Release build-ios-device
+      run: scripts/ios/cmake_ios.sh device DDRender org.ddrender.client Release build-ios-device
 
     - name: Package
       run: |
         mkdir artifacts
         # Zip the app bundles, as the artifact upload does not keep the executable bit.
         cd build-ios-sim/Debug-iphonesimulator
-        zip -qry ../../artifacts/DDNet-simulator.zip DDNet.app
+        zip -qry ../../artifacts/DDRender-simulator.zip DDRender.app
         cd ../..
         # The app is unsigned, so it has to be signed before it can be installed.
         mkdir Payload
-        mv build-ios-device/Release-iphoneos/DDNet.app Payload
-        zip -qry artifacts/DDNet.ipa Payload
+        mv build-ios-device/Release-iphoneos/DDRender.app Payload
+        zip -qry artifacts/DDRender.ipa Payload
 
     - name: Upload Artifacts
       uses: actions/upload-artifact@v6

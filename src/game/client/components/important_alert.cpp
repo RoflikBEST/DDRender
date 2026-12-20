@@ -35,7 +35,7 @@ void CImportantAlert::OnWindowResize()
 
 void CImportantAlert::OnRender()
 {
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 	{
 		return;
 	}
@@ -181,10 +181,6 @@ void CImportantAlert::DoImportantAlert(const char *pTitle, const char *pLogGroup
 		}
 	}
 
-	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
-	{
-		Client()->Notify(m_aTitleText, m_aMessageText);
-	}
 }
 
 float CImportantAlert::SecondsActive() const
@@ -244,10 +240,8 @@ bool CImportantAlert::OnTouchState(std::vector<IInput::CTouchFingerState> &vTouc
 		!IsActive() ||
 		SecondsActive() < MINIMUM_ACTIVE_SECONDS ||
 		m_FadeOutSince >= 0.0f ||
-		GameClient()->m_Chat.IsActive() ||
 		GameClient()->m_GameConsole.IsActive() ||
 		GameClient()->m_Menus.IsActive() ||
-		GameClient()->m_Emoticon.IsActive() ||
 		GameClient()->m_Spectator.IsActive())
 	{
 		return false;

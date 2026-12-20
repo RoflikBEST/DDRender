@@ -11,6 +11,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/tags/') }}
 
+env:
+  DDNET_LIBS_DIR: ${{ github.workspace }}/dependencies/ddnet-libs
+
 jobs:
   check-clang-tidy:
     runs-on: ubuntu-latest
@@ -19,8 +22,17 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v5
+
+    - name: Checkout bundled libraries
+      uses: actions/checkout@v5
       with:
-        submodules: recursive
+        repository: ddnet/ddnet-libs
+        ref: c0e6703fbcdbe03df2f26875427ec3951ce4ec21
+        path: dependencies/ddnet-libs
+
+    - name: Verify bundled libraries revision
+      shell: bash
+      run: test "$(git -C dependencies/ddnet-libs rev-parse HEAD)" = c0e6703fbcdbe03df2f26875427ec3951ce4ec21
 
     - name: Prepare Linux
       run: |
@@ -34,14 +46,11 @@ jobs:
           libavutil-dev \
           libfreetype6-dev \
           libglew-dev \
-          libmariadb-dev \
-          libminiupnpc-dev \
           libnotify-dev \
           libsdl2-dev \
           libsqlite3-dev \
           libswresample-dev \
           libswscale-dev \
-          libwebsockets-dev \
           libx264-dev \
           lld-20 \
           ninja-build \
@@ -56,11 +65,6 @@ jobs:
 
     - name: Cache Rust dependencies
       uses: Swatinem/rust-cache@v2.9.2
-      with:
-          workspaces: |
-              src/mastersrv
-              src/masterping
-              ./
 
     - name: Build with clang-tidy
       run: |
@@ -75,15 +79,8 @@ jobs:
           -DCMAKE_CXX_CLANG_TIDY="clang-tidy-20;-warnings-as-errors=*" \
           -DCMAKE_C_CLANG_TIDY="clang-tidy-20;-warnings-as-errors=*" \
           -DCMAKE_BUILD_TYPE=Debug \
-          -DANTIBOT=ON \
-          -DAUTOUPDATE=ON \
-          -DDISCORD=ON \
           -DDOWNLOAD_GTEST=ON \
-          -DMYSQL=ON \
-          -DSTEAM=ON \
-          -DUPNP=ON \
           -DVIDEORECORDER=ON \
           -DVULKAN=ON \
-          -DWEBSOCKETS=ON \
           -Werror=dev ..
-        cmake --build . --config Debug --target everything testrunner -- -k 0
+        cmake --build . --config Debug --target everything ddrender-tests -- -k 0

@@ -28,7 +28,7 @@ void CSoundLoading::Run()
 {
 	for(int s = 0; s < g_pData->m_NumSounds; s++)
 	{
-		const char *pLoadingCaption = Localize("Loading DDNet Client");
+		const char *pLoadingCaption = Localize("Loading DDRender");
 		const char *pLoadingContent = Localize("Loading sound files");
 
 		for(int i = 0; i < g_pData->m_aSounds[s].m_NumSounds; i++)
@@ -113,7 +113,7 @@ void CSounds::OnInit()
 		m_pSoundJob = std::make_shared<CSoundLoading>(GameClient(), false);
 		GameClient()->Engine()->AddJob(m_pSoundJob);
 		m_WaitForSoundJob = true;
-		GameClient()->m_Menus.RenderLoading(Localize("Loading DDNet Client"), Localize("Loading sound files"), 0);
+		GameClient()->m_Menus.RenderLoading(Localize("Loading DDRender"), Localize("Loading sound files"), 0);
 	}
 	else
 	{
@@ -124,7 +124,7 @@ void CSounds::OnInit()
 
 void CSounds::OnReset()
 {
-	if(Client()->State() >= IClient::STATE_ONLINE)
+	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
 		Sound()->StopAll();
 		ClearQueue();
@@ -133,8 +133,11 @@ void CSounds::OnReset()
 
 void CSounds::OnStateChange(int NewState, int OldState)
 {
-	if(NewState == IClient::STATE_ONLINE || NewState == IClient::STATE_DEMOPLAYBACK)
-		OnReset();
+	if(OldState == IClient::STATE_DEMOPLAYBACK)
+	{
+		Sound()->StopAll();
+		ClearQueue();
+	}
 }
 
 void CSounds::OnRender()
@@ -178,23 +181,9 @@ void CSounds::Enqueue(int Channel, int SetId)
 		return;
 	if(m_QueuePos >= QUEUE_SIZE)
 		return;
-	if(Channel != CHN_MUSIC && g_Config.m_ClEditor)
-		return;
 
 	m_aQueue[m_QueuePos].m_Channel = Channel;
 	m_aQueue[m_QueuePos++].m_SetId = SetId;
-}
-
-void CSounds::PlayAndRecord(int Channel, int SetId, float Volume, vec2 Position)
-{
-	// TODO: Volume and position are currently not recorded for sounds played with this function
-	// TODO: This also causes desync sounds during demo playback of demos recorded on high ping servers:
-	//       https://github.com/ddnet/ddnet/issues/1282
-	CNetMsg_Sv_SoundGlobal Msg;
-	Msg.m_SoundId = SetId;
-	Client()->SendPackMsgActive(&Msg, MSGFLAG_NOSEND | MSGFLAG_RECORD);
-
-	PlayAt(Channel, SetId, Volume, Position);
 }
 
 void CSounds::Play(int Channel, int SetId, float Volume)

@@ -412,7 +412,6 @@ TEST(Console, ExecuteFile)
 	EXPECT_FALSE(Success);
 	EXPECT_EQ(User.m_Count, 0);
 
-	pEngine->Init();
 	pConsole->Init();
 	Success = pConsole->ExecuteFile(aFilename, IConsole::CLIENT_ID_UNSPECIFIED, true, IStorage::TYPE_ALL);
 	EXPECT_TRUE(Success);

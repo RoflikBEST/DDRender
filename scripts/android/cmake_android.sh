@@ -163,7 +163,8 @@ function build_for_type() {
 		-DANDROID_PACKAGE_NAME_JNI="${PACKAGE_NAME//./_}" \
 		-DIPO="${build_ipo}" \
 		-DPREFER_BUNDLED_LIBS=ON \
-		-DSERVER=ON \
+		-DCLIENT_EXECUTABLE="${GAME_NAME}" \
+		-DBUILD_TESTING=OFF \
 		-DTOOLS=OFF \
 		-DVULKAN=ON \
 		-DVIDEORECORDER=OFF
@@ -171,7 +172,7 @@ function build_for_type() {
 		cd "${BUILD_FOLDER}/$ANDROID_SUB_BUILD_DIR/$1"
 		# We want word splitting
 		# shellcheck disable=SC2086
-		cmake --build . --target game-client game-server $BUILD_FLAGS
+		cmake --build . --target game-client $BUILD_FLAGS
 	)
 }
 
@@ -231,8 +232,7 @@ log_info "Copying libraries..."
 
 function copy_libs() {
 	mkdir -p "lib/$2"
-	cp "$ANDROID_SUB_BUILD_DIR/$1/libDDNet.so" "lib/$2"
-	cp "$ANDROID_SUB_BUILD_DIR/$1/libDDNet-Server.so" "lib/$2"
+	cp "$ANDROID_SUB_BUILD_DIR/$1/lib${GAME_NAME}.so" "lib/$2"
 }
 
 if [[ "${ANDROID_BUILD}" == "arm" || "${ANDROID_BUILD}" == "all" ]]; then
@@ -268,7 +268,7 @@ log_info "Preparing gradle build..."
 rm -rf src/main/java/org
 mkdir -p src/main/java
 cp -R ../scripts/android/files/java/org src/main/java/
-cp -R ../ddnet-libs/sdl/java/org src/main/java/
+cp -R "${DDNET_LIBS_DIR:-../ddnet-libs}/sdl/java/org" src/main/java/
 # shellcheck source=scripts/android/files/build.sh
 source ./build.sh "$GAME_NAME" "$PACKAGE_NAME" "$BUILD_TYPE"
 cd ..

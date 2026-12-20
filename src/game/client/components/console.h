@@ -44,7 +44,6 @@ class CGameConsole : public CComponent
 
 		CLineInputBuffered<IConsole::CMDLINE_LENGTH> m_Input;
 		const char *m_pName;
-		int m_Type;
 		int m_BacklogCurLine;
 		int m_BacklogLastActiveLine = -1;
 		int m_LinesRendered;
@@ -73,10 +72,6 @@ class CGameConsole : public CComponent
 		int m_CompletionCommandStart = 0;
 		int m_CompletionCommandEnd = 0;
 
-		char m_aUser[64];
-		bool m_UserGot;
-		bool m_UsernameReq;
-
 		bool m_IsCommand;
 		const char *m_pCommandName;
 		const char *m_pCommandHelp;
@@ -102,7 +97,7 @@ class CGameConsole : public CComponent
 		char m_aCurrentSearchString[IConsole::CMDLINE_LENGTH];
 		std::vector<SSearchMatch> m_vSearchMatches;
 
-		CInstance(int t);
+		CInstance();
 		void Init(CGameConsole *pGameConsole);
 
 		void ClearBacklog() REQUIRES(!m_BacklogPendingLock);
@@ -136,7 +131,6 @@ class CGameConsole : public CComponent
 
 		void UpdateEntryTextAttributes(CBacklogEntry *pEntry) const;
 
-		bool IsInputHidden() const;
 		void UpdateCompletionSuggestions();
 
 	private:
@@ -151,12 +145,9 @@ class CGameConsole : public CComponent
 	CConsoleLogger *m_pConsoleLogger = nullptr;
 
 	CInstance m_LocalConsole;
-	CInstance m_RemoteConsole;
 
-	CInstance *ConsoleForType(int ConsoleType);
 	CInstance *CurrentConsole();
 
-	int m_ConsoleType;
 	int m_ConsoleState;
 	float m_StateChangeStart;
 	float m_StateChangeEnd;
@@ -172,16 +163,12 @@ class CGameConsole : public CComponent
 	static constexpr ColorRGBA ms_SearchHighlightColor = ColorRGBA(1.0f, 0.0f, 0.0f, 1.0f);
 	static constexpr ColorRGBA ms_SearchSelectedColor = ColorRGBA(1.0f, 1.0f, 0.0f, 1.0f);
 
-	int PossibleMaps(const char *pStr, IConsole::FPossibleCallback pfnCallback = IConsole::EmptyPossibleCommandCallback, void *pUser = nullptr);
 	void PossibleSettings(const char *pStr, int FlagMask, IConsole::FPossibleCallback pfnCallback, void *pUser);
 
 	static void PossibleCommandsRenderCallback(int Index, const char *pStr, void *pUser);
 	static void ConToggleLocalConsole(IConsole::IResult *pResult, void *pUserData);
-	static void ConToggleRemoteConsole(IConsole::IResult *pResult, void *pUserData);
 	static void ConClearLocalConsole(IConsole::IResult *pResult, void *pUserData);
-	static void ConClearRemoteConsole(IConsole::IResult *pResult, void *pUserData);
 	static void ConDumpLocalConsole(IConsole::IResult *pResult, void *pUserData);
-	static void ConDumpRemoteConsole(IConsole::IResult *pResult, void *pUserData);
 	static void ConConsolePageUp(IConsole::IResult *pResult, void *pUserData);
 	static void ConConsolePageDown(IConsole::IResult *pResult, void *pUserData);
 	static void ConConsolePageTop(IConsole::IResult *pResult, void *pUserData);
@@ -189,32 +176,18 @@ class CGameConsole : public CComponent
 	static void ConchainConsoleOutputLevel(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 
 public:
-	enum
-	{
-		CONSOLETYPE_LOCAL = 0,
-		CONSOLETYPE_REMOTE,
-		NUM_CONSOLETYPES
-	};
-
 	CGameConsole();
 	~CGameConsole() override;
 	int Sizeof() const override { return sizeof(*this); }
 
-	void PrintLine(int Type, const char *pLine);
-	void RequireUsername(bool UsernameReq);
-
-	void OnStateChange(int NewState, int OldState) override;
 	void OnConsoleInit() override;
 	void OnInit() override;
-	void OnReset() override;
 	void OnRender() override;
-	void OnMessage(int MsgType, void *pRawMsg) override;
 	bool OnInput(const IInput::CEvent &Event) override;
 	void Prompt(char (&aPrompt)[32]);
 
-	void Toggle(int Type);
+	void Toggle();
 	bool IsActive() const { return m_ConsoleState != CONSOLE_CLOSED; }
 
-	void ForceUpdateRemoteCompletionSuggestions();
 };
 #endif

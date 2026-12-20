@@ -185,7 +185,7 @@
 				"label": "CMake: build client",
 				"command": "build",
 				"targets": [
-					"DDNet"
+					"game-client"
 				],
 				"group": {
 					"kind": "build",
@@ -194,20 +194,6 @@
 				"problemMatcher": [],
 				"detail": "Build client targets"
 			},
-			{
-				"type": "cmake",
-				"label": "CMake: build server",
-				"command": "build",
-				"targets": [
-					"DDNet-Server"
-				],
-				"group": {
-					"kind": "build",
-					"isDefault": true
-				},
-				"problemMatcher": [],
-				"detail": "Build server targets"
-			}
 		]
 	},
 	"launch": {
@@ -217,7 +203,7 @@
 				"type": "lldb",
 				"request": "launch",
 				"name": "Launch client",
-				"program": "${workspaceFolder}/build/DDNet",
+				"program": "${workspaceFolder}/build/DDRender",
 				"preLaunchTask": "CMake: build client",
 				// use dbg configs like this
 				// "args": [ "dbg_gfx 0" ],
@@ -225,23 +211,15 @@
 				// "environment": [ { "name":"TSAN_OPTIONS","value":"ignore_noninstrumented_modules=1" }],
 				"cwd": "${workspaceFolder}/build",
 			},
-			{
-				"type": "lldb",
-				"request": "launch",
-				"name": "Launch server",
-				"program": "${workspaceFolder}/build/DDNet-Server",
-				"preLaunchTask": "CMake: build server",
-				"cwd": "${workspaceFolder}/build"
-			},
 			// useful for cross debugging the windows (wine) client
 			// for these you need the microsoft cpp extension
 			// start the wine executable like this:
-			// winedbg --gdb --no-start --port 55555 DDNet.exe
+			// winedbg --gdb --no-start --port 55555 DDRender.exe
 			{
 				"type": "cppdbg",
 				"request": "launch",
 				"name": "Attach to wine gdbserver",
-				"program": "${workspaceFolder}/build_win/DDNet.exe",
+				"program": "${workspaceFolder}/build_win/DDRender.exe",
 				"miDebuggerServerAddress": "localhost:55555",
 				"cwd": "${workspaceFolder}/build_win/",
 				"MIMode": "gdb",

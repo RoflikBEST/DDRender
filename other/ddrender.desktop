@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=DDRender
+GenericName=Demo Player
+Exec=DDRender %f
+Icon=ddrender
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Comment=Play and export DDNet demos

@@ -25,24 +25,13 @@ void CEnvelopeState::Update()
 	}
 	else
 	{
-		// online rendering
+		// demo playback
 		if(GameClient()->m_Snap.m_pGameInfoObj)
 		{
-			// get the lerp of the current tick and prev
-			int EnvelopeTick;
-			double TickRatio;
-			if(Client()->State() == IClient::STATE_DEMOPLAYBACK || !g_Config.m_ClPredict ||
-				(GameClient()->m_Snap.m_SpecInfo.m_Active && GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != SPEC_FREEVIEW))
-			{
-				EnvelopeTick = Client()->PrevGameTick(g_Config.m_ClDummy) - GameClient()->m_Snap.m_pGameInfoObj->m_RoundStartTick;
-				const int CurTick = Client()->GameTick(g_Config.m_ClDummy) - GameClient()->m_Snap.m_pGameInfoObj->m_RoundStartTick;
-				TickRatio = mix<double>(0, CurTick - EnvelopeTick, (double)Client()->IntraGameTick(g_Config.m_ClDummy));
-			}
-			else
-			{
-				EnvelopeTick = Client()->PredGameTick(g_Config.m_ClDummy) - 1 - GameClient()->m_Snap.m_pGameInfoObj->m_RoundStartTick;
-				TickRatio = (double)Client()->PredIntraGameTick(g_Config.m_ClDummy);
-			}
+			const int RoundStartTick = GameClient()->m_Snap.m_pGameInfoObj->m_RoundStartTick;
+			const int EnvelopeTick = Client()->PrevGameTick(IClient::CONN_MAIN) - RoundStartTick;
+			const int CurTick = Client()->GameTick(IClient::CONN_MAIN) - RoundStartTick;
+			const double TickRatio = mix<double>(0, CurTick - EnvelopeTick, (double)Client()->IntraGameTick(IClient::CONN_MAIN));
 			const std::chrono::nanoseconds NanosPerTick = std::chrono::nanoseconds(1s) / static_cast<int64_t>(Client()->GameTickSpeed());
 			m_CachedTime = std::chrono::duration_cast<std::chrono::nanoseconds>(TickRatio * NanosPerTick) + EnvelopeTick * NanosPerTick;
 		}

@@ -6,8 +6,6 @@
 #error "This header should only be included when compiling for Android"
 #endif
 
-#include <cstddef>
-
 /**
  * @defgroup Android Android
  *
@@ -44,38 +42,5 @@ const char *InitAndroid();
  * must immediately terminate after this function is called.
  */
 void RestartAndroidApp();
-
-/**
- * Starts the local server as an Android service.
- *
- * @ingroup Android
- *
- * This will request the notification-permission as it is required for
- * foreground services to show a notification.
- *
- * @param ppArguments Array of arguments to pass to the server on launch.
- * @param NumArguments The number of arguments.
- *
- * @return `true` on success, `false` on error.
- */
-bool StartAndroidServer(const char **ppArguments, size_t NumArguments);
-
-/**
- * Adds a command to the execution queue of the local server.
- *
- * @ingroup Android
- *
- * @param pCommand The command to enqueue.
- */
-void ExecuteAndroidServerCommand(const char *pCommand);
-
-/**
- * Returns whether the local server and its Android service are running.
- *
- * @ingroup Android
- *
- * @return `true` if the server is running, `false` if the server is stopped.
- */
-bool IsAndroidServerRunning();
 
 #endif // ANDROID_ANDROID_MAIN_H

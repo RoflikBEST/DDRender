@@ -113,20 +113,7 @@ void CCamera::ResetAutoSpecCamera()
 
 void CCamera::UpdateCamera()
 {
-	// use hardcoded smooth camera for spectating unless player explicitly turn it off
-	bool CanUseCameraInfo = !GameClient()->m_MultiView.IsActivated();
-	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
-	{
-		// only follow mode have the correct camera info
-		CanUseCameraInfo = CanUseCameraInfo && GameClient()->m_DemoSpecId == SPEC_FOLLOW;
-	}
-	else
-	{
-		CanUseCameraInfo = CanUseCameraInfo && GameClient()->m_Snap.m_SpecInfo.m_Active &&
-				   GameClient()->m_Snap.m_SpecInfo.m_SpectatorId >= 0 &&
-				   GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != GameClient()->m_aLocalIds[0] &&
-				   (!GameClient()->Client()->DummyConnected() || GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != GameClient()->m_aLocalIds[1]);
-	}
+	const bool CanUseCameraInfo = !GameClient()->m_MultiView.IsActivated() && GameClient()->m_DemoSpecId == SPEC_FOLLOW;
 
 	bool UsingAutoSpecCamera = m_AutoSpecCamera && CanUseAutoSpecCamera();
 	float CurrentZoom = m_Zooming ? m_ZoomSmoothingTarget : m_Zoom;
@@ -206,13 +193,13 @@ void CCamera::UpdateCamera()
 
 	if(GameClient()->m_Snap.m_SpecInfo.m_Active && !GameClient()->m_Snap.m_SpecInfo.m_UsePosition)
 	{
-		m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy] = vec2(0, 0);
+		m_aDyncamCurrentCameraOffset[IClient::CONN_MAIN] = vec2(0, 0);
 		m_CanUseCameraInfo = CanUseCameraInfo;
 		m_UsingAutoSpecCamera = UsingAutoSpecCamera;
 		return;
 	}
 
-	vec2 TargetPos = CanUseCameraInfo ? GameClient()->m_CursorInfo.Target() : GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy];
+	vec2 TargetPos = CanUseCameraInfo ? GameClient()->m_CursorInfo.Target() : GameClient()->m_Controls.m_aMousePos[IClient::CONN_MAIN];
 	int Smoothness = CanUseCameraInfo ? 50 : g_Config.m_ClDyncamSmoothness;
 	int Stabilizing = CanUseCameraInfo ? 50 : g_Config.m_ClDyncamStabilizing;
 	bool IsDyncam = CanUseCameraInfo ? true : g_Config.m_ClDyncam;
@@ -268,7 +255,7 @@ void CCamera::UpdateCamera()
 	}
 
 	m_LastTargetPos = TargetPos;
-	vec2 CurrentCameraOffset = m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy];
+	vec2 CurrentCameraOffset = m_aDyncamCurrentCameraOffset[IClient::CONN_MAIN];
 	float SpeedBias = m_CameraSmoothing ? 50.0f : m_DyncamSmoothingSpeedBias;
 	if(Smoothness > 0)
 		CurrentCameraOffset += (m_DyncamTargetCameraOffset - CurrentCameraOffset) * std::min(DeltaTime * SpeedBias, 1.0f);
@@ -281,7 +268,7 @@ void CCamera::UpdateCamera()
 		CurrentCameraOffset = m_DyncamTargetCameraOffset;
 	}
 
-	m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy] = CurrentCameraOffset;
+	m_aDyncamCurrentCameraOffset[IClient::CONN_MAIN] = CurrentCameraOffset;
 	m_CanUseCameraInfo = CanUseCameraInfo;
 	m_UsingAutoSpecCamera = UsingAutoSpecCamera;
 }
@@ -320,34 +307,31 @@ void CCamera::OnRender()
 	{
 		if(m_CamType != CAMTYPE_SPEC)
 		{
-			m_aLastPos[g_Config.m_ClDummy] = GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy];
-			GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy] = m_PrevCenter;
-			GameClient()->m_Controls.m_aMouseInputType[g_Config.m_ClDummy] = CControls::EMouseInputType::AUTOMATED;
+			m_aLastPos[IClient::CONN_MAIN] = GameClient()->m_Controls.m_aMousePos[IClient::CONN_MAIN];
+			GameClient()->m_Controls.m_aMousePos[IClient::CONN_MAIN] = m_PrevCenter;
 			GameClient()->m_Controls.ClampMousePos();
 			m_CamType = CAMTYPE_SPEC;
 		}
-		m_Center = GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy];
+		m_Center = GameClient()->m_Controls.m_aMousePos[IClient::CONN_MAIN];
 	}
 	else
 	{
 		if(m_CamType != CAMTYPE_PLAYER)
 		{
-			GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy] = m_aLastPos[g_Config.m_ClDummy];
-			GameClient()->m_Controls.m_aMouseInputType[g_Config.m_ClDummy] = CControls::EMouseInputType::AUTOMATED;
+			GameClient()->m_Controls.m_aMousePos[IClient::CONN_MAIN] = m_aLastPos[IClient::CONN_MAIN];
 			GameClient()->m_Controls.ClampMousePos();
 			m_CamType = CAMTYPE_PLAYER;
 		}
 
 		if(GameClient()->m_Snap.m_SpecInfo.m_Active)
-			m_Center = GameClient()->m_Snap.m_SpecInfo.m_Position + m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy];
+			m_Center = GameClient()->m_Snap.m_SpecInfo.m_Position + m_aDyncamCurrentCameraOffset[IClient::CONN_MAIN];
 		else
-			m_Center = GameClient()->m_LocalCharacterPos + m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy];
+			m_Center = GameClient()->m_LocalCharacterPos + m_aDyncamCurrentCameraOffset[IClient::CONN_MAIN];
 	}
 
 	if(m_ForceFreeview && m_CamType == CAMTYPE_SPEC)
 	{
-		GameClient()->m_Controls.m_aMouseInputType[g_Config.m_ClDummy] = CControls::EMouseInputType::AUTOMATED;
-		m_Center = GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy] = m_ForceFreeviewPos;
+		m_Center = GameClient()->m_Controls.m_aMousePos[IClient::CONN_MAIN] = m_ForceFreeviewPos;
 		m_ForceFreeview = false;
 	}
 	else
@@ -630,15 +614,9 @@ int CCamera::FollowFactor() const
 
 bool CCamera::CanUseAutoSpecCamera() const
 {
-	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
-	{
-		// only follow mode has the correct camera info
-		return GameClient()->m_Snap.m_SpecInfo.m_HasCameraInfo && GameClient()->m_DemoSpecId == SPEC_FOLLOW;
-	}
-
-	return g_Config.m_ClSpecAutoSync && GameClient()->m_Snap.m_SpecInfo.m_HasCameraInfo &&
-	       GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != GameClient()->m_aLocalIds[0] &&
-	       (!GameClient()->Client()->DummyConnected() || GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != GameClient()->m_aLocalIds[1]);
+	return Client()->State() == IClient::STATE_DEMOPLAYBACK &&
+	       GameClient()->m_Snap.m_SpecInfo.m_HasCameraInfo &&
+	       GameClient()->m_DemoSpecId == SPEC_FOLLOW;
 }
 
 void CCamera::ToggleAutoSpecCamera()

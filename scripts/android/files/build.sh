@@ -58,11 +58,11 @@ sed -i "s/\"DDNet\"/\"${APK_BASENAME}\"/g" src/main/AndroidManifest.xml
 sed -i "s/org.ddnet.client/${APK_PACKAGE_NAME}/g" src/main/AndroidManifest.xml
 
 if [ "${APK_PACKAGE_FOLDER}" != "org/ddnet/client" ]; then
+	mkdir -p "src/main/java/$(dirname "$APK_PACKAGE_FOLDER")"
 	mv src/main/java/org/ddnet/client src/main/java/"${APK_PACKAGE_FOLDER}"
 fi
 
-sed -i "s/org.ddnet.client/${APK_PACKAGE_NAME}/g" src/main/java/"${APK_PACKAGE_FOLDER}"/ClientActivity.java
-sed -i "s/org.ddnet.client/${APK_PACKAGE_NAME}/g" src/main/java/"${APK_PACKAGE_FOLDER}"/ServerService.java
+sed -i -e "s/org.ddnet.client/${APK_PACKAGE_NAME}/g" -e "s/\"DDNet\"/\"${APK_BASENAME}\"/g" src/main/java/"${APK_PACKAGE_FOLDER}"/ClientActivity.java
 sed -i "s/org.ddnet.client/${APK_PACKAGE_NAME}/g" proguard-rules.pro
 
 # Disable HID manager as we compile SDL without hidapi and libusb support

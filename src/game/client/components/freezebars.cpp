@@ -8,30 +8,15 @@ void CFreezeBars::RenderFreezeBar(const int ClientId)
 	const float FreezeBarHalfWidth = 32.0f;
 	const float FreezeBarHeight = 16.0f;
 
-	// pCharacter contains the predicted character for local players or the last snap for players who are spectated
-	CCharacterCore *pCharacter = &GameClient()->m_aClients[ClientId].m_Predicted;
+	// The freeze timer is read from the recorded character.
+	CCharacterCore *pCharacter = &GameClient()->m_aClients[ClientId].m_CharacterCore;
 
 	if(pCharacter->m_FreezeEnd <= 0 || pCharacter->m_FreezeStart == 0 || pCharacter->m_FreezeEnd <= pCharacter->m_FreezeStart || !GameClient()->m_Snap.m_aCharacters[ClientId].m_HasExtendedDisplayInfo || (pCharacter->m_IsInFreeze && g_Config.m_ClFreezeBarsAlphaInsideFreeze == 0))
 	{
 		return;
 	}
 
-	// only show the freeze bar once the server confirmed the freeze, so mispredicted freezes are not shown
-	if(GameClient()->m_Snap.m_aCharacters[ClientId].m_ExtendedData.m_FreezeEnd <= 0)
-	{
-		return;
-	}
-
-	// the freeze ticks of predicted characters are in predicted time, so compare them against the tick they were predicted to
-	int Tick = Client()->GameTick(g_Config.m_ClDummy);
-	if(GameClient()->m_aClients[ClientId].m_IsPredictedLocal)
-	{
-		Tick = Client()->PredGameTick(g_Config.m_ClDummy);
-	}
-	else if(GameClient()->m_aClients[ClientId].m_IsPredicted)
-	{
-		Tick = Client()->GetPredictionTick();
-	}
+	const int Tick = Client()->GameTick(IClient::CONN_MAIN);
 
 	const int64_t Max = (int64_t)pCharacter->m_FreezeEnd - pCharacter->m_FreezeStart;
 	float FreezeProgress = std::clamp<int64_t>(Max - ((int64_t)Tick - pCharacter->m_FreezeStart), 0, Max) / (float)Max;
@@ -213,7 +198,7 @@ inline bool CFreezeBars::IsPlayerInfoAvailable(int ClientId) const
 
 void CFreezeBars::OnRender()
 {
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
 	if(!g_Config.m_ClShowFreezeBars)

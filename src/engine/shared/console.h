@@ -201,7 +201,6 @@ public:
 	void SetTeeHistorianCommandCallback(FTeeHistorianCommandCallback pfnCallback, void *pUser) override;
 	void SetUnknownCommandCallback(FUnknownCommandCallback pfnCallback, void *pUser) override;
 	void SetCanUseCommandCallback(FCanUseCommandCallback pfnCallback, void *pUser) override;
-	void InitChecksum(CChecksumData *pData) const override;
 
 	/**
 	 * Converts access level string to access level enum.

@@ -88,7 +88,7 @@ CInfoMessages::CInfoMsg CInfoMessages::CreateInfoMsg(EType Type)
 {
 	CInfoMsg InfoMsg;
 	InfoMsg.m_Type = Type;
-	InfoMsg.m_Tick = Client()->GameTick(g_Config.m_ClDummy);
+	InfoMsg.m_Tick = Client()->GameTick(IClient::CONN_MAIN);
 
 	for(int i = 0; i < MAX_KILLMSG_TEAM_MEMBERS; i++)
 	{
@@ -434,7 +434,7 @@ void CInfoMessages::RenderFinishMsg(const CInfoMsg &InfoMsg, float x, float y)
 
 void CInfoMessages::OnRender()
 {
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
 	const float Height = 1.5f * 400.0f * 3.0f;
@@ -459,7 +459,7 @@ void CInfoMessages::OnRender()
 		{
 			continue;
 		}
-		if(Client()->GameTick(g_Config.m_ClDummy) > InfoMsg.m_Tick + Client()->GameTickSpeed() * 10)
+		if(Client()->GameTick(IClient::CONN_MAIN) > InfoMsg.m_Tick + Client()->GameTickSpeed() * 10)
 		{
 			ResetMessage(InfoMsg);
 			continue;

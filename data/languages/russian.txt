@@ -2723,3 +2723,76 @@ not bound
 
 Show cursor
 == Показать курсор
+
+Home
+== Главная
+
+Enter or D
+== Enter или D
+
+S
+== S
+
+Esc to quit
+== Esc — выход
+
+Restart to apply your changes.
+== Перезапустите приложение, чтобы применить изменения.
+
+[Demo player settings]
+Player
+== Плеер
+
+Keyboard shortcuts in demo player
+== Горячие клавиши плеера
+
+Show pause/play indicator on change
+== Показывать индикатор паузы и воспроизведения
+
+Show speed meter on change
+== Показывать индикатор скорости при её изменении
+
+Click to switch between following a player and free camera
+== Переключать слежение и свободную камеру щелчком
+
+Image
+== Изображение
+
+Playback device
+== Устройство воспроизведения
+
+System default
+== По умолчанию в системе
+
+Export
+== Экспорт
+
+Pause video rendering when demo playing pause
+== Приостанавливать экспорт вместе с демо
+
+Interface
+== Интерфейс
+
+Unable to resolve the demo path
+== Не удалось определить путь к демо
+
+Unable to save the demo cut
+== Не удалось сохранить фрагмент демо
+
+Enable playback audio
+== Включить звук предпросмотра
+
+Limit max zoom level
+== Ограничивать максимальный масштаб
+
+Smooth zoom
+== Плавность масштабирования
+
+Resolution
+== Разрешение
+
+Camera selector: %s
+== Выбор камеры: %s
+
+Zoom in / out / reset: %s / %s / %s
+== Приблизить / отдалить / сбросить: %s / %s / %s

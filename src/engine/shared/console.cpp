@@ -15,7 +15,6 @@
 #include <base/mem.h>
 #include <base/str.h>
 
-#include <engine/client/checksum.h>
 #include <engine/console.h>
 #include <engine/shared/protocol.h>
 #include <engine/storage.h>
@@ -405,24 +404,6 @@ void CConsole::SetCanUseCommandCallback(FCanUseCommandCallback pfnCallback, void
 {
 	m_pfnCanUseCommandCallback = pfnCallback;
 	m_pCanUseCommandUserData = pUser;
-}
-
-void CConsole::InitChecksum(CChecksumData *pData) const
-{
-	pData->m_NumCommands = 0;
-	for(CCommand *pCommand = m_pFirstCommand; pCommand; pCommand = pCommand->Next())
-	{
-		if(pData->m_NumCommands < (int)std::size(pData->m_aCommandsChecksum))
-		{
-			FCommandCallback pfnCallback = pCommand->m_pfnCallback;
-			void *pUserData = pCommand->m_pUserData;
-			TraverseChain(&pfnCallback, &pUserData);
-			int CallbackBits = (uintptr_t)pfnCallback & 0xfff;
-			int *pTarget = &pData->m_aCommandsChecksum[pData->m_NumCommands];
-			*pTarget = ((uint8_t)pCommand->m_pName[0]) | ((uint8_t)pCommand->m_pName[1] << 8) | (CallbackBits << 16);
-		}
-		pData->m_NumCommands += 1;
-	}
 }
 
 class CParsedCommand

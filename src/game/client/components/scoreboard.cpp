@@ -63,7 +63,6 @@ void CScoreboard::ConKeyScoreboard(IConsole::IResult *pResult, void *pUserData)
 	CScoreboard *pSelf = static_cast<CScoreboard *>(pUserData);
 
 	pSelf->GameClient()->m_Spectator.OnRelease();
-	pSelf->GameClient()->m_Emoticon.OnRelease();
 
 	pSelf->m_Active = pResult->GetInteger(0) != 0;
 
@@ -79,7 +78,6 @@ void CScoreboard::ConToggleScoreboardCursor(IConsole::IResult *pResult, void *pU
 
 	if(!pSelf->IsActive() ||
 		pSelf->GameClient()->m_Menus.IsActive() ||
-		pSelf->GameClient()->m_Chat.IsActive() ||
 		pSelf->Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
 		return;
@@ -392,7 +390,7 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 				const char *pClanName = ClientData.m_aClan;
 				if(pClanName[0] != '\0')
 				{
-					if(GameClient()->m_aLocalIds[g_Config.m_ClDummy] >= 0 && str_comp(pClanName, GameClient()->m_aClients[GameClient()->m_aLocalIds[g_Config.m_ClDummy]].m_aClan) == 0)
+					if(GameClient()->m_Snap.m_LocalClientId >= 0 && str_comp(pClanName, GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_aClan) == 0)
 					{
 						TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClSameClanColor)));
 					}
@@ -453,8 +451,7 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 			{
 				m_ScoreboardPopupContext.m_pScoreboard = this;
 				m_ScoreboardPopupContext.m_ClientId = pInfo->m_ClientId;
-				m_ScoreboardPopupContext.m_IsLocal = GameClient()->m_aLocalIds[0] == pInfo->m_ClientId ||
-								     (Client()->DummyConnected() && GameClient()->m_aLocalIds[1] == pInfo->m_ClientId);
+				m_ScoreboardPopupContext.m_IsLocal = GameClient()->m_Snap.m_LocalClientId == pInfo->m_ClientId;
 				m_ScoreboardPopupContext.m_IsSpectating = true;
 
 				Ui()->DoPopupMenu(&m_ScoreboardPopupContext, Ui()->MouseX(), Ui()->MouseY(), POPUP_WIDTH,
@@ -727,8 +724,7 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				{
 					m_ScoreboardPopupContext.m_pScoreboard = this;
 					m_ScoreboardPopupContext.m_ClientId = pInfo->m_ClientId;
-					m_ScoreboardPopupContext.m_IsLocal = GameClient()->m_aLocalIds[0] == pInfo->m_ClientId ||
-									     (Client()->DummyConnected() && GameClient()->m_aLocalIds[1] == pInfo->m_ClientId);
+					m_ScoreboardPopupContext.m_IsLocal = GameClient()->m_Snap.m_LocalClientId == pInfo->m_ClientId;
 					m_ScoreboardPopupContext.m_IsSpectating = false;
 
 					Ui()->DoPopupMenu(&m_ScoreboardPopupContext, Ui()->MouseX(), Ui()->MouseY(), POPUP_WIDTH,
@@ -868,7 +864,7 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 			// clan
 			{
 				ColorRGBA ClanColor = TextColor;
-				if(GameClient()->m_aLocalIds[g_Config.m_ClDummy] >= 0 && str_comp(ClientData.m_aClan, GameClient()->m_aClients[GameClient()->m_aLocalIds[g_Config.m_ClDummy]].m_aClan) == 0)
+				if(GameClient()->m_Snap.m_LocalClientId >= 0 && str_comp(ClientData.m_aClan, GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_aClan) == 0)
 				{
 					ClanColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClSameClanColor));
 				}
@@ -958,51 +954,9 @@ void CScoreboard::RenderMouseHint(CUIRect MouseHint)
 	Ui()->DoLabel(&Chip, pChipText, FontSize, TEXTALIGN_MC);
 }
 
-void CScoreboard::RenderRecordingNotification(float x)
-{
-	char aBuf[512] = "";
-
-	const auto &&AppendRecorderInfo = [&](int Recorder, const char *pName) {
-		if(GameClient()->DemoRecorder(Recorder)->IsRecording())
-		{
-			char aTime[32];
-			str_time((int64_t)GameClient()->DemoRecorder(Recorder)->Length() * 100, ETimeFormat::HOURS, aTime, sizeof(aTime));
-			str_append(aBuf, pName);
-			str_append(aBuf, " ");
-			str_append(aBuf, aTime);
-			str_append(aBuf, "  ");
-		}
-	};
-
-	AppendRecorderInfo(RECORDER_MANUAL, Localize("Manual"));
-	AppendRecorderInfo(RECORDER_RACE, Localize("Race"));
-	AppendRecorderInfo(RECORDER_AUTO, Localize("Auto"));
-	AppendRecorderInfo(RECORDER_REPLAYS, Localize("Replay"));
-
-	if(aBuf[0] == '\0')
-		return;
-
-	constexpr float FontSize = 10.0f;
-	constexpr float CircleSize = 10.0f;
-	constexpr float Gap = 5.0f;
-
-	CUIRect Rect = {x, 0.0f, TextRender()->TextWidth(FontSize, aBuf) + 30.0f, 25.0f};
-	Rect.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), IGraphics::CORNER_B, ROUNDING);
-	Rect.VSplitLeft(CircleSize, nullptr, &Rect);
-	Rect.VSplitRight(Gap, &Rect, nullptr);
-
-	CUIRect Circle;
-	Rect.VSplitLeft(CircleSize, &Circle, &Rect);
-	Circle.HMargin((Circle.h - Circle.w) / 2.0f, &Circle);
-	Circle.Draw(ColorRGBA(1.0f, 0.0f, 0.0f, 1.0f), IGraphics::CORNER_ALL, Circle.h / 2.0f);
-
-	Rect.VSplitLeft(Gap, nullptr, &Rect);
-	Ui()->DoLabel(&Rect, aBuf, FontSize, TEXTALIGN_ML);
-}
-
 void CScoreboard::OnRender()
 {
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
 	if(!IsActive())
@@ -1015,7 +969,7 @@ void CScoreboard::OnRender()
 		return;
 	}
 
-	if(!GameClient()->m_Menus.IsActive() && !GameClient()->m_Chat.IsActive())
+	if(!GameClient()->m_Menus.IsActive())
 	{
 		Ui()->StartCheck();
 		Ui()->Update();
@@ -1190,9 +1144,7 @@ void CScoreboard::OnRender()
 		RenderMouseHint(MouseHint);
 	}
 
-	RenderRecordingNotification((Screen.w / 7) * 4 + 10);
-
-	if(!GameClient()->m_Menus.IsActive() && !GameClient()->m_Chat.IsActive())
+	if(!GameClient()->m_Menus.IsActive())
 	{
 		Ui()->RenderPopupMenus();
 
@@ -1284,7 +1236,7 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 
 	if(!pPopupContext->m_IsLocal)
 	{
-		constexpr int ActionsNum = 3;
+		constexpr int ActionsNum = 2;
 		constexpr float ActionSize = 25.0f;
 		const float ActionSpacing = (View.w - (ActionsNum * ActionSize)) / 2;
 		int ActionCorners = IGraphics::CORNER_ALL;
@@ -1292,26 +1244,6 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 		View.HSplitTop(ItemSpacing * 2, nullptr, &View);
 		View.HSplitTop(ActionSize, &Container, &View);
 
-		Container.VSplitLeft(ActionSize, &Action, &Container);
-
-		ColorRGBA FriendActionColor = Client.m_Friend ? ColorRGBA(0.95f, 0.3f, 0.3f, 0.85f * pUi->ButtonColorMul(&pPopupContext->m_FriendAction)) :
-								ColorRGBA(1.0f, 1.0f, 1.0f, 0.5f * pUi->ButtonColorMul(&pPopupContext->m_FriendAction));
-		const char *pFriendActionIcon = pUi->HotItem() == &pPopupContext->m_FriendAction && Client.m_Friend ? FontIcon::HEART_CRACK : FontIcon::HEART;
-		if(pUi->DoButton_FontIcon(&pPopupContext->m_FriendAction, pFriendActionIcon, Client.m_Friend, &Action, BUTTONFLAG_LEFT, ActionCorners, true, FriendActionColor))
-		{
-			if(Client.m_Friend)
-			{
-				pScoreboard->GameClient()->Friends()->RemoveFriend(Client.m_aName, Client.m_aClan);
-			}
-			else
-			{
-				pScoreboard->GameClient()->Friends()->AddFriend(Client.m_aName, Client.m_aClan);
-			}
-		}
-
-		pScoreboard->Ui()->DoToolTip(&pPopupContext->m_FriendAction, &Action, Client.m_Friend ? Localize("Remove friend") : Localize("Add friend"));
-
-		Container.VSplitLeft(ActionSpacing, nullptr, &Container);
 		Container.VSplitLeft(ActionSize, &Action, &Container);
 
 		if(pUi->DoButton_FontIcon(&pPopupContext->m_MuteAction, FontIcon::BAN, Client.m_ChatIgnore, &Action, BUTTONFLAG_LEFT, ActionCorners))
@@ -1340,29 +1272,7 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 	{
 		if(pUi->DoButton_PopupMenu(&pPopupContext->m_SpectateButton, Localize("Spectate"), &Container, FontSize, TEXTALIGN_MC, 0.0f, false, true, SpectateButtonColor))
 		{
-			if(IsSpectating)
-			{
-				pScoreboard->GameClient()->m_Spectator.Spectate(SPEC_FREEVIEW);
-				pScoreboard->Console()->ExecuteLine("say /spec", IConsole::CLIENT_ID_UNSPECIFIED);
-			}
-			else
-			{
-				if(pScoreboard->GameClient()->m_Snap.m_SpecInfo.m_Active)
-				{
-					pScoreboard->GameClient()->m_Spectator.Spectate(pPopupContext->m_ClientId);
-				}
-				else
-				{
-					// escape the name
-					char aEscapedCommand[2 * MAX_NAME_LENGTH + 32];
-					str_copy(aEscapedCommand, "say /spec \"");
-					char *pDst = aEscapedCommand + str_length(aEscapedCommand);
-					str_escape(&pDst, Client.m_aName, aEscapedCommand + sizeof(aEscapedCommand));
-					str_append(aEscapedCommand, "\"");
-
-					pScoreboard->Console()->ExecuteLine(aEscapedCommand, IConsole::CLIENT_ID_UNSPECIFIED);
-				}
-			}
+			pScoreboard->GameClient()->m_Spectator.Spectate(IsSpectating ? SPEC_FREEVIEW : pPopupContext->m_ClientId);
 		}
 	}
 

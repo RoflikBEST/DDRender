@@ -229,13 +229,13 @@ void CEffects::PlayerDeath(vec2 Pos, int ClientId, float Alpha)
 		// And will use the team body color to create player death effect instead of tee color
 		if(GameClient()->Client()->IsSixup())
 		{
-			if(GameClient()->m_aClients[ClientId].m_RenderInfo.m_aSixup[g_Config.m_ClDummy].m_aUseCustomColors[protocol7::SKINPART_BODY])
+			if(GameClient()->m_aClients[ClientId].m_RenderInfo.m_aSixup[IClient::CONN_MAIN].m_aUseCustomColors[protocol7::SKINPART_BODY])
 			{
-				BloodColor = GameClient()->m_aClients[ClientId].m_RenderInfo.m_aSixup[g_Config.m_ClDummy].m_aColors[protocol7::SKINPART_BODY];
+				BloodColor = GameClient()->m_aClients[ClientId].m_RenderInfo.m_aSixup[IClient::CONN_MAIN].m_aColors[protocol7::SKINPART_BODY];
 			}
 			else
 			{
-				BloodColor = GameClient()->m_aClients[ClientId].m_RenderInfo.m_aSixup[g_Config.m_ClDummy].m_BloodColor;
+				BloodColor = GameClient()->m_aClients[ClientId].m_RenderInfo.m_aSixup[IClient::CONN_MAIN].m_BloodColor;
 			}
 		}
 		else

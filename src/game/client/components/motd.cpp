@@ -42,7 +42,7 @@ bool CMotd::IsActive() const
 
 void CMotd::OnStateChange(int NewState, int OldState)
 {
-	if(OldState == IClient::STATE_ONLINE || OldState == IClient::STATE_OFFLINE)
+	if(OldState == IClient::STATE_DEMOPLAYBACK || OldState == IClient::STATE_OFFLINE)
 		Clear();
 }
 
@@ -54,7 +54,7 @@ void CMotd::OnWindowResize()
 
 void CMotd::OnRender()
 {
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
 	if(!IsActive())
@@ -186,10 +186,8 @@ bool CMotd::OnTouchState(std::vector<IInput::CTouchFingerState> &vTouchFingerSta
 
 	if(!IsActive())
 		return false;
-	if(GameClient()->m_Chat.IsActive() ||
-		GameClient()->m_GameConsole.IsActive() ||
+	if(GameClient()->m_GameConsole.IsActive() ||
 		GameClient()->m_Menus.IsActive() ||
-		GameClient()->m_Emoticon.IsActive() ||
 		GameClient()->m_Spectator.IsActive())
 	{
 		return false;

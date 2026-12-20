@@ -68,7 +68,6 @@ class CHud : public CComponent
 	void RenderCursor();
 
 	void RenderTextInfo();
-	void RenderConnectionWarning();
 	void RenderTeambalanceWarning();
 
 	void PrepareAmmoHealthAndArmorQuads();
@@ -79,7 +78,6 @@ class CHud : public CComponent
 
 	int m_LastSpectatorCountTick;
 	void RenderSpectatorCount();
-	void RenderDummyActions();
 	void RenderMovementInformation();
 
 	void UpdateMovementInformationTextContainer(STextContainerIndex &TextContainer, float FontSize, float Value, float &PrevValue);
@@ -164,8 +162,6 @@ private:
 	int m_LaserHitDisabledOffset;
 	int m_DeepFrozenOffset;
 	int m_LiveFrozenOffset;
-	int m_DummyHammerOffset;
-	int m_DummyCopyOffset;
 	int m_PracticeModeOffset;
 	int m_Team0ModeOffset;
 	int m_LockModeOffset;

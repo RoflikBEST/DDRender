@@ -9,25 +9,19 @@
 #include <base/log_color.h>
 #include <base/time.h>
 
-#include <engine/editor.h>
 #include <engine/graphics.h>
-#include <engine/keys.h>
 #include <engine/shared/config.h>
-#include <engine/shared/csv.h>
 #include <engine/textrender.h>
 
 #include <generated/protocol.h>
 #include <generated/protocol7.h>
 
 #include <game/client/animstate.h>
-#include <game/client/components/censor.h>
 #include <game/client/components/scoreboard.h>
 #include <game/client/components/skins.h>
 #include <game/client/components/sounds.h>
 #include <game/client/gameclient.h>
 #include <game/localization.h>
-
-char CChat::ms_aDisplayText[MAX_CHAT_LENGTH] = "";
 
 CChat::CLine::CLine()
 {
@@ -43,62 +37,8 @@ void CChat::CLine::Reset(CChat &This)
 	m_Time = 0;
 	m_aText[0] = '\0';
 	m_aName[0] = '\0';
-	m_Friend = false;
 	m_TimesRepeated = 0;
 	m_pManagedTeeRenderInfo = nullptr;
-}
-
-CChat::CChat()
-{
-	m_Mode = MODE_NONE;
-
-	m_Input.SetCalculateOffsetCallback([this]() { return m_IsInputCensored; });
-	m_Input.SetDisplayTextCallback([this](char *pStr, size_t NumChars) {
-		m_IsInputCensored = false;
-		if(
-			g_Config.m_ClStreamerMode &&
-			(str_startswith(pStr, "/login ") ||
-				str_startswith(pStr, "/register ") ||
-				str_startswith(pStr, "/code ") ||
-				str_startswith(pStr, "/timeout ") ||
-				str_startswith(pStr, "/save ") ||
-				str_startswith(pStr, "/load ")))
-		{
-			bool Censor = false;
-			const size_t NumLetters = std::min(NumChars, sizeof(ms_aDisplayText) - 1);
-			for(size_t i = 0; i < NumLetters; ++i)
-			{
-				if(Censor)
-					ms_aDisplayText[i] = '*';
-				else
-					ms_aDisplayText[i] = pStr[i];
-				if(pStr[i] == ' ')
-				{
-					Censor = true;
-					m_IsInputCensored = true;
-				}
-			}
-			ms_aDisplayText[NumLetters] = '\0';
-			return ms_aDisplayText;
-		}
-		return pStr;
-	});
-}
-
-void CChat::RegisterCommand(const char *pName, const char *pParams, const char *pHelpText)
-{
-	// Don't allow duplicate commands.
-	for(const auto &Command : m_vServerCommands)
-		if(str_comp(Command.m_aName, pName) == 0)
-			return;
-
-	m_vServerCommands.emplace_back(pName, pParams, pHelpText);
-	m_ServerCommandsNeedSorting = true;
-}
-
-void CChat::UnregisterCommand(const char *pName)
-{
-	m_vServerCommands.erase(std::remove_if(m_vServerCommands.begin(), m_vServerCommands.end(), [pName](const CCommand &Command) { return str_comp(Command.m_aName, pName) == 0; }), m_vServerCommands.end());
 }
 
 void CChat::RebuildChat()
@@ -133,22 +73,7 @@ void CChat::Reset()
 	ClearLines();
 
 	m_Show = false;
-	m_CompletionUsed = false;
-	m_CompletionChosen = -1;
-	m_aCompletionBuffer[0] = 0;
-	m_PlaceholderOffset = 0;
-	m_PlaceholderLength = 0;
-	m_pHistoryEntry = nullptr;
-	m_PendingChatCounter = 0;
-	m_LastChatSend = 0;
 	m_CurrentLine = 0;
-	m_IsInputCensored = false;
-	m_EditingNewLine = true;
-	m_ServerSupportsCommandInfo = false;
-	m_ServerCommandsNeedSorting = false;
-	m_aCurrentInputText[0] = '\0';
-	DisableMode();
-	m_vServerCommands.clear();
 	std::fill(std::begin(m_aLastSoundPlayed), std::end(m_aLastSoundPlayed), 0);
 }
 
@@ -159,32 +84,8 @@ void CChat::OnRelease()
 
 void CChat::OnStateChange(int NewState, int OldState)
 {
-	if(OldState <= IClient::STATE_CONNECTING)
+	if(NewState != OldState)
 		Reset();
-}
-
-void CChat::ConSay(IConsole::IResult *pResult, void *pUserData)
-{
-	((CChat *)pUserData)->SendChat(0, pResult->GetString(0));
-}
-
-void CChat::ConSayTeam(IConsole::IResult *pResult, void *pUserData)
-{
-	((CChat *)pUserData)->SendChat(1, pResult->GetString(0));
-}
-
-void CChat::ConChat(IConsole::IResult *pResult, void *pUserData)
-{
-	const char *pMode = pResult->GetString(0);
-	if(str_comp(pMode, "all") == 0)
-		((CChat *)pUserData)->EnableMode(0);
-	else if(str_comp(pMode, "team") == 0)
-		((CChat *)pUserData)->EnableMode(1);
-	else
-		log_error("chat", "expected all or team as mode");
-
-	if(pResult->GetString(1)[0] || g_Config.m_ClChatReset)
-		((CChat *)pUserData)->m_Input.Set(pResult->GetString(1));
 }
 
 void CChat::ConShowChat(IConsole::IResult *pResult, void *pUserData)
@@ -251,9 +152,6 @@ void CChat::EchoConfig(const char *pName)
 
 void CChat::OnConsoleInit()
 {
-	Console()->Register("say", "r[message]", CFGFLAG_CLIENT, ConSay, this, "Say in chat");
-	Console()->Register("say_team", "r[message]", CFGFLAG_CLIENT, ConSayTeam, this, "Say in team chat");
-	Console()->Register("chat", "s['team'|'all'] ?r[message]", CFGFLAG_CLIENT, ConChat, this, "Enable chat with all/team mode");
 	Console()->Register("+show_chat", "", CFGFLAG_CLIENT, ConShowChat, this, "Show chat");
 	Console()->Register("echo", "r[message]", CFGFLAG_CLIENT | CFGFLAG_STORE, ConEcho, this, "Echo the text in chat window");
 	Console()->Register("echo_config", "r[config]", CFGFLAG_CLIENT | CFGFLAG_STORE, ConEchoConfig, this, "Echo the config value in chat window");
@@ -268,346 +166,12 @@ void CChat::OnInit()
 	Console()->Chain("cl_chat_width", ConchainChatWidth, this);
 }
 
-bool CChat::OnInput(const IInput::CEvent &Event)
-{
-	if(m_Mode == MODE_NONE)
-		return false;
-
-	if(Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_ESCAPE)
-	{
-		DisableMode();
-		GameClient()->OnRelease();
-		if(g_Config.m_ClChatReset)
-		{
-			m_Input.Clear();
-			m_pHistoryEntry = nullptr;
-			m_EditingNewLine = true;
-		}
-	}
-	else if(Event.m_Flags & IInput::FLAG_PRESS && (Event.m_Key == KEY_RETURN || Event.m_Key == KEY_KP_ENTER))
-	{
-		if(m_ServerCommandsNeedSorting)
-		{
-			std::sort(m_vServerCommands.begin(), m_vServerCommands.end());
-			m_ServerCommandsNeedSorting = false;
-		}
-
-		SendChatQueued(m_Input.GetString());
-		m_pHistoryEntry = nullptr;
-		m_EditingNewLine = true;
-		DisableMode();
-		GameClient()->OnRelease();
-		m_Input.Clear();
-	}
-	if(Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_TAB)
-	{
-		const bool ShiftPressed = Input()->ShiftIsPressed();
-
-		// fill the completion buffer
-		if(!m_CompletionUsed)
-		{
-			const char *pCursor = m_Input.GetString() + m_Input.GetCursorOffset();
-			for(size_t Count = 0; Count < m_Input.GetCursorOffset() && *(pCursor - 1) != ' '; --pCursor, ++Count)
-				;
-			m_PlaceholderOffset = pCursor - m_Input.GetString();
-
-			for(m_PlaceholderLength = 0; *pCursor && *pCursor != ' '; ++pCursor)
-				++m_PlaceholderLength;
-
-			str_truncate(m_aCompletionBuffer, sizeof(m_aCompletionBuffer), m_Input.GetString() + m_PlaceholderOffset, m_PlaceholderLength);
-		}
-
-		if(!m_CompletionUsed && m_aCompletionBuffer[0] != '/')
-		{
-			// Create the completion list of player names through which the player can iterate
-			const char *PlayerName, *FoundInput;
-			m_PlayerCompletionListLength = 0;
-			for(auto &PlayerInfo : GameClient()->m_Snap.m_apInfoByName)
-			{
-				if(PlayerInfo)
-				{
-					PlayerName = GameClient()->m_aClients[PlayerInfo->m_ClientId].m_aName;
-					FoundInput = str_utf8_find_nocase(PlayerName, m_aCompletionBuffer);
-					if(FoundInput != nullptr)
-					{
-						m_aPlayerCompletionList[m_PlayerCompletionListLength].m_ClientId = PlayerInfo->m_ClientId;
-						// The score for suggesting a player name is determined by the distance of the search input to the beginning of the player name
-						m_aPlayerCompletionList[m_PlayerCompletionListLength].m_Score = (int)(FoundInput - PlayerName);
-						m_PlayerCompletionListLength++;
-					}
-				}
-			}
-			std::stable_sort(m_aPlayerCompletionList, m_aPlayerCompletionList + m_PlayerCompletionListLength,
-				[](const CRateablePlayer &Player1, const CRateablePlayer &Player2) -> bool {
-					return Player1.m_Score < Player2.m_Score;
-				});
-		}
-
-		if(m_aCompletionBuffer[0] == '/' && !m_vServerCommands.empty())
-		{
-			CCommand *pCompletionCommand = nullptr;
-
-			const size_t NumCommands = m_vServerCommands.size();
-
-			if(ShiftPressed && m_CompletionUsed)
-				m_CompletionChosen--;
-			else if(!ShiftPressed)
-				m_CompletionChosen++;
-			m_CompletionChosen = (m_CompletionChosen + 2 * NumCommands) % (2 * NumCommands);
-
-			m_CompletionUsed = true;
-
-			const char *pCommandStart = m_aCompletionBuffer + 1;
-			for(size_t i = 0; i < 2 * NumCommands; ++i)
-			{
-				int SearchType;
-				int Index;
-
-				if(ShiftPressed)
-				{
-					SearchType = ((m_CompletionChosen - i + 2 * NumCommands) % (2 * NumCommands)) / NumCommands;
-					Index = (m_CompletionChosen - i + NumCommands) % NumCommands;
-				}
-				else
-				{
-					SearchType = ((m_CompletionChosen + i) % (2 * NumCommands)) / NumCommands;
-					Index = (m_CompletionChosen + i) % NumCommands;
-				}
-
-				auto &Command = m_vServerCommands[Index];
-
-				if(str_startswith_nocase(Command.m_aName, pCommandStart))
-				{
-					pCompletionCommand = &Command;
-					m_CompletionChosen = Index + SearchType * NumCommands;
-					break;
-				}
-			}
-
-			// insert the command
-			if(pCompletionCommand)
-			{
-				char aBuf[MAX_CHAT_LENGTH];
-				// add part before the name
-				str_truncate(aBuf, sizeof(aBuf), m_Input.GetString(), m_PlaceholderOffset);
-
-				// add the command
-				str_append(aBuf, "/");
-				str_append(aBuf, pCompletionCommand->m_aName);
-
-				// add separator
-				const char *pSeparator = pCompletionCommand->m_aParams[0] == '\0' ? "" : " ";
-				str_append(aBuf, pSeparator);
-
-				// add part after the name
-				str_append(aBuf, m_Input.GetString() + m_PlaceholderOffset + m_PlaceholderLength);
-
-				m_PlaceholderLength = str_length(pSeparator) + str_length(pCompletionCommand->m_aName) + 1;
-				m_Input.Set(aBuf);
-				m_Input.SetCursorOffset(m_PlaceholderOffset + m_PlaceholderLength);
-			}
-		}
-		else
-		{
-			// find next possible name
-			const char *pCompletionString = nullptr;
-			if(m_PlayerCompletionListLength > 0)
-			{
-				// We do this in a loop, if a player left the game during the repeated pressing of Tab, they are skipped
-				CGameClient::CClientData *pCompletionClientData;
-				for(int i = 0; i < m_PlayerCompletionListLength; ++i)
-				{
-					if(ShiftPressed && m_CompletionUsed)
-					{
-						m_CompletionChosen--;
-					}
-					else if(!ShiftPressed)
-					{
-						m_CompletionChosen++;
-					}
-					if(m_CompletionChosen < 0)
-					{
-						m_CompletionChosen += m_PlayerCompletionListLength;
-					}
-					m_CompletionChosen %= m_PlayerCompletionListLength;
-					m_CompletionUsed = true;
-
-					pCompletionClientData = &GameClient()->m_aClients[m_aPlayerCompletionList[m_CompletionChosen].m_ClientId];
-					if(!pCompletionClientData->m_Active)
-					{
-						continue;
-					}
-
-					pCompletionString = pCompletionClientData->m_aName;
-					break;
-				}
-			}
-
-			// insert the name
-			if(pCompletionString)
-			{
-				char aBuf[MAX_CHAT_LENGTH];
-				// add part before the name
-				str_truncate(aBuf, sizeof(aBuf), m_Input.GetString(), m_PlaceholderOffset);
-
-				// quote the name
-				char aQuoted[128];
-				if(m_Input.GetString()[0] == '/' && (str_find(pCompletionString, " ") || str_find(pCompletionString, "\"")))
-				{
-					// escape the name
-					str_copy(aQuoted, "\"");
-					char *pDst = aQuoted + str_length(aQuoted);
-					str_escape(&pDst, pCompletionString, aQuoted + sizeof(aQuoted));
-					str_append(aQuoted, "\"");
-
-					pCompletionString = aQuoted;
-				}
-
-				// add the name
-				str_append(aBuf, pCompletionString);
-
-				// add separator
-				const char *pSeparator = "";
-				if(*(m_Input.GetString() + m_PlaceholderOffset + m_PlaceholderLength) != ' ')
-					pSeparator = m_PlaceholderOffset == 0 ? ": " : " ";
-				else if(m_PlaceholderOffset == 0)
-					pSeparator = ":";
-				if(*pSeparator)
-					str_append(aBuf, pSeparator);
-
-				// add part after the name
-				str_append(aBuf, m_Input.GetString() + m_PlaceholderOffset + m_PlaceholderLength);
-
-				m_PlaceholderLength = str_length(pSeparator) + str_length(pCompletionString);
-				m_Input.Set(aBuf);
-				m_Input.SetCursorOffset(m_PlaceholderOffset + m_PlaceholderLength);
-			}
-		}
-	}
-	else
-	{
-		// reset name completion process
-		if(Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key != KEY_TAB && Event.m_Key != KEY_LSHIFT && Event.m_Key != KEY_RSHIFT)
-		{
-			m_CompletionChosen = -1;
-			m_CompletionUsed = false;
-		}
-
-		m_Input.ProcessInput(Event);
-	}
-
-	if(Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_UP)
-	{
-		if(m_EditingNewLine)
-		{
-			str_copy(m_aCurrentInputText, m_Input.GetString());
-			m_EditingNewLine = false;
-		}
-
-		if(m_pHistoryEntry)
-		{
-			CHistoryEntry *pTest = m_History.Prev(m_pHistoryEntry);
-
-			if(pTest)
-				m_pHistoryEntry = pTest;
-		}
-		else
-		{
-			m_pHistoryEntry = m_History.Last();
-		}
-
-		if(m_pHistoryEntry)
-			m_Input.Set(m_pHistoryEntry->m_aText);
-	}
-	else if(Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_DOWN)
-	{
-		if(m_pHistoryEntry)
-			m_pHistoryEntry = m_History.Next(m_pHistoryEntry);
-
-		if(m_pHistoryEntry)
-		{
-			m_Input.Set(m_pHistoryEntry->m_aText);
-		}
-		else if(!m_EditingNewLine)
-		{
-			m_Input.Set(m_aCurrentInputText);
-			m_EditingNewLine = true;
-		}
-	}
-
-	return true;
-}
-
-void CChat::EnableMode(int Team)
-{
-	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
-		return;
-
-	if(m_Mode == MODE_NONE)
-	{
-		if(Team)
-			m_Mode = MODE_TEAM;
-		else
-			m_Mode = MODE_ALL;
-
-		m_CompletionChosen = -1;
-		m_CompletionUsed = false;
-		m_Input.Activate(EInputPriority::CHAT);
-	}
-}
-
-void CChat::DisableMode()
-{
-	if(m_Mode != MODE_NONE)
-	{
-		m_Mode = MODE_NONE;
-		m_Input.Deactivate();
-	}
-}
-
 void CChat::OnMessage(int MsgType, void *pRawMsg)
 {
-	if(GameClient()->m_SuppressEvents)
-		return;
-
 	if(MsgType == NETMSGTYPE_SV_CHAT)
 	{
-		CNetMsg_Sv_Chat *pMsg = (CNetMsg_Sv_Chat *)pRawMsg;
-
-		/*
-		if(g_Config.m_ClCensorChat)
-		{
-			char aMessage[MAX_CHAT_LENGTH];
-			str_copy(aMessage, pMsg->m_pMessage);
-			GameClient()->m_Censor.CensorMessage(aMessage);
-			AddLine(pMsg->m_ClientId, pMsg->m_Team, aMessage);
-		}
-		else
-			AddLine(pMsg->m_ClientId, pMsg->m_Team, pMsg->m_pMessage);
-		*/
-
+		const auto *pMsg = static_cast<const CNetMsg_Sv_Chat *>(pRawMsg);
 		AddLine(pMsg->m_ClientId, pMsg->m_Team, pMsg->m_pMessage);
-
-		if(Client()->State() != IClient::STATE_DEMOPLAYBACK &&
-			pMsg->m_ClientId == SERVER_MSG)
-		{
-			StoreSave(pMsg->m_pMessage);
-		}
-	}
-	else if(MsgType == NETMSGTYPE_SV_COMMANDINFO)
-	{
-		CNetMsg_Sv_CommandInfo *pMsg = (CNetMsg_Sv_CommandInfo *)pRawMsg;
-		if(!m_ServerSupportsCommandInfo)
-		{
-			m_vServerCommands.clear();
-			m_ServerSupportsCommandInfo = true;
-		}
-		RegisterCommand(pMsg->m_pName, pMsg->m_pArgsFormat, pMsg->m_pHelpText);
-	}
-	else if(MsgType == NETMSGTYPE_SV_COMMANDINFOREMOVE)
-	{
-		CNetMsg_Sv_CommandInfoRemove *pMsg = (CNetMsg_Sv_CommandInfoRemove *)pRawMsg;
-		UnregisterCommand(pMsg->m_pName);
 	}
 }
 
@@ -628,64 +192,13 @@ bool CChat::LineShouldHighlight(const char *pLine, const char *pName)
 	return false;
 }
 
-static constexpr const char *SAVES_HEADER[] = {
-	"Time",
-	"Player",
-	"Map",
-	"Code",
-};
-
-// TODO: remove this in a few releases (in 2027 or later)
-//       it got deprecated by CGameClient::StoreSave
-void CChat::StoreSave(const char *pText)
-{
-	const char *pStart = str_find(pText, "Team successfully saved by ");
-	const char *pMid = str_find(pText, ". Use '/load ");
-	const char *pOn = str_find(pText, "' on ");
-	const char *pEnd = str_find(pText, pOn ? " to continue" : "' to continue");
-
-	if(!pStart || !pMid || !pEnd || pMid < pStart || pEnd < pMid || (pOn && (pOn < pMid || pEnd < pOn)))
-		return;
-
-	char aName[16];
-	str_truncate(aName, sizeof(aName), pStart + 27, pMid - pStart - 27);
-
-	char aSaveCode[64];
-
-	str_truncate(aSaveCode, sizeof(aSaveCode), pMid + 13, (pOn ? pOn : pEnd) - pMid - 13);
-
-	char aTimestamp[20];
-	str_timestamp_format(aTimestamp, sizeof(aTimestamp), TimestampFormat::SPACE);
-
-	const bool SavesFileExists = Storage()->FileExists(SAVES_FILE, IStorage::TYPE_SAVE);
-	IOHANDLE File = Storage()->OpenFile(SAVES_FILE, IOFLAG_APPEND, IStorage::TYPE_SAVE);
-	if(!File)
-		return;
-
-	const char *apColumns[4] = {
-		aTimestamp,
-		aName,
-		GameClient()->Map()->BaseName(),
-		aSaveCode,
-	};
-
-	if(!SavesFileExists)
-	{
-		CsvWrite(File, 4, SAVES_HEADER);
-	}
-	CsvWrite(File, 4, apColumns);
-	io_close(File);
-}
-
 void CChat::AddLine(int ClientId, int Team, const char *pLine)
 {
-	if(*pLine == 0 ||
+	if(GameClient()->m_SuppressEvents || ClientId < CLIENT_MSG || ClientId >= MAX_CLIENTS || *pLine == 0 ||
 		(ClientId == SERVER_MSG && !g_Config.m_ClShowChatSystem) ||
 		(ClientId >= 0 && (GameClient()->m_aClients[ClientId].m_aName[0] == '\0' || // unknown client
 					  GameClient()->m_aClients[ClientId].m_ChatIgnore ||
-					  (GameClient()->m_Snap.m_LocalClientId != ClientId && g_Config.m_ClShowChatFriends && !GameClient()->m_aClients[ClientId].m_Friend) ||
-					  (GameClient()->m_Snap.m_LocalClientId != ClientId && g_Config.m_ClShowChatTeamMembersOnly && GameClient()->IsOtherTeam(ClientId) && GameClient()->m_Teams.Team(GameClient()->m_Snap.m_LocalClientId) != TEAM_FLOCK) ||
-					  (GameClient()->m_Snap.m_LocalClientId != ClientId && GameClient()->m_aClients[ClientId].m_Foe))))
+					  (GameClient()->m_Snap.m_LocalClientId != ClientId && g_Config.m_ClShowChatTeamMembersOnly && GameClient()->IsOtherTeam(ClientId) && GameClient()->m_Teams.Team(GameClient()->m_Snap.m_LocalClientId) != TEAM_FLOCK))))
 		return;
 
 	// trim right and set maximum length to 256 utf8-characters
@@ -719,8 +232,6 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 	if(*pLine == 0)
 		return;
 
-	bool Highlighted = false;
-
 	auto &&FChatMsgCheckAndPrint = [](const CLine &Line) {
 		ColorRGBA ChatLogColor = ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
 		if(Line.m_Highlighted)
@@ -729,9 +240,7 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 		}
 		else
 		{
-			if(Line.m_Friend && g_Config.m_ClMessageFriend)
-				ChatLogColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageFriendColor));
-			else if(Line.m_Team)
+			if(Line.m_Team)
 				ChatLogColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageTeamColor));
 			else if(Line.m_ClientId == SERVER_MSG)
 				ChatLogColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageSystemColor));
@@ -800,23 +309,9 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 	CurrentLine.m_CustomColor = CustomColor;
 
 	// check for highlighted name
-	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
-	{
-		if(ClientId >= 0 && ClientId != GameClient()->m_aLocalIds[0] && ClientId != GameClient()->m_aLocalIds[1])
-		{
-			for(int LocalId : GameClient()->m_aLocalIds)
-			{
-				Highlighted |= LocalId >= 0 && LineShouldHighlight(pLine, GameClient()->m_aClients[LocalId].m_aName);
-			}
-		}
-	}
-	else
-	{
-		// on demo playback use local id from snap directly,
-		// since m_aLocalIds isn't valid there
-		Highlighted |= GameClient()->m_Snap.m_LocalClientId >= 0 && LineShouldHighlight(pLine, GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_aName);
-	}
-	CurrentLine.m_Highlighted = Highlighted;
+	const int LocalId = GameClient()->m_Snap.m_LocalClientId;
+	CurrentLine.m_Highlighted = LocalId >= 0 &&
+				    LineShouldHighlight(pLine, GameClient()->m_aClients[LocalId].m_aName);
 
 	str_copy(CurrentLine.m_aText, pLine);
 
@@ -856,7 +351,6 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 			}
 			CurrentLine.m_NameColor = TEAM_BLUE;
 			CurrentLine.m_Highlighted = false;
-			Highlighted = false;
 		}
 		else if(Team == TEAM_WHISPER_RECV)
 		{
@@ -868,7 +362,6 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 			}
 			CurrentLine.m_NameColor = TEAM_RED;
 			CurrentLine.m_Highlighted = true;
-			Highlighted = true;
 		}
 		else
 		{
@@ -877,7 +370,6 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 
 		if(LineAuthor.m_Active)
 		{
-			CurrentLine.m_Friend = LineAuthor.m_Friend;
 			CurrentLine.m_pManagedTeeRenderInfo = GameClient()->CreateManagedTeeRenderInfo(LineAuthor);
 		}
 	}
@@ -900,25 +392,6 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 	else if(ClientId == CLIENT_MSG)
 	{
 		// No sound yet
-	}
-	else if(Highlighted && Client()->State() != IClient::STATE_DEMOPLAYBACK)
-	{
-		if(Now - m_aLastSoundPlayed[CHAT_HIGHLIGHT] >= time_freq() * 3 / 10)
-		{
-			char aBuf[1024];
-			str_format(aBuf, sizeof(aBuf), "%s: %s", CurrentLine.m_aName, CurrentLine.m_aText);
-			Client()->Notify("DDNet Chat", aBuf);
-			if(g_Config.m_SndHighlight)
-			{
-				GameClient()->m_Sounds.Play(CSounds::CHN_GUI, SOUND_CHAT_HIGHLIGHT, 1.0f);
-				m_aLastSoundPlayed[CHAT_HIGHLIGHT] = Now;
-			}
-
-			if(g_Config.m_ClEditor)
-			{
-				GameClient()->Editor()->UpdateMentions();
-			}
-		}
 	}
 	else if(Team != TEAM_WHISPER_SEND)
 	{
@@ -946,7 +419,7 @@ void CChat::OnPrepareLines(float y)
 	float FontSize = this->FontSize();
 
 	const bool IsScoreBoardOpen = GameClient()->m_Scoreboard.IsActive() && (Graphics()->ScreenAspect() > 1.7f); // only assume scoreboard when screen ratio is widescreen(something around 16:9)
-	const bool ShowLargeArea = m_Show || (m_Mode != MODE_NONE && g_Config.m_ClShowChat == 1) || g_Config.m_ClShowChat == 2;
+	const bool ShowLargeArea = m_Show || g_Config.m_ClShowChat == 2;
 	const bool ForceRecreate = IsScoreBoardOpen != m_PrevScoreBoardShowed || ShowLargeArea != m_PrevShowChat;
 	m_PrevScoreBoardShowed = IsScoreBoardOpen;
 	m_PrevShowChat = ShowLargeArea;
@@ -1026,11 +499,6 @@ void CChat::OnPrepareLines(float y)
 			if(Line.m_ClientId >= 0 && Line.m_aName[0] != '\0')
 			{
 				MeasureCursor.m_X += RealMsgPaddingTee;
-
-				if(Line.m_Friend && g_Config.m_ClMessageFriend)
-				{
-					TextRender()->TextEx(&MeasureCursor, "♥ ");
-				}
 			}
 
 			TextRender()->TextEx(&MeasureCursor, aClientId);
@@ -1078,12 +546,6 @@ void CChat::OnPrepareLines(float y)
 		if(Line.m_ClientId >= 0 && Line.m_aName[0] != '\0')
 		{
 			LineCursor.m_X += RealMsgPaddingTee;
-
-			if(Line.m_Friend && g_Config.m_ClMessageFriend)
-			{
-				TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageFriendColor)).WithAlpha(1.0f));
-				TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &LineCursor, "♥ ");
-			}
 		}
 
 		// render name
@@ -1173,23 +635,8 @@ void CChat::OnPrepareLines(float y)
 
 void CChat::OnRender()
 {
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
-
-	// send pending chat messages
-	if(m_PendingChatCounter > 0 && m_LastChatSend + time_freq() < time())
-	{
-		CHistoryEntry *pEntry = m_History.Last();
-		for(int i = m_PendingChatCounter - 1; pEntry; --i, pEntry = m_History.Prev(pEntry))
-		{
-			if(i == 0)
-			{
-				SendChat(pEntry->m_Team, pEntry->m_aText);
-				break;
-			}
-		}
-		--m_PendingChatCounter;
-	}
 
 	const float Height = 300.0f;
 	const float Width = Height * Graphics()->ScreenAspect();
@@ -1198,70 +645,6 @@ void CChat::OnRender()
 	float x = 5.0f;
 	float y = 300.0f - 20.0f * FontSize() / 6.0f;
 	float ScaledFontSize = FontSize() * (8.0f / 6.0f);
-	if(m_Mode != MODE_NONE)
-	{
-		// render chat input
-		CTextCursor InputCursor;
-		InputCursor.SetPosition(vec2(x, y));
-		InputCursor.m_FontSize = ScaledFontSize;
-		InputCursor.m_LineWidth = Width - 190.0f;
-
-		if(m_Mode == MODE_ALL)
-			TextRender()->TextEx(&InputCursor, Localize("All"));
-		else if(m_Mode == MODE_TEAM)
-			TextRender()->TextEx(&InputCursor, Localize("Team"));
-		else
-			TextRender()->TextEx(&InputCursor, Localize("Chat"));
-
-		TextRender()->TextEx(&InputCursor, ": ");
-
-		const float MessageMaxWidth = InputCursor.m_LineWidth - (InputCursor.m_X - InputCursor.m_StartX);
-		const CUIRect ClippingRect = {InputCursor.m_X, InputCursor.m_Y, MessageMaxWidth, 2.25f * InputCursor.m_FontSize};
-		const float XScale = Graphics()->ScreenWidth() / Width;
-		const float YScale = Graphics()->ScreenHeight() / Height;
-		Graphics()->ClipEnable((int)(ClippingRect.x * XScale), (int)(ClippingRect.y * YScale), (int)(ClippingRect.w * XScale), (int)(ClippingRect.h * YScale));
-
-		float ScrollOffset = m_Input.GetScrollOffset();
-		float ScrollOffsetChange = m_Input.GetScrollOffsetChange();
-
-		m_Input.Activate(EInputPriority::CHAT); // Ensure that the input is active
-		const CUIRect InputCursorRect = {InputCursor.m_X, InputCursor.m_Y - ScrollOffset, 0.0f, 0.0f};
-		const bool WasChanged = m_Input.WasChanged();
-		const bool WasCursorChanged = m_Input.WasCursorChanged();
-		const bool Changed = WasChanged || WasCursorChanged;
-		const STextBoundingBox BoundingBox = m_Input.Render(&InputCursorRect, InputCursor.m_FontSize, TEXTALIGN_TL, Changed, MessageMaxWidth, 0.0f);
-
-		Graphics()->ClipDisable();
-
-		// Scroll up or down to keep the caret inside the clipping rect
-		const float CaretPositionY = m_Input.GetCaretPosition().y - ScrollOffsetChange;
-		if(CaretPositionY < ClippingRect.y)
-			ScrollOffsetChange -= ClippingRect.y - CaretPositionY;
-		else if(CaretPositionY + InputCursor.m_FontSize > ClippingRect.y + ClippingRect.h)
-			ScrollOffsetChange += CaretPositionY + InputCursor.m_FontSize - (ClippingRect.y + ClippingRect.h);
-
-		Ui()->DoSmoothScrollLogic(&ScrollOffset, &ScrollOffsetChange, ClippingRect.h, BoundingBox.m_H);
-
-		m_Input.SetScrollOffset(ScrollOffset);
-		m_Input.SetScrollOffsetChange(ScrollOffsetChange);
-
-		// Autocompletion hint
-		if(m_Input.GetString()[0] == '/' && m_Input.GetString()[1] != '\0' && !m_vServerCommands.empty())
-		{
-			for(const auto &Command : m_vServerCommands)
-			{
-				if(str_startswith_nocase(Command.m_aName, m_Input.GetString() + 1))
-				{
-					InputCursor.m_X = InputCursor.m_X + TextRender()->TextWidth(InputCursor.m_FontSize, m_Input.GetString(), -1, InputCursor.m_LineWidth);
-					InputCursor.m_Y = m_Input.GetCaretPosition().y;
-					TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.5f);
-					TextRender()->TextEx(&InputCursor, Command.m_aName + str_length(m_Input.GetString() + 1));
-					TextRender()->TextColor(TextRender()->DefaultTextColor());
-					break;
-				}
-			}
-		}
-	}
 
 #if defined(CONF_VIDEORECORDER)
 	if(!((g_Config.m_ClShowChat && !IVideo::Current()) || (g_Config.m_ClVideoShowChat && IVideo::Current())))
@@ -1356,58 +739,4 @@ void CChat::EnsureCoherentWidth() const
 
 	// We want to keep a ration between font size and font width so that we don't have a weird rendering
 	g_Config.m_ClChatWidth = CHAT_FONTSIZE_WIDTH_RATIO * g_Config.m_ClChatFontSize;
-}
-
-// ----- send functions -----
-
-void CChat::SendChat(int Team, const char *pLine)
-{
-	// don't send empty messages
-	if(*str_utf8_skip_whitespaces(pLine) == '\0')
-		return;
-
-	m_LastChatSend = time();
-
-	if(GameClient()->Client()->IsSixup())
-	{
-		protocol7::CNetMsg_Cl_Say Msg7;
-		Msg7.m_Mode = Team == 1 ? protocol7::CHAT_TEAM : protocol7::CHAT_ALL;
-		Msg7.m_Target = -1;
-		Msg7.m_pMessage = pLine;
-		Client()->SendPackMsgActive(&Msg7, MSGFLAG_VITAL, true);
-		return;
-	}
-
-	// send chat message
-	CNetMsg_Cl_Say Msg;
-	Msg.m_Team = Team;
-	Msg.m_pMessage = pLine;
-	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);
-}
-
-void CChat::SendChatQueued(const char *pLine)
-{
-	if(!pLine || str_length(pLine) < 1)
-		return;
-
-	bool AddEntry = false;
-
-	if(m_LastChatSend + time_freq() < time())
-	{
-		SendChat(m_Mode == MODE_ALL ? 0 : 1, pLine);
-		AddEntry = true;
-	}
-	else if(m_PendingChatCounter < 3)
-	{
-		++m_PendingChatCounter;
-		AddEntry = true;
-	}
-
-	if(AddEntry)
-	{
-		const int Length = str_length(pLine);
-		CHistoryEntry *pEntry = m_History.Allocate(sizeof(CHistoryEntry) + Length);
-		pEntry->m_Team = m_Mode == MODE_ALL ? 0 : 1;
-		str_copy(pEntry->m_aText, pLine, Length + 1);
-	}
 }

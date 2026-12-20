@@ -1,11 +1,8 @@
 package org.ddnet.client;
 
-import android.app.NativeActivity;
-import android.content.*;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
-import android.os.*;
-
-import androidx.core.content.ContextCompat;
+import android.os.Bundle;
 
 import org.libsdl.app.SDLActivity;
 
@@ -14,24 +11,6 @@ public class ClientActivity extends SDLActivity {
 	private static final int COMMAND_RESTART_APP = SDLActivity.COMMAND_USER + 1;
 
 	private String[] launchArguments = new String[0];
-
-	private final Object serverServiceMonitor = new Object();
-	private Messenger serverServiceMessenger = null;
-	private final ServiceConnection serverServiceConnection = new ServiceConnection() {
-		@Override
-		public void onServiceConnected(ComponentName name, IBinder service) {
-			synchronized(serverServiceMonitor) {
-				serverServiceMessenger = new Messenger(service);
-			}
-		}
-
-		@Override
-		public void onServiceDisconnected(ComponentName name) {
-			synchronized(serverServiceMonitor) {
-				serverServiceMessenger = null;
-			}
-		}
-	};
 
 	@Override
 	protected String[] getLibraries() {
@@ -60,16 +39,6 @@ public class ClientActivity extends SDLActivity {
 	}
 
 	@Override
-	protected void onDestroy() {
-		super.onDestroy();
-		synchronized(serverServiceMonitor) {
-			if(serverServiceMessenger != null) {
-				unbindService(serverServiceConnection);
-			}
-		}
-	}
-
-	@Override
 	protected String[] getArguments() {
 		return launchArguments;
 	}
@@ -93,39 +62,5 @@ public class ClientActivity extends SDLActivity {
 			);
 		restartIntent.setPackage(getPackageName());
 		startActivity(restartIntent);
-	}
-
-	// Called from native code, see android_main.cpp
-	public void startServer(String[] arguments) {
-		synchronized(serverServiceMonitor) {
-			if(serverServiceMessenger != null) {
-				return;
-			}
-			Intent startIntent = ServerService.createStartIntent(this, arguments);
-			ContextCompat.startForegroundService(this, startIntent);
-			bindService(startIntent, serverServiceConnection, 0);
-		}
-	}
-
-	// Called from native code, see android_main.cpp
-	public void executeCommand(String command) {
-		synchronized(serverServiceMonitor) {
-			if(serverServiceMessenger == null) {
-				return;
-			}
-			try {
-				serverServiceMessenger.send(ServerService.createExecuteCommandMessage(command));
-			} catch (RemoteException e) {
-				// Connection broken
-				unbindService(serverServiceConnection);
-			}
-		}
-	}
-
-	// Called from native code, see android_main.cpp
-	public boolean isServerRunning() {
-		synchronized(serverServiceMonitor) {
-			return serverServiceMessenger != null;
-		}
 	}
 }

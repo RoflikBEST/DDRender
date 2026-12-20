@@ -11,12 +11,8 @@ class CStatboard : public CComponent
 {
 private:
 	bool m_Active;
-	bool m_ScreenshotTaken;
-	int64_t m_ScreenshotTime;
 	static void ConKeyStats(IConsole::IResult *pResult, void *pUserData);
 	void RenderGlobalStats();
-	void AutoStatScreenshot();
-	void AutoStatCSV();
 
 	std::string ReplaceCommata(const char *pStr);
 	void FormatStats(char *pDest, size_t DestSize);

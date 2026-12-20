@@ -149,7 +149,7 @@ void CMapSounds::OnMapLoad()
 
 void CMapSounds::OnRender()
 {
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
 	const bool DemoPlayerPaused = GameClient()->IsDemoPlaybackPaused();
@@ -160,9 +160,9 @@ void CMapSounds::OnRender()
 		static float s_Time = 0.0f;
 		if(GameClient()->m_Snap.m_pGameInfoObj)
 		{
-			s_Time = mix((Client()->PrevGameTick(g_Config.m_ClDummy) - GameClient()->m_Snap.m_pGameInfoObj->m_RoundStartTick) / (float)Client()->GameTickSpeed(),
-				(Client()->GameTick(g_Config.m_ClDummy) - GameClient()->m_Snap.m_pGameInfoObj->m_RoundStartTick) / (float)Client()->GameTickSpeed(),
-				Client()->IntraGameTick(g_Config.m_ClDummy));
+			s_Time = mix((Client()->PrevGameTick(IClient::CONN_MAIN) - GameClient()->m_Snap.m_pGameInfoObj->m_RoundStartTick) / (float)Client()->GameTickSpeed(),
+				(Client()->GameTick(IClient::CONN_MAIN) - GameClient()->m_Snap.m_pGameInfoObj->m_RoundStartTick) / (float)Client()->GameTickSpeed(),
+				Client()->IntraGameTick(IClient::CONN_MAIN));
 		}
 		float Offset = s_Time - Source.m_pSource->m_TimeDelay;
 		if(!DemoPlayerPaused && Offset >= 0.0f && g_Config.m_SndEnable && (g_Config.m_GfxHighDetail || !Source.m_HighDetail))
@@ -252,7 +252,7 @@ void CMapSounds::Clear()
 
 void CMapSounds::OnStateChange(int NewState, int OldState)
 {
-	if(NewState < IClient::STATE_ONLINE)
+	if(NewState == IClient::STATE_OFFLINE || NewState == IClient::STATE_LOADING)
 		Clear();
 }
 

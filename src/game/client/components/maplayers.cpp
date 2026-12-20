@@ -49,7 +49,7 @@ void CMapLayers::OnMapLoad()
 
 void CMapLayers::OnStateChange(int NewState, int OldState)
 {
-	if(NewState < IClient::STATE_ONLINE && m_pLayers == Layers())
+	if((NewState == IClient::STATE_OFFLINE || NewState == IClient::STATE_LOADING) && m_pLayers == Layers())
 	{
 		m_MapRenderer.Clear();
 	}
@@ -57,7 +57,7 @@ void CMapLayers::OnStateChange(int NewState, int OldState)
 
 void CMapLayers::OnRender()
 {
-	if(m_OnlineOnly && Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(m_OnlineOnly && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
 	m_EnvEvaluator.Update();

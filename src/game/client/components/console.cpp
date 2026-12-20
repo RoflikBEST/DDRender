@@ -82,7 +82,6 @@ void CConsoleLogger::OnConsoleDeletion()
 enum class EArgumentCompletionType
 {
 	NONE,
-	MAP,
 	TUNE,
 	SETTING,
 	KEY,
@@ -98,11 +97,7 @@ public:
 };
 
 static const CArgumentCompletionEntry gs_aArgumentCompletionEntries[] = {
-	{EArgumentCompletionType::MAP, "sv_map", 0},
-	{EArgumentCompletionType::MAP, "change_map", 0},
 	{EArgumentCompletionType::TUNE, "tune", 0},
-	{EArgumentCompletionType::TUNE, "tune_reset", 0},
-	{EArgumentCompletionType::TUNE, "toggle_tune", 0},
 	{EArgumentCompletionType::TUNE, "tune_zone", 1},
 	{EArgumentCompletionType::SETTING, "reset", 0},
 	{EArgumentCompletionType::SETTING, "toggle", 0},
@@ -111,7 +106,6 @@ static const CArgumentCompletionEntry gs_aArgumentCompletionEntries[] = {
 	{EArgumentCompletionType::KEY, "bind", 0},
 	{EArgumentCompletionType::KEY, "binds", 0},
 	{EArgumentCompletionType::KEY, "unbind", 0},
-	{EArgumentCompletionType::COMMAND, "access_level", 0},
 };
 
 static std::pair<EArgumentCompletionType, int> ArgumentCompletion(const char *pStr)
@@ -229,22 +223,12 @@ static void SortCompletions(std::vector<const char *> &vCompletions, const char 
 	});
 }
 
-CGameConsole::CInstance::CInstance(int Type)
+CGameConsole::CInstance::CInstance()
 {
 	m_pHistoryEntry = nullptr;
 
-	m_Type = Type;
-
-	if(Type == CGameConsole::CONSOLETYPE_LOCAL)
-	{
-		m_pName = "local_console";
-		m_CompletionFlagmask = CFGFLAG_CLIENT;
-	}
-	else
-	{
-		m_pName = "remote_console";
-		m_CompletionFlagmask = CFGFLAG_SERVER;
-	}
+	m_pName = "local_console";
+	m_CompletionFlagmask = CFGFLAG_CLIENT;
 
 	m_aCompletionBuffer[0] = 0;
 	m_CompletionChosen = -1;
@@ -254,10 +238,6 @@ CGameConsole::CInstance::CInstance(int Type)
 	m_CompletionDirty = true;
 	m_QueueResetAnimation = false;
 	Reset();
-
-	m_aUser[0] = '\0';
-	m_UserGot = false;
-	m_UsernameReq = false;
 
 	m_IsCommand = false;
 
@@ -358,12 +338,6 @@ void CGameConsole::CInstance::Reset()
 	m_CompletionDirty = true;
 }
 
-void CGameConsole::ForceUpdateRemoteCompletionSuggestions()
-{
-	m_RemoteConsole.m_CompletionDirty = true;
-	m_RemoteConsole.UpdateCompletionSuggestions();
-}
-
 void CGameConsole::CInstance::UpdateCompletionSuggestions()
 {
 	if(!m_CompletionDirty)
@@ -386,25 +360,21 @@ void CGameConsole::CInstance::UpdateCompletionSuggestions()
 	// Command completion
 	char aSearch[IConsole::CMDLINE_LENGTH];
 	GetCommand(m_aCompletionBuffer, aSearch);
-	const bool RemoteConsoleCompletion = m_Type == CGameConsole::CONSOLETYPE_REMOTE && m_pGameConsole->Client()->RconAuthed();
-	const bool UseTempCommands = RemoteConsoleCompletion && m_pGameConsole->Client()->UseTempRconCommands();
-	m_pGameConsole->m_pConsole->PossibleCommands(aSearch, m_CompletionFlagmask, UseTempCommands, CollectPossibleCommandsCallback, &m_vpCommandSuggestions);
+	m_pGameConsole->m_pConsole->PossibleCommands(aSearch, m_CompletionFlagmask, false, CollectPossibleCommandsCallback, &m_vpCommandSuggestions);
 	SortCompletions(m_vpCommandSuggestions, aSearch);
 
 	// Argument completion
 	const auto [CompletionType, CompletionPos] = ArgumentCompletion(GetString());
 	if(CompletionType != EArgumentCompletionType::NONE)
 	{
-		if(CompletionType == EArgumentCompletionType::MAP)
-			m_pGameConsole->PossibleMaps(m_aCompletionBufferArgument, CollectPossibleCommandsCallback, &m_vpArgumentSuggestions);
-		else if(CompletionType == EArgumentCompletionType::TUNE)
+		if(CompletionType == EArgumentCompletionType::TUNE)
 			PossibleTunings(m_aCompletionBufferArgument, CollectPossibleCommandsCallback, &m_vpArgumentSuggestions);
 		else if(CompletionType == EArgumentCompletionType::SETTING)
 			m_pGameConsole->PossibleSettings(m_aCompletionBufferArgument, m_CompletionFlagmask, CollectPossibleCommandsCallback, &m_vpArgumentSuggestions);
 		else if(CompletionType == EArgumentCompletionType::KEY)
 			PossibleKeys(m_aCompletionBufferArgument, m_pGameConsole->Input(), CollectPossibleCommandsCallback, &m_vpArgumentSuggestions);
 		else if(CompletionType == EArgumentCompletionType::COMMAND)
-			m_pGameConsole->m_pConsole->PossibleCommands(m_aCompletionBufferArgument, m_CompletionFlagmask, UseTempCommands, CollectPossibleCommandsCallback, &m_vpArgumentSuggestions);
+			m_pGameConsole->m_pConsole->PossibleCommands(m_aCompletionBufferArgument, m_CompletionFlagmask, false, CollectPossibleCommandsCallback, &m_vpArgumentSuggestions);
 		SortCompletions(m_vpArgumentSuggestions, m_aCompletionBufferArgument);
 	}
 
@@ -441,45 +411,18 @@ void CGameConsole::CInstance::UpdateCompletionSuggestions()
 
 void CGameConsole::CInstance::ExecuteLine(const char *pLine)
 {
-	if(m_Type == CONSOLETYPE_LOCAL || m_pGameConsole->Client()->RconAuthed())
+	const char *pPrevEntry = m_History.Last();
+	if(pPrevEntry == nullptr || str_comp(pPrevEntry, pLine) != 0)
 	{
-		const char *pPrevEntry = m_History.Last();
-		if(pPrevEntry == nullptr || str_comp(pPrevEntry, pLine) != 0)
-		{
-			const size_t Size = str_length(pLine) + 1;
-			char *pEntry = m_History.Allocate(Size);
-			str_copy(pEntry, pLine, Size);
-		}
-		// print out the user's commands before they get run
-		char aBuf[IConsole::CMDLINE_LENGTH + 3];
-		str_format(aBuf, sizeof(aBuf), "> %s", pLine);
-		m_pGameConsole->PrintLine(m_Type, aBuf);
+		const size_t Size = str_length(pLine) + 1;
+		char *pEntry = m_History.Allocate(Size);
+		str_copy(pEntry, pLine, Size);
 	}
 
-	if(m_Type == CGameConsole::CONSOLETYPE_LOCAL)
-	{
-		m_pGameConsole->m_pConsole->ExecuteLine(pLine, IConsole::CLIENT_ID_UNSPECIFIED);
-	}
-	else
-	{
-		if(m_pGameConsole->Client()->RconAuthed())
-		{
-			m_pGameConsole->Client()->Rcon(pLine);
-		}
-		else
-		{
-			if(!m_UserGot && m_UsernameReq)
-			{
-				m_UserGot = true;
-				str_copy(m_aUser, pLine);
-			}
-			else
-			{
-				m_pGameConsole->Client()->RconAuth(m_aUser, pLine, g_Config.m_ClDummy);
-				m_UserGot = false;
-			}
-		}
-	}
+	char aBuf[IConsole::CMDLINE_LENGTH + 3];
+	str_format(aBuf, sizeof(aBuf), "> %s", pLine);
+	PrintLine(aBuf, str_length(aBuf), m_pGameConsole->TextRender()->DefaultTextColor());
+	m_pGameConsole->m_pConsole->ExecuteLine(pLine, IConsole::CLIENT_ID_UNSPECIFIED);
 }
 
 void CGameConsole::CInstance::GetCommand(const char *pInput, char (&aCmd)[IConsole::CMDLINE_LENGTH])
@@ -538,7 +481,7 @@ bool CGameConsole::CInstance::OnInput(const IInput::CEvent &Event)
 		{
 			if(!m_Searching)
 			{
-				if(!m_Input.IsEmpty() || (m_UsernameReq && !m_pGameConsole->Client()->RconAuthed() && !m_UserGot))
+				if(!m_Input.IsEmpty())
 				{
 					ExecuteLine(m_Input.GetString());
 					m_Input.Clear();
@@ -558,7 +501,7 @@ bool CGameConsole::CInstance::OnInput(const IInput::CEvent &Event)
 			{
 				SelectNextSearchMatch(-1);
 			}
-			else if(m_Type == CONSOLETYPE_LOCAL || m_pGameConsole->Client()->RconAuthed())
+			else
 			{
 				if(m_pHistoryEntry)
 				{
@@ -583,7 +526,7 @@ bool CGameConsole::CInstance::OnInput(const IInput::CEvent &Event)
 			{
 				SelectNextSearchMatch(1);
 			}
-			else if(m_Type == CONSOLETYPE_LOCAL || m_pGameConsole->Client()->RconAuthed())
+			else
 			{
 				if(m_pHistoryEntry)
 					m_pHistoryEntry = m_History.Next(m_pHistoryEntry);
@@ -606,27 +549,24 @@ bool CGameConsole::CInstance::OnInput(const IInput::CEvent &Event)
 				// Command completion
 				int CompletionEnumerationCount = m_vpCommandSuggestions.size();
 
-				if(m_Type == CGameConsole::CONSOLETYPE_LOCAL || m_pGameConsole->Client()->RconAuthed())
+				if(CompletionEnumerationCount)
 				{
-					if(CompletionEnumerationCount)
-					{
-						if(m_CompletionChosen == -1 && Direction < 0)
-							m_CompletionChosen = 0;
-						m_CompletionChosen = (m_CompletionChosen + Direction + CompletionEnumerationCount) % CompletionEnumerationCount;
-						m_CompletionArgumentPosition = 0;
+					if(m_CompletionChosen == -1 && Direction < 0)
+						m_CompletionChosen = 0;
+					m_CompletionChosen = (m_CompletionChosen + Direction + CompletionEnumerationCount) % CompletionEnumerationCount;
+					m_CompletionArgumentPosition = 0;
 
-						char aBefore[IConsole::CMDLINE_LENGTH];
-						str_truncate(aBefore, sizeof(aBefore), m_aCompletionBuffer, m_CompletionCommandStart);
-						char aBuf[IConsole::CMDLINE_LENGTH];
-						str_format(aBuf, sizeof(aBuf), "%s%s%s", aBefore, m_vpCommandSuggestions[m_CompletionChosen], m_aCompletionBuffer + m_CompletionCommandEnd);
-						m_Input.Set(aBuf);
-						m_Input.SetCursorOffset(str_length(m_vpCommandSuggestions[m_CompletionChosen]) + m_CompletionCommandStart);
-					}
-					else if(m_CompletionChosen != -1)
-					{
-						m_CompletionChosen = -1;
-						Reset();
-					}
+					char aBefore[IConsole::CMDLINE_LENGTH];
+					str_truncate(aBefore, sizeof(aBefore), m_aCompletionBuffer, m_CompletionCommandStart);
+					char aBuf[IConsole::CMDLINE_LENGTH];
+					str_format(aBuf, sizeof(aBuf), "%s%s%s", aBefore, m_vpCommandSuggestions[m_CompletionChosen], m_aCompletionBuffer + m_CompletionCommandEnd);
+					m_Input.Set(aBuf);
+					m_Input.SetCursorOffset(str_length(m_vpCommandSuggestions[m_CompletionChosen]) + m_CompletionCommandStart);
+				}
+				else if(m_CompletionChosen != -1)
+				{
+					m_CompletionChosen = -1;
+					Reset();
 				}
 
 				// Argument completion
@@ -761,8 +701,7 @@ bool CGameConsole::CInstance::OnInput(const IInput::CEvent &Event)
 			char aBuf[IConsole::CMDLINE_LENGTH];
 			StrCopyUntilSpace(aBuf, sizeof(aBuf), aCmd);
 
-			const IConsole::ICommandInfo *pCommand = m_pGameConsole->m_pConsole->GetCommandInfo(aBuf, m_CompletionFlagmask,
-				m_Type != CGameConsole::CONSOLETYPE_LOCAL && m_pGameConsole->Client()->RconAuthed() && m_pGameConsole->Client()->UseTempRconCommands());
+			const IConsole::ICommandInfo *pCommand = m_pGameConsole->m_pConsole->GetCommandInfo(aBuf, m_CompletionFlagmask, false);
 			if(pCommand)
 			{
 				m_IsCommand = true;
@@ -849,17 +788,6 @@ void CGameConsole::CInstance::UpdateEntryTextAttributes(CBacklogEntry *pEntry) c
 	m_pGameConsole->TextRender()->TextEx(&Cursor, pEntry->m_aText, -1);
 	pEntry->m_YOffset = Cursor.Height();
 	pEntry->m_LineCount = Cursor.m_LineCount;
-}
-
-bool CGameConsole::CInstance::IsInputHidden() const
-{
-	if(m_Type != CONSOLETYPE_REMOTE)
-		return false;
-	if(m_pGameConsole->Client()->State() != IClient::STATE_ONLINE || m_Searching)
-		return false;
-	if(m_pGameConsole->Client()->RconAuthed())
-		return false;
-	return m_UserGot || !m_UsernameReq;
 }
 
 void CGameConsole::CInstance::SetSearching(bool Searching)
@@ -1016,10 +944,8 @@ void CGameConsole::CInstance::Dump()
 	}
 }
 
-CGameConsole::CGameConsole() :
-	m_LocalConsole(CONSOLETYPE_LOCAL), m_RemoteConsole(CONSOLETYPE_REMOTE)
+CGameConsole::CGameConsole()
 {
-	m_ConsoleType = CONSOLETYPE_LOCAL;
 	m_ConsoleState = CONSOLE_CLOSED;
 	m_StateChangeStart = 0.0f;
 	m_StateChangeEnd = 0.0f;
@@ -1033,35 +959,9 @@ CGameConsole::~CGameConsole()
 		m_pConsoleLogger->OnConsoleDeletion();
 }
 
-CGameConsole::CInstance *CGameConsole::ConsoleForType(int ConsoleType)
-{
-	if(ConsoleType == CONSOLETYPE_REMOTE)
-		return &m_RemoteConsole;
-	return &m_LocalConsole;
-}
-
 CGameConsole::CInstance *CGameConsole::CurrentConsole()
 {
-	return ConsoleForType(m_ConsoleType);
-}
-
-void CGameConsole::OnReset()
-{
-	m_RemoteConsole.Reset();
-}
-
-int CGameConsole::PossibleMaps(const char *pStr, IConsole::FPossibleCallback pfnCallback, void *pUser)
-{
-	int Index = 0;
-	for(const std::string &Entry : Client()->MaplistEntries())
-	{
-		if(str_find_nocase(Entry.c_str(), pStr))
-		{
-			pfnCallback(Index, Entry.c_str(), pUser);
-			Index++;
-		}
-	}
-	return Index;
+	return &m_LocalConsole;
 }
 
 // only defined for 0<=t<=1
@@ -1138,22 +1038,6 @@ void CGameConsole::Prompt(char (&aPrompt)[32])
 	{
 		str_format(aPrompt, sizeof(aPrompt), "%s: ", Localize("Searching"));
 	}
-	else if(m_ConsoleType == CONSOLETYPE_REMOTE)
-	{
-		if(Client()->State() == IClient::STATE_LOADING || Client()->State() == IClient::STATE_ONLINE)
-		{
-			if(Client()->RconAuthed())
-				str_copy(aPrompt, "rcon> ");
-			else if(pConsole->m_UsernameReq && !pConsole->m_UserGot)
-				str_format(aPrompt, sizeof(aPrompt), "%s> ", Localize("Enter Username"));
-			else
-				str_format(aPrompt, sizeof(aPrompt), "%s> ", Localize("Enter Password"));
-		}
-		else
-		{
-			str_format(aPrompt, sizeof(aPrompt), "%s> ", Localize("NOT CONNECTED"));
-		}
-	}
 	else
 	{
 		str_copy(aPrompt, "> ");
@@ -1199,9 +1083,6 @@ void CGameConsole::OnRender()
 		Progress = 1.0f;
 	}
 
-	if(m_ConsoleState == CONSOLE_OPEN && g_Config.m_ClEditor)
-		Toggle(CONSOLETYPE_LOCAL);
-
 	if(m_ConsoleState == CONSOLE_CLOSED)
 		return;
 
@@ -1220,15 +1101,13 @@ void CGameConsole::OnRender()
 
 	const ColorRGBA ShadowColor = ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f);
 	const ColorRGBA TransparentColor = ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f);
-	const ColorRGBA aBackgroundColors[NUM_CONSOLETYPES] = {ColorRGBA(0.2f, 0.2f, 0.2f, 0.9f), ColorRGBA(0.4f, 0.2f, 0.2f, 0.9f)};
-	const ColorRGBA aBorderColors[NUM_CONSOLETYPES] = {ColorRGBA(0.1f, 0.1f, 0.1f, 0.9f), ColorRGBA(0.2f, 0.1f, 0.1f, 0.9f)};
 
 	Ui()->MapScreen();
 
 	// background
 	Graphics()->TextureSet(g_pData->m_aImages[IMAGE_BACKGROUND_NOISE].m_Id);
 	Graphics()->QuadsBegin();
-	Graphics()->SetColor(aBackgroundColors[m_ConsoleType]);
+	Graphics()->SetColor(ColorRGBA(0.2f, 0.2f, 0.2f, 0.9f));
 	Graphics()->QuadsSetSubset(0, 0, Screen.w / 80.0f, ConsoleHeight / 80.0f);
 	IGraphics::CQuadItem QuadItemBackground(0.0f, 0.0f, Screen.w, ConsoleHeight);
 	Graphics()->QuadsDrawTL(&QuadItemBackground, 1);
@@ -1237,7 +1116,7 @@ void CGameConsole::OnRender()
 	// bottom border
 	Graphics()->TextureClear();
 	Graphics()->QuadsBegin();
-	Graphics()->SetColor(aBorderColors[m_ConsoleType]);
+	Graphics()->SetColor(ColorRGBA(0.1f, 0.1f, 0.1f, 0.9f));
 	IGraphics::CQuadItem QuadItemBorder(0.0f, ConsoleHeight, Screen.w, 1.0f);
 	Graphics()->QuadsDrawTL(&QuadItemBorder, 1);
 	Graphics()->QuadsEnd();
@@ -1302,7 +1181,7 @@ void CGameConsole::OnRender()
 			pConsole->m_MouseIsPress = false;
 			ButtonReleased = m_ButtonPressed;
 			if(m_ConsoleState == CONSOLE_OPEN && pConsole->m_MousePress.y > ConsoleHeight + 1.0f && pConsole->m_MouseRelease.y > ConsoleHeight + 1.0f) // for border
-				Toggle(m_ConsoleType);
+				Toggle();
 		}
 		if(pConsole->m_MouseIsPress)
 		{
@@ -1318,7 +1197,7 @@ void CGameConsole::OnRender()
 		ButtonBar.VSplitRight(10.0f, &ButtonBar, nullptr);
 		ButtonBar.VSplitRight(RowHeight, &ButtonBar, &Button);
 		if(DoButton(Button, FontIcon::XMARK, ButtonMousePosition, ButtonReleased))
-			Toggle(m_ConsoleType);
+			Toggle();
 
 		const float ScaledLineHeight = LineHeight / ScreenSize.y;
 		if(absolute(m_TouchState.m_ScrollAmount.y) >= ScaledLineHeight)
@@ -1360,7 +1239,6 @@ void CGameConsole::OnRender()
 		}
 
 		// render console input (wrap line)
-		pConsole->m_Input.SetHidden(pConsole->IsInputHidden());
 		if(m_ConsoleState == CONSOLE_OPEN)
 		{
 			pConsole->m_Input.Activate(EInputPriority::CONSOLE); // Ensure that the input is active
@@ -1385,7 +1263,7 @@ void CGameConsole::OnRender()
 		}
 
 		// render possible commands
-		if(!pConsole->m_Searching && (m_ConsoleType == CONSOLETYPE_LOCAL || Client()->RconAuthed()) && !pConsole->m_Input.IsEmpty())
+		if(!pConsole->m_Searching && !pConsole->m_Input.IsEmpty())
 		{
 			pConsole->UpdateCompletionSuggestions();
 
@@ -1633,32 +1511,10 @@ void CGameConsole::OnRender()
 		str_format(aBuf, sizeof(aBuf), Localize("Lines %d - %d (%s)"), pConsole->m_BacklogCurLine + 1, pConsole->m_BacklogCurLine + pConsole->m_LinesRendered, pConsole->m_BacklogCurLine != 0 ? Localize("Locked") : Localize("Following"));
 		TextRender()->Text(10.0f, FONT_SIZE / 2.f, FONT_SIZE, aBuf);
 
-		if(m_ConsoleType == CONSOLETYPE_REMOTE && (Client()->ReceivingRconCommands() || Client()->ReceivingMaplist()))
-		{
-			const float Percentage = Client()->ReceivingRconCommands() ? Client()->GotRconCommandsPercentage() : Client()->GotMaplistPercentage();
-			SProgressSpinnerProperties ProgressProps;
-			ProgressProps.m_Progress = Percentage;
-			Ui()->RenderProgressSpinner(vec2(Screen.w / 4.0f + FONT_SIZE / 2.f, FONT_SIZE), FONT_SIZE / 2.f, ProgressProps);
-
-			char aLoading[128];
-			str_copy(aLoading, Client()->ReceivingRconCommands() ? Localize("Loading commands…") : Localize("Loading maps…"));
-			if(Percentage > 0)
-			{
-				char aPercentage[8];
-				str_format(aPercentage, sizeof(aPercentage), " %d%%", (int)(Percentage * 100));
-				str_append(aLoading, aPercentage);
-			}
-			TextRender()->Text(Screen.w / 4.0f + FONT_SIZE + 2.0f, FONT_SIZE / 2.f, FONT_SIZE, aLoading);
-		}
-
 		// render version
 		str_copy(aBuf, "v" GAME_VERSION " on " CONF_PLATFORM_STRING " " CONF_ARCH_STRING);
 		TextRender()->Text(ButtonBar.x + ButtonBar.w - TextRender()->TextWidth(FONT_SIZE, aBuf) - 10.0f, FONT_SIZE / 2.f, FONT_SIZE, aBuf);
 	}
-}
-
-void CGameConsole::OnMessage(int MsgType, void *pRawMsg)
-{
 }
 
 bool CGameConsole::OnInput(const IInput::CEvent &Event)
@@ -1671,7 +1527,7 @@ bool CGameConsole::OnInput(const IInput::CEvent &Event)
 
 	if(Event.m_Key == KEY_ESCAPE && (Event.m_Flags & IInput::FLAG_PRESS) && !CurrentConsole()->m_Searching)
 	{
-		Toggle(m_ConsoleType);
+		Toggle();
 	}
 	else if(!CurrentConsole()->OnInput(Event))
 	{
@@ -1682,52 +1538,39 @@ bool CGameConsole::OnInput(const IInput::CEvent &Event)
 	return true;
 }
 
-void CGameConsole::Toggle(int Type)
+void CGameConsole::Toggle()
 {
-	if(m_ConsoleType != Type && (m_ConsoleState == CONSOLE_OPEN || m_ConsoleState == CONSOLE_OPENING))
+	if(m_ConsoleState == CONSOLE_CLOSED || m_ConsoleState == CONSOLE_OPEN)
 	{
-		// don't toggle console, just switch what console to use
+		m_StateChangeStart = Client()->GlobalTime();
+		m_StateChangeEnd = m_StateChangeStart + STATE_CHANGE_DURATION;
 	}
 	else
 	{
-		if(m_ConsoleState == CONSOLE_CLOSED || m_ConsoleState == CONSOLE_OPEN)
-		{
-			m_StateChangeStart = Client()->GlobalTime();
-			m_StateChangeEnd = m_StateChangeStart + STATE_CHANGE_DURATION;
-		}
-		else
-		{
-			const float Progress = std::min(Client()->GlobalTime() - m_StateChangeStart, STATE_CHANGE_DURATION);
-			const float ReversedProgress = std::max(STATE_CHANGE_DURATION - Progress, STATE_CHANGE_DURATION * 0.01f);
-			m_StateChangeStart = Client()->GlobalTime();
-			m_StateChangeEnd = m_StateChangeStart + ReversedProgress;
-		}
-
-		if(m_ConsoleState == CONSOLE_CLOSED || m_ConsoleState == CONSOLE_CLOSING)
-		{
-			Ui()->SetEnabled(false);
-			m_ConsoleState = CONSOLE_OPENING;
-		}
-		else
-		{
-			ConsoleForType(Type)->m_Input.Deactivate();
-			Input()->MouseModeRelative();
-			Ui()->SetEnabled(true);
-			GameClient()->OnRelease();
-			m_ConsoleState = CONSOLE_CLOSING;
-		}
+		const float Progress = std::min(Client()->GlobalTime() - m_StateChangeStart, STATE_CHANGE_DURATION);
+		const float ReversedProgress = std::max(STATE_CHANGE_DURATION - Progress, STATE_CHANGE_DURATION * 0.01f);
+		m_StateChangeStart = Client()->GlobalTime();
+		m_StateChangeEnd = m_StateChangeStart + ReversedProgress;
 	}
-	m_ConsoleType = Type;
+
+	if(m_ConsoleState == CONSOLE_CLOSED || m_ConsoleState == CONSOLE_CLOSING)
+	{
+		Ui()->SetEnabled(false);
+		m_ConsoleState = CONSOLE_OPENING;
+	}
+	else
+	{
+		m_LocalConsole.m_Input.Deactivate();
+		Input()->MouseModeRelative();
+		Ui()->SetEnabled(true);
+		GameClient()->OnRelease();
+		m_ConsoleState = CONSOLE_CLOSING;
+	}
 }
 
 void CGameConsole::ConToggleLocalConsole(IConsole::IResult *pResult, void *pUserData)
 {
-	((CGameConsole *)pUserData)->Toggle(CONSOLETYPE_LOCAL);
-}
-
-void CGameConsole::ConToggleRemoteConsole(IConsole::IResult *pResult, void *pUserData)
-{
-	((CGameConsole *)pUserData)->Toggle(CONSOLETYPE_REMOTE);
+	((CGameConsole *)pUserData)->Toggle();
 }
 
 void CGameConsole::ConClearLocalConsole(IConsole::IResult *pResult, void *pUserData)
@@ -1735,19 +1578,9 @@ void CGameConsole::ConClearLocalConsole(IConsole::IResult *pResult, void *pUserD
 	((CGameConsole *)pUserData)->m_LocalConsole.ClearBacklog();
 }
 
-void CGameConsole::ConClearRemoteConsole(IConsole::IResult *pResult, void *pUserData)
-{
-	((CGameConsole *)pUserData)->m_RemoteConsole.ClearBacklog();
-}
-
 void CGameConsole::ConDumpLocalConsole(IConsole::IResult *pResult, void *pUserData)
 {
 	((CGameConsole *)pUserData)->m_LocalConsole.Dump();
-}
-
-void CGameConsole::ConDumpRemoteConsole(IConsole::IResult *pResult, void *pUserData)
-{
-	((CGameConsole *)pUserData)->m_RemoteConsole.Dump();
 }
 
 void CGameConsole::ConConsolePageUp(IConsole::IResult *pResult, void *pUserData)
@@ -1790,37 +1623,16 @@ void CGameConsole::ConchainConsoleOutputLevel(IConsole::IResult *pResult, void *
 	}
 }
 
-void CGameConsole::RequireUsername(bool UsernameReq)
-{
-	if((m_RemoteConsole.m_UsernameReq = UsernameReq))
-	{
-		m_RemoteConsole.m_aUser[0] = '\0';
-		m_RemoteConsole.m_UserGot = false;
-	}
-}
-
-void CGameConsole::PrintLine(int Type, const char *pLine)
-{
-	if(Type == CONSOLETYPE_LOCAL)
-		m_LocalConsole.PrintLine(pLine, str_length(pLine), TextRender()->DefaultTextColor());
-	else if(Type == CONSOLETYPE_REMOTE)
-		m_RemoteConsole.PrintLine(pLine, str_length(pLine), TextRender()->DefaultTextColor());
-}
-
 void CGameConsole::OnConsoleInit()
 {
-	// init console instances
+	// init the local console
 	m_LocalConsole.Init(this);
-	m_RemoteConsole.Init(this);
 
 	m_pConsole = Kernel()->RequestInterface<IConsole>();
 
 	Console()->Register("toggle_local_console", "", CFGFLAG_CLIENT, ConToggleLocalConsole, this, "Toggle local console");
-	Console()->Register("toggle_remote_console", "", CFGFLAG_CLIENT, ConToggleRemoteConsole, this, "Toggle remote console");
 	Console()->Register("clear_local_console", "", CFGFLAG_CLIENT, ConClearLocalConsole, this, "Clear local console");
-	Console()->Register("clear_remote_console", "", CFGFLAG_CLIENT, ConClearRemoteConsole, this, "Clear remote console");
 	Console()->Register("dump_local_console", "", CFGFLAG_CLIENT, ConDumpLocalConsole, this, "Write local console contents to a text file");
-	Console()->Register("dump_remote_console", "", CFGFLAG_CLIENT, ConDumpRemoteConsole, this, "Write remote console contents to a text file");
 
 	Console()->Register("console_page_up", "", CFGFLAG_CLIENT, ConConsolePageUp, this, "Previous page in console");
 	Console()->Register("console_page_down", "", CFGFLAG_CLIENT, ConConsolePageDown, this, "Next page in console");
@@ -1836,18 +1648,5 @@ void CGameConsole::OnInit()
 	Graphics()->AddWindowResizeListener([this]() {
 		m_LocalConsole.UpdateBacklogTextAttributes();
 		m_LocalConsole.m_HasSelection = false;
-		m_RemoteConsole.UpdateBacklogTextAttributes();
-		m_RemoteConsole.m_HasSelection = false;
 	});
-}
-
-void CGameConsole::OnStateChange(int NewState, int OldState)
-{
-	if(OldState <= IClient::STATE_ONLINE && NewState == IClient::STATE_OFFLINE)
-	{
-		m_RemoteConsole.m_UserGot = false;
-		m_RemoteConsole.m_aUser[0] = '\0';
-		m_RemoteConsole.m_Input.Clear();
-		m_RemoteConsole.m_UsernameReq = false;
-	}
 }
