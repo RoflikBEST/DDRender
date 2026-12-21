@@ -1,0 +1,4281 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 877477207e7cfa031ebd1704c8e6d00e0e86a3b9..d8419c6ce6253b90e615c130ef7492571af18658 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -662,7 +662,7 @@ if(CLIENT AND VIDEORECORDER)
+     set(VIDEORECORDER OFF CACHE BOOL "Enable video recording support via FFmpeg" FORCE)
+   elseif(TARGET_OS STREQUAL "windows")
+     # Prefer standalone FFmpeg SDK path, keep legacy BestClient path as fallback.
+-    set(FFMPEG_CUSTOM_ROOTS
++    set(FFMPEG_CUSTOM_ROOTS "${DDRENDER_FFMPEG_ROOT}"
+       "${PROJECT_SOURCE_DIR}/noxy-libs/ffmpeg-msvc"
+       "${PROJECT_SOURCE_DIR}/bestclient/noxy-libs/ffmpeg-msvc")
+     foreach(FFMPEG_CUSTOM_ROOT IN LISTS FFMPEG_CUSTOM_ROOTS)
+diff --git a/data/languages/russian.txt b/data/languages/russian.txt
+index 43b559743bb5902bc8a8a10888bae6a4c568f221..c0ea5f411804dcb41e4de9158c2291ab56123cb1 100644
+--- a/data/languages/russian.txt
++++ b/data/languages/russian.txt
+@@ -2723,3 +2723,126 @@ not bound
+ 
+ Show cursor
+ == Показать курсор
++
++Export layers:
++== Слои:
++
++MP4
++== MP4
++
++Tee only
++== Только тишка
++
++Tee + background
++== Тишка + фон
++
++Layer background:
++== Фон слоя:
++
++Alpha channel
++== Альфа
++
++Green
++== Зелёный
++
++MP4 codec:
++== Кодек MP4:
++
++H.264
++== H.264
++
++HEVC (H.265 10-bit)
++== HEVC (H.265, 10 бит)
++
++CRF (lower is better):
++== CRF (меньше — лучше):
++
++Save background as MP4 instead of ProRes
++== Сохранить фон в MP4 вместо ProRes
++
++Replace existing output files? %s / %s
++== Заменить существующие файлы? %s / %s
++
++Export resolution
++== Разрешение видео
++
++Window size
++== Как в окне
++
++Camera magnification
++== Приближение камеры
++
++Maximum ProRes 4444 quality
++== Максимальное качество ProRes 4444
++
++Maximized
++== Развёрнутое окно
++
++Work area without borders
++== Рабочая область без рамок
++
++Borderless monitor
++== На весь экран без рамок
++
++Smooth zoom
++== Плавность масштабирования
++
++Camera
++== Камера
++
++Animation
++== Анимация
++
++Keyframes
++== ключей
++
++Add key
++== Добавить ключ
++
++Update key
++== Обновить ключ
++
++Delete key
++== Удалить ключ
++
++Follow tee
++== За тишкой
++
++Output folder
++== Папка сохранения
++
++Save failed
++== Ошибка записи
++
++Choose camera space before adding keys
++== Выбери режим до добавления ключей
++
++Check the output folder and path length
++== Проверь папку сохранения и длину пути
++
++Drag with RMB
++== Тяни ПКМ
++
++Full scene (MP4)
++== Вся сцена одним файлом (MP4)
++
++Background only
++== Только фон
++
++Map only
++== Только карта
++
++Tee + map
++== Тишка + карта
++
++Background + map + tee
++== Фон + карта + тишка
++
++Replace existing output files? %s / %s / %s
++== Заменить существующие файлы? %s / %s / %s
++
++Layers saved in '%s'
++== Слои сохранены в «%s»
++
++Tee background:
++== Фон тишки:
+diff --git a/src/base/windows.cpp b/src/base/windows.cpp
+index d8504a94b499fdc06967739991e2ffea710188b0..e10c611e128dca0fdac91ad7c3f67f36099fe8b7 100644
+--- a/src/base/windows.cpp
++++ b/src/base/windows.cpp
+@@ -462,6 +462,41 @@ bool windows_shell_unregister_application(const char *executable, bool *updated)
+ 	return true;
+ }
+ 
++void windows_pick_directory(const char *pCurrent, char *pOutput, int Size)
++{
++	const HRESULT Init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
++	IFileOpenDialog *pDialog = nullptr;
++	if(SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pDialog))))
++	{
++		pDialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
++		IShellItem *pItem = nullptr;
++		auto Path = windows_utf8_to_wide(pCurrent);
++		for(auto &Ch : Path)
++			if(Ch == L'/')
++				Ch = L'\\';
++		if(SUCCEEDED(SHCreateItemFromParsingName(Path.c_str(), nullptr, IID_PPV_ARGS(&pItem))))
++		{
++			pDialog->SetFolder(pItem);
++			pItem->Release();
++		}
++		if(SUCCEEDED(pDialog->Show(GetActiveWindow())) && SUCCEEDED(pDialog->GetResult(&pItem)))
++		{
++			PWSTR pWide = nullptr;
++			if(SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pWide)))
++			{
++				auto Result = windows_wide_to_utf8(pWide);
++				if(Result && Result->size() < (size_t)Size)
++					str_copy(pOutput, Result->c_str(), Size);
++				CoTaskMemFree(pWide);
++			}
++			pItem->Release();
++		}
++		pDialog->Release();
++	}
++	if(SUCCEEDED(Init))
++		CoUninitialize();
++}
++
+ void windows_shell_update()
+ {
+ 	SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+diff --git a/src/base/windows.h b/src/base/windows.h
+index 454c0d0da25830b55c299f3e74b0953a5f3f7f6b..8672a34f93de28eaff47b20c2ed5ab2215d1b661 100644
+--- a/src/base/windows.h
++++ b/src/base/windows.h
+@@ -174,6 +174,7 @@ bool windows_shell_unregister_application(const char *executable, bool *updated)
+  * @remark This is a potentially expensive operation, so it should only be called when necessary.
+  */
+ void windows_shell_update();
++void windows_pick_directory(const char *pCurrent, char *pOutput, int Size);
+ 
+ #endif
+ 
+diff --git a/src/engine/client/backend/opengl/backend_opengl.cpp b/src/engine/client/backend/opengl/backend_opengl.cpp
+index 67d4931537ee637f300bd351b1954786af3cf7c4..add386d43e5da0d5236889d2ee0ba948d823b9f2 100644
+--- a/src/engine/client/backend/opengl/backend_opengl.cpp
++++ b/src/engine/client/backend/opengl/backend_opengl.cpp
+@@ -10,6 +10,7 @@
+ #include <engine/client/backend_sdl.h>
+ #endif
+ #include <engine/graphics.h>
++#include <engine/shared/video.h>
+ 
+ #include <cstdint>
+ 
+@@ -85,7 +86,10 @@ void CCommandProcessorFragment_OpenGL::SetState(const CCommandBuffer::SState &St
+ 		break;
+ 	case EBlendMode::ALPHA:
+ 		glEnable(GL_BLEND);
+-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++		if(m_DrawingTee)
++			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++		else
++			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+ 		break;
+ 	case EBlendMode::ADDITIVE:
+ 		glEnable(GL_BLEND);
+@@ -330,6 +334,155 @@ GfxOpenGLMessageCallback(GLenum Source,
+ }
+ #endif
+ 
++void CCommandProcessorFragment_OpenGL::Cmd_LayerPass(const CCommandBuffer::SCommand_LayerPass *pCommand)
++{
++	auto &Frame = *pCommand->m_pFrame;
++#if defined(BACKEND_AS_OPENGL_ES)
++	Frame.m_Failed = true;
++#else
++	using EPass = IGraphics::ELayerPass;
++	const int Width = Frame.m_Width;
++	const int Height = Frame.m_Height;
++	if(!glGenFramebuffers || !glBlendFuncSeparate || !glBlitFramebuffer || Width <= 0 || Height <= 0)
++	{
++		Frame.m_Failed = true;
++		return;
++	}
++
++	auto Bind = [&](CExportTarget &Target) {
++		if(!Target.m_Fbo)
++		{
++			glGenFramebuffers(1, &Target.m_Fbo);
++			glGenRenderbuffers(1, &Target.m_Color);
++		}
++		glBindFramebuffer(GL_FRAMEBUFFER, Target.m_Fbo);
++		if(Target.m_Width != Width || Target.m_Height != Height)
++		{
++			glBindRenderbuffer(GL_RENDERBUFFER, Target.m_Color);
++			glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA16, Width, Height);
++			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, Target.m_Color);
++			GLint ActualWidth = 0;
++			glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &ActualWidth);
++			glBindRenderbuffer(GL_RENDERBUFFER, 0);
++			if(ActualWidth != Width || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
++			{
++				log_error("gfx/opengl", "Could not allocate %dx%d RGBA16 export target", Width, Height);
++				Frame.m_Failed = true;
++				glBindFramebuffer(GL_FRAMEBUFFER, 0);
++				return false;
++			}
++			Target.m_Width = Width;
++			Target.m_Height = Height;
++		}
++		glViewport(0, 0, Width, Height);
++		return true;
++	};
++	auto ReadPixels = [&](std::vector<uint8_t> &vPixels) {
++		vPixels.resize((size_t)Width * Height * 8);
++		for(int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i)
++		{
++		}
++		glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_SHORT, vPixels.data());
++		const GLenum Error = glGetError();
++		if(Error != GL_NO_ERROR)
++		{
++			log_error("gfx/opengl", "Video readback failed (0x%x)", Error);
++			Frame.m_Failed = true;
++		}
++	};
++	auto Present = [&](GLuint Source) {
++		// The presentation copy is the only downscale. Both recorded passes
++		// were rasterized at the export resolution before this blit.
++		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++		if(m_LastClipEnable)
++			glDisable(GL_SCISSOR_TEST);
++		if(!Frame.m_Failed && m_CanvasWidth && m_CanvasHeight)
++		{
++			glBindFramebuffer(GL_READ_FRAMEBUFFER, Source);
++			const float Scale = std::min((float)m_CanvasWidth / Width, (float)m_CanvasHeight / Height);
++			const int W = (int)(Width * Scale);
++			const int H = (int)(Height * Scale);
++			const int X = m_ViewportX + (m_CanvasWidth - W) / 2;
++			const int Y = m_ViewportY + (m_CanvasHeight - H) / 2;
++			glClear(GL_COLOR_BUFFER_BIT);
++			glBlitFramebuffer(0, 0, Width, Height, X, Y, X + W, Y + H, GL_COLOR_BUFFER_BIT, GL_LINEAR);
++		}
++		if(m_LastClipEnable)
++			glEnable(GL_SCISSOR_TEST);
++		glBindFramebuffer(GL_FRAMEBUFFER, Source);
++	};
++	if(pCommand->m_Pass == EPass::BEGIN_FRAME)
++	{
++		Frame.m_Ready = false;
++		Bind(m_SceneTarget);
++	}
++	else if(pCommand->m_Pass == EPass::BEGIN_MAP || pCommand->m_Pass == EPass::BEGIN_TEE || pCommand->m_Pass == EPass::END_TEE)
++	{
++		if(Frame.m_Failed)
++			return;
++		const auto &Output = Frame.m_Output;
++		if(pCommand->m_Pass == EPass::BEGIN_MAP)
++		{
++			if(Output.Background())
++			{
++				ReadPixels(Frame.m_vBackground);
++				if(!Output.Tee() && !Output.Map())
++					Present(m_SceneTarget.m_Fbo);
++			}
++		}
++		else if(pCommand->m_Pass == EPass::BEGIN_TEE)
++		{
++			if(Output.Map() && Output.Tee())
++				ReadPixels(Frame.m_vMap);
++			if(!Bind(m_TeeTarget))
++				return;
++		}
++		else
++		{
++			if(Output.Tee())
++				ReadPixels(Frame.m_vTee);
++			// Keep the tee for preview and reuse the rear target for the foreground.
++			if(!Output.Map())
++				return;
++			if(!Bind(m_SceneTarget) || !Output.Tee())
++				return;
++		}
++		if(m_LastClipEnable)
++			glDisable(GL_SCISSOR_TEST);
++		GLfloat aClear[4];
++		glGetFloatv(GL_COLOR_CLEAR_VALUE, aClear);
++		glClearColor(0.f, 0.f, 0.f, 0.f);
++		glClear(GL_COLOR_BUFFER_BIT);
++		glClearColor(aClear[0], aClear[1], aClear[2], aClear[3]);
++		if(m_LastClipEnable)
++			glEnable(GL_SCISSOR_TEST);
++		m_DrawingTee = true;
++		glEnable(GL_BLEND);
++		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++		m_LastBlendMode = EBlendMode::ALPHA;
++	}
++	else
++	{
++		if(!Frame.m_Failed && Frame.m_Composite)
++			ReadPixels(Frame.m_vBackground);
++		if(!Frame.m_Failed && Frame.m_Output.Map())
++			ReadPixels(Frame.m_Output.Tee() ? Frame.m_vFront : Frame.m_vMap);
++		if(m_DrawingTee)
++		{
++			m_DrawingTee = false;
++			glEnable(GL_BLEND);
++			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++			m_LastBlendMode = EBlendMode::ALPHA;
++		}
++		if(Frame.m_Composite || Frame.m_Output.Map() || Frame.m_Output.Tee())
++			Present(Frame.m_Composite || !Frame.m_Output.Tee() ? m_SceneTarget.m_Fbo : m_TeeTarget.m_Fbo);
++		glBindFramebuffer(GL_FRAMEBUFFER, 0);
++		glViewport(m_ViewportX, m_ViewportY, m_CanvasWidth, m_CanvasHeight);
++		Frame.m_Ready = !Frame.m_Failed;
++	}
++#endif
++}
++
+ bool CCommandProcessorFragment_OpenGL::GetPresentedImageData(uint32_t &Width, uint32_t &Height, CImageInfo::EImageFormat &Format, std::vector<uint8_t> &vDstData)
+ {
+ 	if(m_CanvasWidth == 0 || m_CanvasHeight == 0)
+@@ -1122,6 +1275,16 @@ ERunCommandReturnTypes CCommandProcessorFragment_OpenGL::RunCommand(const CComma
+ 		Cmd_Init(static_cast<const SCommand_Init *>(pBaseCommand));
+ 		break;
+ 	case CCommandProcessorFragment_OpenGL::CMD_SHUTDOWN:
++	#ifndef BACKEND_AS_OPENGL_ES
++		for(auto *pTarget : {&m_SceneTarget, &m_TeeTarget})
++		{
++			if(pTarget->m_Fbo)
++			{
++				glDeleteFramebuffers(1, &pTarget->m_Fbo);
++				glDeleteRenderbuffers(1, &pTarget->m_Color);
++			}
++		}
++	#endif
+ 		Cmd_Shutdown(static_cast<const SCommand_Shutdown *>(pBaseCommand));
+ 		break;
+ 	case CCommandBuffer::CMD_TEXTURE_CREATE:
+@@ -1139,6 +1302,9 @@ ERunCommandReturnTypes CCommandProcessorFragment_OpenGL::RunCommand(const CComma
+ 	case CCommandBuffer::CMD_TEXT_TEXTURE_UPDATE:
+ 		Cmd_TextTexture_Update(static_cast<const CCommandBuffer::SCommand_TextTexture_Update *>(pBaseCommand));
+ 		break;
++	case CCommandBuffer::CMD_LAYER_PASS:
++		Cmd_LayerPass(static_cast<const CCommandBuffer::SCommand_LayerPass *>(pBaseCommand));
++		break;
+ 	case CCommandBuffer::CMD_TEXTURE_UPDATE:
+ 		Cmd_Texture_Update(static_cast<const CCommandBuffer::SCommand_Texture_Update *>(pBaseCommand));
+ 		break;
+@@ -1204,7 +1370,7 @@ void CCommandProcessorFragment_OpenGL2::SetState(const CCommandBuffer::SState &S
+ 	{
+ 		m_LastBlendMode = EBlendMode::ALPHA;
+ 		glEnable(GL_BLEND);
+-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, m_DrawingTee ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+ 	}
+ 	if(State.m_BlendMode != m_LastBlendMode && State.m_BlendMode != EBlendMode::NONE)
+ 	{
+@@ -1217,11 +1383,11 @@ void CCommandProcessorFragment_OpenGL2::SetState(const CCommandBuffer::SState &S
+ 			break;
+ 		case EBlendMode::ALPHA:
+ 			// glEnable(GL_BLEND);
+-			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, m_DrawingTee ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+ 			break;
+ 		case EBlendMode::ADDITIVE:
+ 			// glEnable(GL_BLEND);
+-			glBlendFunc(GL_SRC_ALPHA, GL_ONE);
++			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, m_DrawingTee ? GL_ONE : GL_SRC_ALPHA, GL_ONE);
+ 			break;
+ 		default:
+ 			dbg_assert_failed("Invalid blend mode: %d", (int)State.m_BlendMode);
+diff --git a/src/engine/client/backend/opengl/backend_opengl.h b/src/engine/client/backend/opengl/backend_opengl.h
+index 84ce4a39188e9c081920b81a684cffc6afc58ff9..1095f672cbb479ea2e797ba7fea1314307fa3d6d 100644
+--- a/src/engine/client/backend/opengl/backend_opengl.h
++++ b/src/engine/client/backend/opengl/backend_opengl.h
+@@ -101,6 +101,17 @@ protected:
+ 	virtual void Cmd_Texture_Update(const CCommandBuffer::SCommand_Texture_Update *pCommand);
+ 	virtual void Cmd_TextTextures_Destroy(const CCommandBuffer::SCommand_TextTextures_Destroy *pCommand);
+ 	virtual void Cmd_TextTextures_Create(const CCommandBuffer::SCommand_TextTextures_Create *pCommand);
++	bool m_DrawingTee = false;
++	struct CExportTarget
++	{
++		unsigned m_Fbo = 0;
++		unsigned m_Color = 0;
++		int m_Width = 0;
++		int m_Height = 0;
++	};
++	CExportTarget m_SceneTarget;
++	CExportTarget m_TeeTarget;
++	void Cmd_LayerPass(const CCommandBuffer::SCommand_LayerPass *pCommand);
+ 	virtual void Cmd_Clear(const CCommandBuffer::SCommand_Clear *pCommand);
+ 	virtual void Cmd_Render(const CCommandBuffer::SCommand_Render *pCommand);
+ 	virtual void Cmd_RenderTex3D(const CCommandBuffer::SCommand_RenderTex3D *pCommand) { dbg_assert_failed("Call of unsupported Cmd_RenderTex3D"); }
+diff --git a/src/engine/client/backend_sdl.cpp b/src/engine/client/backend_sdl.cpp
+index ceaa83fc4638bc54309030f5a8c1857970f29ae4..adaad13fe95f15ffa8dcf2329ecbaeee8b3083dd 100644
+--- a/src/engine/client/backend_sdl.cpp
++++ b/src/engine/client/backend_sdl.cpp
+@@ -68,8 +68,29 @@ void CCommandProcessorFragment_SDL::Cmd_Shutdown(const SCommand_Shutdown *pComma
+ 
+ void CCommandProcessorFragment_SDL::Cmd_Swap(const CCommandBuffer::SCommand_Swap *pCommand)
+ {
+-	if(m_GLContext)
+-		SDL_GL_SwapWindow(m_pWindow);
++	if(!m_GLContext)
++		return;
++#if defined(CONF_FAMILY_WINDOWS)
++	const Uint32 Start = SDL_GetTicks();
++#endif
++	SDL_GL_SwapWindow(m_pWindow);
++#if defined(CONF_FAMILY_WINDOWS)
++	const Uint32 Elapsed = SDL_GetTicks() - Start;
++	if(Elapsed >= 120)
++		log_warn("gfx", "Slow OpenGL presentation: %u ms", Elapsed);
++	// Never resize from the graphics thread. A queued event lets the main
++	// thread check the current focus and recording state before falling back.
++	static int s_SlowSwaps = 0;
++	s_SlowSwaps = Elapsed >= 120 ? s_SlowSwaps + 1 : 0;
++	if(s_SlowSwaps == 3)
++	{
++		SDL_Event Event{};
++		Event.type = SDL_USEREVENT;
++		Event.user.code = 0x44445253; // DDRS
++		SDL_PushEvent(&Event);
++		s_SlowSwaps = 0;
++	}
++#endif
+ }
+ 
+ void CCommandProcessorFragment_SDL::Cmd_VSync(const CCommandBuffer::SCommand_VSync *pCommand)
+@@ -1107,7 +1128,7 @@ int CGraphicsBackend_SDL_GL::Init(const char *pName, int *pScreen, int *pWidth,
+ 	}
+ 
+ 	// set flags
+-	int SdlFlags = SDL_WINDOW_INPUT_GRABBED | SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_MOUSE_FOCUS | SDL_WINDOW_ALLOW_HIGHDPI;
++	int SdlFlags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_HIDDEN;
+ 	SdlFlags |= (IsOpenGLFamilyBackend) ? SDL_WINDOW_OPENGL : SDL_WINDOW_VULKAN;
+ 	if(Flags & IGraphicsBackend::INITFLAG_RESIZABLE)
+ 		SdlFlags |= SDL_WINDOW_RESIZABLE;
+@@ -1154,13 +1175,34 @@ int CGraphicsBackend_SDL_GL::Init(const char *pName, int *pScreen, int *pWidth,
+ 		}
+ 	}
+ 
+-	m_pWindow = SDL_CreateWindow(
+-		pName,
+-		SDL_WINDOWPOS_CENTERED_DISPLAY(*pScreen),
+-		SDL_WINDOWPOS_CENTERED_DISPLAY(*pScreen),
+-		*pWidth,
+-		*pHeight,
+-		SdlFlags);
++	// Use a normal borderless desktop window. Never switch monitor video modes.
++	SDL_Rect Bounds{};
++	const bool CoverDisplay = !SDL_getenv("DDRENDER_HEADLESS") && g_Config.m_ClRenderWindow != 0 &&
++		(g_Config.m_ClRenderWindow == 2 ? SDL_GetDisplayBounds(*pScreen, &Bounds) : SDL_GetDisplayUsableBounds(*pScreen, &Bounds)) == 0;
++	if(CoverDisplay)
++	{
++		// Keep the window inside the work area to avoid fullscreen promotion on Windows.
++		SdlFlags = (SdlFlags & ~(SDL_WINDOW_RESIZABLE | SDL_WINDOW_FULLSCREEN_DESKTOP)) | SDL_WINDOW_BORDERLESS;
++		SDL_Rect Monitor{};
++		if(SDL_GetDisplayBounds(*pScreen, &Monitor) == 0 && Bounds.h == Monitor.h && Bounds.w == Monitor.w)
++			--Bounds.h;
++		*pWidth = Bounds.w;
++		*pHeight = Bounds.h;
++	}
++	else if(!SDL_getenv("DDRENDER_HEADLESS"))
++	{
++		*pWidth = 1280;
++		*pHeight = 720;
++		SdlFlags = (SdlFlags & ~(SDL_WINDOW_BORDERLESS | SDL_WINDOW_FULLSCREEN_DESKTOP)) | SDL_WINDOW_RESIZABLE;
++	}
++	SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
++	SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, "0");
++	SDL_SetHint(SDL_HINT_GRAB_KEYBOARD, "0");
++	SDL_SetHint(SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED, "1");
++	m_pWindow = SDL_CreateWindow(pName,
++		CoverDisplay ? Bounds.x : SDL_WINDOWPOS_CENTERED_DISPLAY(*pScreen),
++		CoverDisplay ? Bounds.y : SDL_WINDOWPOS_CENTERED_DISPLAY(*pScreen),
++		*pWidth, *pHeight, SdlFlags);
+ 
+ 	// set caption
+ 	if(m_pWindow == nullptr)
+@@ -1366,6 +1408,11 @@ int CGraphicsBackend_SDL_GL::Init(const char *pName, int *pScreen, int *pWidth,
+ 		CmdBuffer.Reset();
+ 	}
+ 
++	if(!SDL_getenv("DDRENDER_HEADLESS"))
++	{
++		SDL_ShowWindow(m_pWindow);
++	}
++	log_info("gfx", "DDRender window %u ready, %dx%d, flags=%x, desktop %dx%d at %d Hz", SDL_GetWindowID(m_pWindow), *pWidth, *pHeight, SDL_GetWindowFlags(m_pWindow), DisplayMode.w, DisplayMode.h, DisplayMode.refresh_rate);
+ 	return EGraphicsBackendErrorCodes::GRAPHICS_BACKEND_ERROR_CODE_NONE;
+ }
+ 
+@@ -1439,53 +1486,20 @@ void CGraphicsBackend_SDL_GL::Minimize()
+ 
+ void CGraphicsBackend_SDL_GL::SetWindowParams(int FullscreenMode, bool IsBorderless)
+ {
+-	// The flags have to be kept consistent with flags set in the CGraphics_Threaded::IssueInit function!
+-
+-	if(FullscreenMode > 0)
+-	{
+-		bool IsDesktopFullscreen = FullscreenMode == 2;
+-#ifndef CONF_FAMILY_WINDOWS
+-		//  Windowed fullscreen is only available on Windows, use desktop fullscreen on other platforms
+-		IsDesktopFullscreen |= FullscreenMode == 3;
+-#endif
+-		if(FullscreenMode == 1)
+-		{
+-#if defined(CONF_PLATFORM_MACOS) || defined(CONF_PLATFORM_HAIKU)
+-			// Todo SDL: remove this when fixed (game freezes when losing focus in fullscreen)
+-			SDL_SetWindowFullscreen(m_pWindow, SDL_WINDOW_FULLSCREEN_DESKTOP);
+-#else
+-			SDL_SetWindowFullscreen(m_pWindow, SDL_WINDOW_FULLSCREEN);
+-#endif
+-			SDL_SetWindowResizable(m_pWindow, SDL_FALSE);
+-		}
+-		else if(IsDesktopFullscreen)
+-		{
+-			SDL_SetWindowFullscreen(m_pWindow, SDL_WINDOW_FULLSCREEN_DESKTOP);
+-			SDL_SetWindowResizable(m_pWindow, SDL_FALSE);
+-		}
+-		else // Windowed fullscreen
+-		{
+-			SDL_SetWindowFullscreen(m_pWindow, 0);
+-			SDL_SetWindowBordered(m_pWindow, SDL_TRUE);
+-			SDL_SetWindowResizable(m_pWindow, SDL_FALSE);
+-			SDL_DisplayMode DpMode;
+-			if(SDL_GetDesktopDisplayMode(g_Config.m_GfxScreen, &DpMode) < 0)
+-			{
+-				log_error("gfx", "Unable to get desktop display mode of screen %d: %s", g_Config.m_GfxScreen, SDL_GetError());
+-			}
+-			else
+-			{
+-				ResizeWindow(DpMode.w, DpMode.h, DpMode.refresh_rate);
+-				SDL_SetWindowPosition(m_pWindow, SDL_WINDOWPOS_CENTERED_DISPLAY(g_Config.m_GfxScreen), SDL_WINDOWPOS_CENTERED_DISPLAY(g_Config.m_GfxScreen));
+-			}
+-		}
+-	}
+-	else // Windowed
+-	{
+-		SDL_SetWindowFullscreen(m_pWindow, 0);
+-		SDL_SetWindowBordered(m_pWindow, SDL_bool(!IsBorderless));
+-		SDL_SetWindowResizable(m_pWindow, SDL_TRUE);
+-	}
++	SDL_Rect Area{};
++	const int Screen = SDL_GetWindowDisplayIndex(m_pWindow);
++	if(Screen < 0 || (FullscreenMode == 5 ? SDL_GetDisplayBounds(Screen, &Area) : SDL_GetDisplayUsableBounds(Screen, &Area)) != 0)
++		return;
++	SDL_Rect Monitor{};
++	if(FullscreenMode && SDL_GetDisplayBounds(Screen, &Monitor) == 0 && Area.h == Monitor.h && Area.w == Monitor.w)
++		--Area.h;
++	SDL_RestoreWindow(m_pWindow);
++	SDL_SetWindowBordered(m_pWindow, FullscreenMode ? SDL_FALSE : SDL_TRUE);
++	SDL_SetWindowResizable(m_pWindow, FullscreenMode ? SDL_FALSE : SDL_TRUE);
++	const int Width = FullscreenMode ? Area.w : std::min(1280, Area.w * 4 / 5);
++	const int Height = FullscreenMode ? Area.h : std::min(720, Area.h * 4 / 5);
++	SDL_SetWindowSize(m_pWindow, Width, Height);
++	SDL_SetWindowPosition(m_pWindow, Area.x + (Area.w - Width) / 2, Area.y + (Area.h - Height) / 2);
+ }
+ 
+ bool CGraphicsBackend_SDL_GL::SetWindowScreen(int Index, bool MoveToCenter, ivec2 *pDesktopSize)
+@@ -1555,7 +1569,7 @@ void CGraphicsBackend_SDL_GL::SetWindowGrab(bool Grab)
+ 	if(!m_pWindow)
+ 		return;
+ 
+-	SDL_SetWindowGrab(m_pWindow, Grab ? SDL_TRUE : SDL_FALSE);
++	SDL_SetWindowGrab(m_pWindow, SDL_FALSE);
+ }
+ 
+ bool CGraphicsBackend_SDL_GL::ResizeWindow(int w, int h, int RefreshRate)
+diff --git a/src/engine/client/client.cpp b/src/engine/client/client.cpp
+index 5e26b1d7e774f8b9758d486694bc73d78c344ee6..131a651ee0cf158fae8a2f6e6307bef82f3897e3 100644
+--- a/src/engine/client/client.cpp
++++ b/src/engine/client/client.cpp
+@@ -14,6 +14,8 @@
+ #include <base/hash.h>
+ #include <base/hash_ctxt.h>
+ #include <base/io.h>
++#include <engine/shared/linereader.h>
++#include <charconv>
+ #include <base/log.h>
+ #include <base/logger.h>
+ #include <base/math.h>
+@@ -686,6 +688,11 @@ void CClient::GenerateTimeoutCodes(const NETADDR *pAddrs, int NumAddrs)
+ 
+ void CClient::Connect(const char *pAddress, const char *pPassword)
+ {
++	if(pAddress)
++	{
++		log_info("ddrender", "Online play is disabled in DDRender.");
++		return;
++	}
+ 	// Disconnect will not change the state if we are already quitting/restarting
+ 	if(m_State == IClient::STATE_QUITTING || m_State == IClient::STATE_RESTARTING)
+ 		return;
+@@ -1299,8 +1306,108 @@ const char *CClient::ErrorString() const
+ 	return m_aNetClient[CONN_MAIN].ErrorString();
+ }
+ 
++static void ImportDemoPreferences()
++{
++	char aDir[IO_MAX_PATH_LENGTH];
++	if(fs_storage_path("DDNet", aDir, sizeof(aDir)))
++		return;
++	struct CField
++	{
++		const char *m_pName;
++		int *m_pInt;
++		unsigned *m_pColor;
++		long long m_Min, m_Max;
++	};
++	static const CField s_aFields[] = {
++#define SET_CONFIG_DOMAIN(Domain)
++#define MACRO_CONFIG_INT(Name, Script, Def, Min, Max, Flags, Desc) {#Script, &g_Config.m_##Name, nullptr, Min, Max},
++#define MACRO_CONFIG_COL(Name, Script, Def, Flags, Desc) {#Script, nullptr, &g_Config.m_##Name, 0, 0xffffffffLL},
++#define MACRO_CONFIG_STR(Name, Script, Len, Def, Flags, Desc)
++#include <engine/shared/config_includes.h>
++#undef MACRO_CONFIG_INT
++#undef MACRO_CONFIG_COL
++#undef MACRO_CONFIG_STR
++#undef SET_CONFIG_DOMAIN
++	};
++	int Imported = 0;
++	for(const char *pFile : {"settings_ddnet.cfg", "settings_tclient.cfg", "settings_BestClient.cfg"})
++	{
++		char aPath[IO_MAX_PATH_LENGTH];
++		str_format(aPath, sizeof(aPath), "%s/%s", aDir, pFile);
++		CLineReader Reader;
++		if(!Reader.OpenFile(io_open(aPath, IOFLAG_READ)))
++			continue;
++		while(const char *pLine = Reader.Get())
++		{
++			const char *pSpace = str_find(pLine, " ");
++			if(!pSpace)
++				continue;
++			const std::string Key(pLine, pSpace);
++			const char *pValue = str_skip_whitespaces_const(pSpace);
++			const char *pEnd = pValue + str_length(pValue);
++			if(pEnd - pValue >= 2 && *pValue == '"' && pEnd[-1] == '"')
++			{
++				const std::string Value(pValue + 1, pEnd - 1);
++				if(Value.find_first_of("/\\\":;") != std::string::npos || Value == "." || Value == "..")
++					continue;
++				auto Copy = [&](const char *pKey, auto &Dest) {
++					if(Key == pKey && Value.size() < sizeof(Dest))
++					{
++						str_copy(Dest, Value.c_str());
++						++Imported;
++					}
++				};
++				Copy("cl_asset_game", g_Config.m_ClAssetGame);
++				Copy("cl_asset_emoticons", g_Config.m_ClAssetEmoticons);
++				Copy("cl_asset_particles", g_Config.m_ClAssetParticles);
++				Copy("cl_asset_hud", g_Config.m_ClAssetHud);
++				Copy("cl_asset_extras", g_Config.m_ClAssetExtras);
++				Copy("cl_assets_entities", g_Config.m_ClAssetsEntities);
++				Copy("cl_asset_cursor", g_Config.m_ClAssetCursor);
++				Copy("cl_asset_arrow", g_Config.m_ClAssetArrow);
++				Copy("snd_pack", g_Config.m_SndPack);
++				Copy("player_skin", g_Config.m_ClPlayerSkin);
++				Copy("bc_frozen_skin", g_Config.m_BcFrozenSkin);
++				continue;
++			}
++			bool Visual = false;
++			for(const char *pPrefix : {"cl_nameplates", "cl_show", "cl_chat", "cl_message", "cl_laser", "cl_hook", "cl_text_entities", "cl_background", "cl_overlay", "cl_dyncam", "cl_smooth", "cl_default_zoom", "cl_freeze", "cl_fat_skins", "cl_airjump", "cl_direction", "cl_spec", "tc_tee", "tc_rainbow", "tc_color", "tc_frozen", "tc_render", "bc_nameplate", "bc_laser", "bc_rocket", "bc_frozen", "bc_hook", "bc_tee", "bc_weapon", "bc_trail", "bc_particle", "bc_camera", "snd_game", "snd_volume", "snd_map_volume", "ui_color", "player_color", "player_use_custom_color"})
++				if(str_startswith(Key.c_str(), pPrefix))
++					Visual = true;
++			if(!Visual || Key == "cl_smooth_zoom_time")
++				continue;
++			long long Value;
++			const auto Parsed = std::from_chars(pValue, pEnd, Value);
++			if(Parsed.ec != std::errc() || Parsed.ptr != pEnd)
++				continue;
++			for(const auto &Field : s_aFields)
++			{
++				if(Key != Field.m_pName || Value < Field.m_Min || Value > Field.m_Max)
++					continue;
++				if(Field.m_pInt)
++					*Field.m_pInt = (int)Value;
++				else
++					*Field.m_pColor = (unsigned)Value;
++				++Imported;
++				break;
++			}
++		}
++	}
++	log_info("ddrender", "Imported %d local appearance settings", Imported);
++}
++
+ void CClient::Render()
+ {
++#if defined(CONF_VIDEORECORDER)
++	// Starting a recording from the export dialog must not capture the dialog.
++	auto *pAtFrameStart = IVideo::Current();
++	auto *pExport = pAtFrameStart && pAtFrameStart->IsRecording() ? pAtFrameStart->LayerFrame() : nullptr;
++	if(pExport)
++	{
++		Graphics()->SetExportSize(pExport->m_Width, pExport->m_Height);
++		Graphics()->LayerPass(IGraphics::ELayerPass::BEGIN_FRAME, pExport);
++	}
++#endif
+ 	if(m_EditorActive)
+ 	{
+ 		m_pEditor->OnRender();
+@@ -1318,6 +1425,14 @@ void CClient::Render()
+ 	if(BestClientProfilerHasNotice())
+ 		BestClientRenderProfilerNotice(Graphics(), TextRender());
+ 	// bestclient
++#if defined(CONF_VIDEORECORDER)
++	if(pExport)
++	{
++		if(pAtFrameStart == IVideo::Current() && pExport->m_Composite)
++			Graphics()->LayerPass(IGraphics::ELayerPass::FINISH_FRAME, pExport);
++		Graphics()->SetExportSize(0, 0);
++	}
++#endif
+ }
+ 
+ const char *CClient::LoadMap(const char *pName, const char *pFilename, const std::optional<SHA256_DIGEST> &WantedSha256, unsigned WantedCrc)
+@@ -2981,6 +3096,11 @@ void CClient::Update()
+ #if defined(CONF_VIDEORECORDER)
+ 			if(IVideo::Current())
+ 			{
++				if(IVideo::Current()->Failed())
++				{
++					m_DemoPlayer.Stop("Export failed. Check output paths, graphics and codecs.");
++					return;
++				}
+ 				IVideo::Current()->NextVideoFrame();
+ 				IVideo::Current()->NextAudioFrameTimeline([this](short *pFinalOut, unsigned Frames) {
+ 					Sound()->Mix(pFinalOut, Frames);
+@@ -3375,6 +3495,25 @@ void CClient::Run()
+ 	}
+ 
+ 	// init graphics
++	str_copy(g_Config.m_GfxBackend, "OpenGL");
++	if(g_Config.m_GfxGLMajor < 2)
++	{
++		g_Config.m_GfxGLMajor = 2;
++		g_Config.m_GfxGLMinor = 0;
++		g_Config.m_GfxGLPatch = 0;
++	}
++	g_Config.m_BcShowStylePicker = 0;
++	g_Config.m_BcAutoUpdate = 0;
++	g_Config.m_BcAbsoluteCursor = 0;
++	if(!SDL_getenv("DDRENDER_HEADLESS"))
++	{
++		if(!g_Config.m_GfxRefreshRate)
++			g_Config.m_GfxRefreshRate = 120;
++		if(!g_Config.m_ClRefreshRate)
++			g_Config.m_ClRefreshRate = 120;
++	}
++	g_Config.m_ClSkipStartMenu = 0;
++	g_Config.m_ClShowWelcome = 0;
+ 	m_pGraphics = CreateEngineGraphicsThreaded();
+ 	Kernel()->RegisterInterface(m_pGraphics); // IEngineGraphics
+ 	Kernel()->RegisterInterface(static_cast<IGraphics *>(m_pGraphics), false);
+@@ -3483,7 +3622,6 @@ void CClient::Run()
+ 	}
+ 
+ 	bool LastD = false;
+-	bool LastE = false;
+ 	bool LastG = false;
+ 	bool LastP = false; // bestclient
+ 	bool LastShiftSP = false; // bestclient
+@@ -3510,18 +3648,18 @@ void CClient::Run()
+ 			if(pError)
+ 				log_error("demo_player", "playing passed demo file '%s' failed: %s", m_aCmdPlayDemo, pError);
+ 			m_aCmdPlayDemo[0] = 0;
++#if defined(CONF_VIDEORECORDER)
++			if(m_aBatchVideo[0])
++			{
++				if(!pError)
++					StartVideo(m_aBatchVideo, false);
++				if(!IVideo::Current())
++					Quit();
++			}
++#endif
+ 		}
+ 
+-		// handle pending map edits
+-		if(m_aCmdEditMap[0])
+-		{
+-			int Result = m_pEditor->HandleMapDrop(m_aCmdEditMap, IStorage::TYPE_ALL_OR_ABSOLUTE);
+-			if(Result)
+-				g_Config.m_ClEditor = true;
+-			else
+-				log_error("editor", "editing passed map file '%s' failed", m_aCmdEditMap);
+-			m_aCmdEditMap[0] = 0;
+-		}
++		m_aCmdEditMap[0] = 0;
+ 
+ 		// update input
+ 		if(Input()->Update())
+@@ -3568,13 +3706,7 @@ void CClient::Run()
+ 		LastShiftSP = ShiftSP;
+ 		// bestclient
+ 
+-		if(CtrlShiftKey(KEY_E, LastE))
+-		{
+-			if(g_Config.m_ClEditor)
+-				m_pEditor->OnClose();
+-			g_Config.m_ClEditor = g_Config.m_ClEditor ^ 1;
+-		}
+-
++		g_Config.m_ClEditor = 0;
+ 		bool Inactive = false;
+ 		int64_t WakeTime = std::numeric_limits<int64_t>::max();
+ 
+@@ -3617,6 +3749,13 @@ void CClient::Run()
+ 			// bestclient
+ 			int64_t Now = time_get();
+ 
++			#if defined(CONF_VIDEORECORDER)
++			if(m_aBatchVideo[0] && !IVideo::Current())
++			{
++				Quit();
++				break;
++			}
++#endif
+ 			bool IsRenderActive = (g_Config.m_GfxBackgroundRender || m_pGraphics->WindowOpen());
+ 
+ 			bool AsyncRenderOld = g_Config.m_GfxAsyncRenderOld;
+@@ -3645,6 +3784,7 @@ void CClient::Run()
+ 			if(IVideo::Current())
+ 			{
+ 				AsyncRenderOld = false;
++				UpdateDue = IsRenderActive = true;
+ 				GfxRefreshRate = 0;
+ 			}
+ #endif
+@@ -3682,6 +3822,14 @@ void CClient::Run()
+ 				Render();
+ 				int64_t TimeRender1 = (g_Config.m_Debug || g_Config.m_BcProfiler) ? time_get_nanoseconds().count() : 0;
+ 				m_pGraphics->Swap();
++#if defined(CONF_VIDEORECORDER)
++				if(m_aBatchVideo[0] && m_BatchFrames > 0 && --m_BatchFrames == 0)
++				{
++					m_pGraphics->WaitForIdle();
++					m_DemoPlayer.Stop();
++					Quit();
++				}
++#endif
+ 				if(g_Config.m_Debug || g_Config.m_BcProfiler)
+ 				{
+ 					int64_t TimeRender2 = time_get_nanoseconds().count();
+@@ -4017,6 +4165,16 @@ void CClient::Con_Screenshot(IConsole::IResult *pResult, void *pUserData)
+ 
+ #if defined(CONF_VIDEORECORDER)
+ 
++void CClient::Con_RenderDemo(IConsole::IResult *pResult, void *pUserData)
++{
++	auto *pSelf = static_cast<CClient *>(pUserData);
++	if(IVideo::Current() || !str_valid_filename(pResult->GetString(1)))
++		return;
++	pSelf->HandleDemoPath(pResult->GetString(0));
++	str_copy(pSelf->m_aBatchVideo, pResult->GetString(1));
++	pSelf->m_BatchFrames = pResult->NumArguments() > 2 ? pResult->GetInteger(2) : 0;
++}
++
+ void CClient::Con_StartVideo(IConsole::IResult *pResult, void *pUserData)
+ {
+ 	CClient *pSelf = static_cast<CClient *>(pUserData);
+@@ -4045,23 +4203,58 @@ void CClient::StartVideo(const char *pFilename, bool WithTimestamp)
+ 		return;
+ 	}
+ 
++	char aDirectory[IO_MAX_PATH_LENGTH];
++	if(g_Config.m_ClVideoDirectory[0])
++		str_copy(aDirectory, g_Config.m_ClVideoDirectory);
++	else
++		Storage()->GetCompletePath(IStorage::TYPE_SAVE, "videos", aDirectory, sizeof(aDirectory));
+ 	char aFilename[IO_MAX_PATH_LENGTH];
++	if(!fs_is_dir(aDirectory) || (g_Config.m_ClVideoDirectory[0] && fs_is_relative_path(aDirectory)) ||
++		str_length(aDirectory) + str_length(pFilename) + 40 >= (int)sizeof(aFilename) || !str_valid_filename(pFilename))
++	{
++		m_DemoPlayer.Stop("Check video folder and file name.");
++		return;
++	}
+ 	if(WithTimestamp)
+ 	{
+ 		char aTimestamp[20];
+ 		str_timestamp(aTimestamp, sizeof(aTimestamp));
+-		str_format(aFilename, sizeof(aFilename), "videos/%s_%s.mp4", pFilename, aTimestamp);
++		str_format(aFilename, sizeof(aFilename), "%s/%s_%s", aDirectory, pFilename, aTimestamp);
+ 	}
+ 	else
+ 	{
+-		str_format(aFilename, sizeof(aFilename), "videos/%s.mp4", pFilename);
++		str_format(aFilename, sizeof(aFilename), "%s/%s", aDirectory, pFilename);
++	}
++
++	if((g_Config.m_ClVideoTeeLayer || g_Config.m_ClVideoResolution) && str_comp_nocase(g_Config.m_GfxBackend, "OpenGL") != 0)
++	{
++		m_DemoPlayer.Stop("Custom output sizes and layers require OpenGL with framebuffer support. Change the graphics backend and restart.");
++		return;
++	}
++	if(m_aBatchVideo[0])
++	{
++		char aPath[IO_MAX_PATH_LENGTH];
++		for(const char *pSuffix : {".mp4", "_tee.mov", "_map.mov", "_background.mov", "_background.mp4"})
++		{
++			str_format(aPath, sizeof(aPath), "%s%s", aFilename, pSuffix);
++			if(fs_is_file(aPath) || fs_is_dir(aPath))
++			{
++				log_error("videorecorder", "Output already exists: %s", aPath);
++				m_DemoPlayer.Stop("Output already exists.");
++				return;
++			}
++		}
+ 	}
+ 
+ 	// wait for idle, so there is no data race
+ 	Graphics()->WaitForIdle();
+ 	// pause the sound device while creating the video instance
+ 	Sound()->PauseAudioDevice();
+-	new CVideo(Graphics(), Sound(), Storage(), Graphics()->ScreenWidth(), Graphics()->ScreenHeight(), m_LocalStartTime, aFilename);
++	int Width = Graphics()->ScreenWidth();
++	int Height = Graphics()->ScreenHeight();
++	if(str_comp_nocase(g_Config.m_GfxBackend, "OpenGL") == 0)
++		VideoDimensions(g_Config.m_ClVideoResolution, Width, Height);
++	new CVideo(Graphics(), Sound(), Storage(), Width, Height, m_LocalStartTime, aFilename);
+ 	Sound()->UnpauseAudioDevice();
+ 	if(!IVideo::Current()->Start())
+ 	{
+@@ -4391,6 +4584,8 @@ const char *CClient::DemoPlayer_Render(const char *pFilename, int StorageType, c
+ 		return pError;
+ 
+ 	StartVideo(pVideoName, false);
++	if(!IVideo::Current())
++		return m_DemoPlayer.ErrorMessage();
+ 	m_DemoPlayer.SetSpeedIndex(SpeedIndex);
+ 	if(StartPaused)
+ 	{
+@@ -4897,6 +5092,7 @@ void CClient::RegisterCommands()
+ 	m_pConsole->Register("net_reset", "", CFGFLAG_CLIENT, ConNetReset, this, "Rebinds the client's listening address and port");
+ 
+ #if defined(CONF_VIDEORECORDER)
++	m_pConsole->Register("render_demo", "s[demo] s[output] ?i[frames]", CFGFLAG_CLIENT | CFGFLAG_STORE, Con_RenderDemo, this, "Render demo to a new file, optionally limiting frames, then quit");
+ 	m_pConsole->Register("start_video", "?r[file]", CFGFLAG_CLIENT, Con_StartVideo, this, "Start recording a video");
+ 	m_pConsole->Register("stop_video", "", CFGFLAG_CLIENT, Con_StopVideo, this, "Stop recording a video");
+ #endif
+@@ -5418,6 +5614,13 @@ int main(int argc, const char **argv)
+ 	pClient->InitInterfaces();
+ 
+ 	// execute config file
++	// Seed a separate profile once. Do not execute binds, autoexec or commands from DDNet.
++	if(!pStorage->FileExists("settings_ddnet.cfg", IStorage::TYPE_SAVE))
++	{
++		ImportDemoPreferences();
++		g_Config.m_ClSkinMaxWidth = 4096;
++		str_copy(g_Config.m_ClLanguagefile, "languages/russian.txt");
++	}
+ 	pConsole->SetUnknownCommandCallback(SaveUnknownCommandCallback, pClient);
+ 	for(ConfigDomain ConfigDomain = ConfigDomain::START; ConfigDomain < ConfigDomain::NUM; ++ConfigDomain)
+ 	{
+@@ -5511,11 +5714,7 @@ int main(int argc, const char **argv)
+ 		pFutureFileLogger->Set(log_logger_noop());
+ 	}
+ 
+-	// Register protocol and file extensions
+-#if defined(CONF_FAMILY_WINDOWS)
+-	pClient->ShellRegister();
+-#endif
+-
++	// Keep DDNet's protocol and file associations untouched.
+ 	// Do not automatically translate touch events to mouse events and vice versa.
+ 	SDL_SetHint("SDL_TOUCH_MOUSE_EVENTS", "0");
+ 	SDL_SetHint("SDL_MOUSE_TOUCH_EVENTS", "0");
+@@ -5564,7 +5763,7 @@ int main(int argc, const char **argv)
+ 	char aRestartBinaryPath[IO_MAX_PATH_LENGTH];
+ 	if(Restarting)
+ 	{
+-		pStorage->GetBinaryPath(PLAT_CLIENT_EXEC, aRestartBinaryPath, sizeof(aRestartBinaryPath));
++		pStorage->GetBinaryPath("DDRender.exe", aRestartBinaryPath, sizeof(aRestartBinaryPath));
+ 	}
+ #endif
+ 
+diff --git a/src/engine/client/client.h b/src/engine/client/client.h
+index 485833a54dda4e80c373f075dc070c7a4f49f0a5..91745eaef2db64941e519f4d560f735035e3d17c 100644
+--- a/src/engine/client/client.h
++++ b/src/engine/client/client.h
+@@ -453,6 +453,9 @@ public:
+ 
+ #if defined(CONF_VIDEORECORDER)
+ 	void StartVideo(const char *pFilename, bool WithTimestamp);
++	char m_aBatchVideo[IO_MAX_PATH_LENGTH] = {};
++	int m_BatchFrames = 0;
++	static void Con_RenderDemo(IConsole::IResult *pResult, void *pUserData);
+ 	static void Con_StartVideo(IConsole::IResult *pResult, void *pUserData);
+ 	static void Con_StopVideo(IConsole::IResult *pResult, void *pUserData);
+ 	const char *DemoPlayer_Render(const char *pFilename, int StorageType, const char *pVideoName, int SpeedIndex, bool StartPaused = false) override;
+diff --git a/src/engine/client/graphics_threaded.cpp b/src/engine/client/graphics_threaded.cpp
+index ebee99ff16ae5af23a95308651e35bb9dbf6382c..b88c877237eada2cdee370e1c7e523fbde5db352 100644
+--- a/src/engine/client/graphics_threaded.cpp
++++ b/src/engine/client/graphics_threaded.cpp
+@@ -382,6 +382,18 @@ IGraphics::CTextureHandle CGraphics_Threaded::LoadSpriteTexture(const CImageInfo
+ 	SpriteInfo.m_Format = FromImageInfo.m_Format;
+ 	SpriteInfo.Allocate();
+ 	SpriteInfo.CopyRectFrom(FromImageInfo, x, y, w, h, 0, 0);
++	// AMO has a nearly transparent purple spill in the hook tile. Straight
++	// alpha viewers that display RGB alone expose it on every link.
++	if(str_comp(pSprite->m_pName, "hook_chain") == 0 && SpriteInfo.m_Format == CImageInfo::FORMAT_RGBA)
++	{
++		for(int y = h / 2; y < h; ++y)
++			for(int x = 0; x < w / 4; ++x)
++			{
++				auto *p = SpriteInfo.m_pData + (y * w + x) * 4;
++				if(p[3] <= 8 && p[0] == 111 && p[1] == 70 && p[2] == 128)
++					mem_zero(p, 4);
++			}
++	}
+ 	return LoadTextureRawMove(SpriteInfo, 0, pSprite->m_pName);
+ }
+ 
+@@ -805,6 +817,14 @@ void CGraphics_Threaded::TextureSet(CTextureHandle TextureId)
+ 	m_State.m_Texture = TextureId.Id();
+ }
+ 
++void CGraphics_Threaded::LayerPass(ELayerPass Pass, CLayerFrame *pFrame)
++{
++	CCommandBuffer::SCommand_LayerPass Cmd;
++	Cmd.m_Pass = Pass;
++	Cmd.m_pFrame = pFrame;
++	AddCmd(Cmd);
++}
++
+ void CGraphics_Threaded::Clear(float r, float g, float b, bool ForceClearNow)
+ {
+ 	CCommandBuffer::SCommand_Clear Cmd;
+@@ -2159,7 +2179,10 @@ int CGraphics_Threaded::IssueInit()
+ {
+ 	// The flags have to be kept consistent with flags set in the CGraphicsBackend_SDL_GL::SetWindowParams function!
+ 
+-	bool IsPurelyWindowed = g_Config.m_GfxFullscreen == 0;
++	// Always use the resizable windowed path. SDL maximizes it after creation.
++	g_Config.m_GfxFullscreen = 0;
++	g_Config.m_GfxBorderless = 0;
++	bool IsPurelyWindowed = true;
+ 	bool IsExclusiveFullscreen = g_Config.m_GfxFullscreen == 1;
+ 	bool IsDesktopFullscreen = g_Config.m_GfxFullscreen == 2;
+ #ifndef CONF_FAMILY_WINDOWS
+@@ -2189,7 +2212,7 @@ int CGraphics_Threaded::IssueInit()
+ 		Flags |= IGraphicsBackend::INITFLAG_VSYNC;
+ 	}
+ 
+-	const int Result = m_pBackend->Init("BestClient", &g_Config.m_GfxScreen, &g_Config.m_GfxScreenWidth, &g_Config.m_GfxScreenHeight, &g_Config.m_GfxScreenRefreshRate, &g_Config.m_GfxFsaaSamples, Flags, &m_DesktopSize.x, &m_DesktopSize.y, &m_ScreenWidth, &m_ScreenHeight, m_pStorage); // bestclient
++	const int Result = m_pBackend->Init("DDRender", &g_Config.m_GfxScreen, &g_Config.m_GfxScreenWidth, &g_Config.m_GfxScreenHeight, &g_Config.m_GfxScreenRefreshRate, &g_Config.m_GfxFsaaSamples, Flags, &m_DesktopSize.x, &m_DesktopSize.y, &m_ScreenWidth, &m_ScreenHeight, m_pStorage); // bestclient
+ 	m_DrawableWidth = m_ScreenWidth;
+ 	m_DrawableHeight = m_ScreenHeight;
+ 	AddBackEndWarningIfExists();
+@@ -2584,10 +2607,10 @@ void CGraphics_Threaded::WarnPngliteIncompatibleImages(bool Warn)
+ 
+ void CGraphics_Threaded::SetWindowParams(int FullscreenMode, bool IsBorderless)
+ {
+-	g_Config.m_GfxFullscreen = std::clamp(FullscreenMode, 0, 3);
+-	g_Config.m_GfxBorderless = (int)IsBorderless;
++	g_Config.m_GfxFullscreen = 0;
++	g_Config.m_GfxBorderless = 0;
+ 
+-	m_pBackend->SetWindowParams(g_Config.m_GfxFullscreen, g_Config.m_GfxBorderless);
++	m_pBackend->SetWindowParams(FullscreenMode, false);
+ 	CVideoMode CurMode;
+ 	m_pBackend->GetCurrentVideoMode(CurMode, m_ScreenHiDPIScale, m_DesktopSize.x, m_DesktopSize.y, g_Config.m_GfxScreen);
+ 	GotResized(CurMode.m_WindowWidth, CurMode.m_WindowHeight, CurMode.m_RefreshRate);
+@@ -2614,37 +2637,9 @@ bool CGraphics_Threaded::SetWindowScreen(int Index, bool MoveToCenter)
+ 
+ bool CGraphics_Threaded::SwitchWindowScreen(int Index, bool MoveToCenter)
+ {
+-	const int IsFullscreen = g_Config.m_GfxFullscreen;
+-	const int IsBorderless = g_Config.m_GfxBorderless;
+-	const bool IsPurelyWindowed = IsFullscreen == 0 && !IsBorderless;
+-
+-	if(!SetWindowScreen(Index, !IsPurelyWindowed || MoveToCenter))
+-	{
+-		return false;
+-	}
+-
+-	if(IsFullscreen != 3 && !IsPurelyWindowed)
+-	{
+-		// Prevent window from being stretched over multiple monitors by temporarily switching to
+-		// windowed fullscreen mode on Windows, which is desktop fullscreen mode on other systems.
+-		SetWindowParams(3, false);
+-	}
+-
+-	// In purely windowed mode we preserve the window's size instead of resizing to the screen.
+-	if(!IsPurelyWindowed)
+-	{
+-		CVideoMode CurMode;
+-		GetCurrentVideoMode(CurMode, Index);
+-
+-		g_Config.m_GfxScreenWidth = CurMode.m_WindowWidth;
+-		g_Config.m_GfxScreenHeight = CurMode.m_WindowHeight;
+-		g_Config.m_GfxScreenRefreshRate = CurMode.m_RefreshRate;
+-
+-		ResizeToScreen();
+-	}
+-
+-	SetWindowParams(IsFullscreen, IsBorderless);
+-	return true;
++	if(Index == g_Config.m_GfxScreen && !MoveToCenter)
++		return true;
++	return SetWindowScreen(Index, MoveToCenter);
+ }
+ 
+ void CGraphics_Threaded::Move(int x, int y)
+diff --git a/src/engine/client/graphics_threaded.h b/src/engine/client/graphics_threaded.h
+index 1c91cec9151a1dc8dd6e3e8f5cd58fe326e71122..6b563b602896221ecaed75faa49880467a1f5091 100644
+--- a/src/engine/client/graphics_threaded.h
++++ b/src/engine/client/graphics_threaded.h
+@@ -129,6 +129,7 @@ public:
+ 		CMD_TEXTURE_UPDATE,
+ 
+ 		// rendering
++		CMD_LAYER_PASS,
+ 		CMD_CLEAR,
+ 		CMD_RENDER,
+ 		CMD_RENDER_TEX3D,
+@@ -214,6 +215,14 @@ public:
+ 		bool m_ForceClear;
+ 	};
+ 
++	struct SCommand_LayerPass : public SCommand
++	{
++		SCommand_LayerPass() :
++			SCommand(CMD_LAYER_PASS) {}
++		IGraphics::ELayerPass m_Pass;
++		CLayerFrame *m_pFrame;
++	};
++
+ 	struct SCommand_Signal : public SCommand
+ 	{
+ 		SCommand_Signal() :
+@@ -979,6 +988,7 @@ public:
+ 
+ 	void TextureSet(CTextureHandle TextureId) override;
+ 
++	void LayerPass(ELayerPass Pass, CLayerFrame *pFrame) override;
+ 	void Clear(float r, float g, float b, bool ForceClearNow = false) override;
+ 
+ 	void QuadsBegin() override;
+diff --git a/src/engine/client/input.cpp b/src/engine/client/input.cpp
+index 1c5fdf463095a0e95ff4285afb12f2d1070ad6cd..afe9f99271c2aebe1ec4b597e1374512b54381d9 100644
+--- a/src/engine/client/input.cpp
++++ b/src/engine/client/input.cpp
+@@ -14,6 +14,7 @@
+ #include <engine/input.h>
+ #include <engine/keys.h>
+ #include <engine/shared/config.h>
++#include <engine/shared/video.h>
+ 
+ #include <SDL.h>
+ 
+@@ -291,14 +292,20 @@ void CInput::MouseModeAbsolute()
+ {
+ 	m_InputGrabbed = false;
+ 	SDL_SetRelativeMouseMode(SDL_FALSE);
++	SDL_ShowCursor(SDL_ENABLE);
+ 	Graphics()->SetWindowGrab(false);
+ }
+ 
+ void CInput::MouseModeRelative()
+ {
+ 	m_InputGrabbed = true;
+-	SDL_SetRelativeMouseMode(SDL_TRUE);
+-	Graphics()->SetWindowGrab(true);
++	if(!m_MouseFocus)
++		return;
++	// Hide SDL's pointer even before Windows delivers the initial focus event.
++	SDL_ShowCursor(SDL_DISABLE);
++	if(SDL_GetKeyboardFocus() && SDL_SetRelativeMouseMode(SDL_TRUE) != 0)
++		log_warn("input", "Could not enable relative mouse mode: %s", SDL_GetError());
++	log_info("input", "Relative mouse %d, system cursor %d", SDL_GetRelativeMouseMode(), SDL_ShowCursor(SDL_QUERY));
+ 	// Clear pending relative mouse motion
+ 	SDL_GetRelativeMouseState(nullptr, nullptr);
+ }
+@@ -751,6 +758,20 @@ int CInput::Update()
+ 	{
+ 		switch(Event.type)
+ 		{
++#if defined(CONF_FAMILY_WINDOWS)
++		case SDL_USEREVENT:
++			if(Event.user.code == 0x44445253 && g_Config.m_ClRenderWindow != 0 && Graphics()->WindowActive()
++#if defined(CONF_VIDEORECORDER)
++				&& !IVideo::Current()
++#endif
++			)
++			{
++				log_warn("gfx", "Repeated slow swaps in borderless mode, returning to a regular window");
++				g_Config.m_ClRenderWindow = 0;
++				Graphics()->SetWindowParams(0, false);
++			}
++			break;
++#endif
+ 		case SDL_SYSWMEVENT:
+ 			ProcessSystemMessage(Event.syswm.msg);
+ 			break;
+@@ -774,6 +795,8 @@ int CInput::Update()
+ 
+ 		// handle keys
+ 		case SDL_KEYDOWN:
++			if(Event.key.keysym.sym == SDLK_F4 && (Event.key.keysym.mod & KMOD_ALT))
++				return 1;
+ 			AddKeyEventChecked(TranslateKeyEventKey(Event.key), IInput::FLAG_PRESS | (Event.key.repeat != 0 ? FLAG_REPEAT : 0));
+ 			break;
+ 
+@@ -829,15 +852,21 @@ int CInput::Update()
+ 			break;
+ 
+ 		case SDL_WINDOWEVENT:
++			if(!SDL_GetWindowFromID(Event.window.windowID))
++				break;
+ 			// Ignore keys following a focus gain as they may be part of global
+ 			// shortcuts
+ 			switch(Event.window.event)
+ 			{
+ #if SDL_VERSION_ATLEAST(2, 0, 18)
+ 			case SDL_WINDOWEVENT_DISPLAY_CHANGED:
+-				Graphics()->SwitchWindowScreen(Event.display.data1, false);
++				if(Event.window.data1 >= 0 && Event.window.data1 < Graphics()->GetNumScreens() &&
++					Event.window.data1 != g_Config.m_GfxScreen && Event.window.data1 == Graphics()->GetWindowScreen())
++					Graphics()->SwitchWindowScreen(Event.window.data1, false);
+ 				break;
+ #endif
++			case SDL_WINDOWEVENT_CLOSE:
++				return 1;
+ 			case SDL_WINDOWEVENT_MOVED:
+ 				Graphics()->Move(Event.window.data1, Event.window.data2);
+ 				break;
+@@ -846,19 +875,14 @@ int CInput::Update()
+ 				Graphics()->GotResized(Event.window.data1, Event.window.data2, -1);
+ 				break;
+ 			case SDL_WINDOWEVENT_FOCUS_GAINED:
+-				if(m_InputGrabbed)
+-				{
+-#if defined(CONF_PLATFORM_MACOS) // Todo: remove this when fixed in SDL: https://github.com/libsdl-org/SDL/issues/13920
+-					MouseModeAbsolute();
+-#endif
+-					MouseModeRelative();
+-					// Clear pending relative mouse motion
+-					SDL_GetRelativeMouseState(nullptr, nullptr);
+-				}
++				log_info("input", "Window focused");
+ 				m_MouseFocus = true;
++				if(m_InputGrabbed && !SDL_GetRelativeMouseMode())
++					MouseModeRelative();
+ 				IgnoreKeys = true;
+ 				break;
+ 			case SDL_WINDOWEVENT_FOCUS_LOST:
++				log_info("input", "Window focus lost");
+ 				std::fill(std::begin(m_aCurrentKeyStates), std::end(m_aCurrentKeyStates), false);
+ 				m_MouseFocus = false;
+ 				IgnoreKeys = true;
+diff --git a/src/engine/client/video.cpp b/src/engine/client/video.cpp
+index e4faf51d43b16da276a5f3836db08fddadbd0712..652860ff3609fdf39cc8528bd5f3c12521404f85 100644
+--- a/src/engine/client/video.cpp
++++ b/src/engine/client/video.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include <base/dbg.h>
+ #include <base/io.h>
++#include <base/fs.h>
+ #include <base/log.h>
+ #include <base/str.h>
+ #include <base/time.h>
+@@ -20,6 +21,7 @@ extern "C" {
+ #include <libswscale/swscale.h>
+ };
+ 
++#include <algorithm>
+ #include <chrono>
+ #include <memory>
+ #include <mutex>
+@@ -94,7 +96,20 @@ CVideo::CVideo(IGraphics *pGraphics, ISound *pSound, IStorage *pStorage, int Wid
+ 
+ 	m_Width = Width;
+ 	m_Height = Height;
+-	str_copy(m_aName, pName);
++	m_LayerFrame.m_Width = Width;
++	m_LayerFrame.m_Height = Height;
++	m_LayerFrame.m_Magnification = g_Config.m_ClVideoMagnification;
++	m_Layers = g_Config.m_ClVideoTeeLayer != 0;
++	m_LayerFrame.m_Composite = !m_Layers && str_comp_nocase(g_Config.m_GfxBackend, "OpenGL") == 0;
++	auto &Output = m_LayerFrame.m_Output;
++	Output.m_Mode = g_Config.m_ClVideoTeeLayer;
++	m_Hevc = Output.Mp4() && g_Config.m_ClVideoHevc;
++	m_LayerFrame.m_Green = Output.Tee() && g_Config.m_ClVideoTeeGreen != 0;
++	str_format(m_aName, sizeof(m_aName), "%s%s", pName, Output.Suffix(0));
++	if(Output.Pair())
++		str_format(m_aTeeName, sizeof(m_aTeeName), "%s%s", pName, Output.Suffix(1));
++	if(Output.Triple())
++		str_format(m_aMapName, sizeof(m_aMapName), "%s%s", pName, Output.Suffix(2));
+ 
+ 	m_FPS = g_Config.m_ClVideoRecorderFPS;
+ 	m_TickTime = time_freq() / m_FPS;
+@@ -127,19 +142,29 @@ bool CVideo::Start()
+ 	m_AudioStream = {};
+ 	m_VideoStream = {};
+ 
+-	char aWholePath[IO_MAX_PATH_LENGTH];
+-	IOHANDLE File = m_pStorage->OpenFile(m_aName, IOFLAG_WRITE, IStorage::TYPE_SAVE, aWholePath, sizeof(aWholePath));
+-	if(File)
++	if(m_Layers && (!m_LayerFrame.m_Output.Mp4() || m_LayerFrame.m_Output.Pair()) && !avcodec_find_encoder_by_name("prores_ks"))
+ 	{
+-		io_close(File);
++		log_error("videorecorder", "ProRes is unavailable. Install the full FFmpeg runtime.");
++		return false;
+ 	}
+-	else
++	if(m_Hevc && !avcodec_find_encoder_by_name("libx265"))
+ 	{
+-		log_error("videorecorder", "Could not open file '%s'", aWholePath);
++		log_error("videorecorder", "HEVC is unavailable. Install the full FFmpeg runtime.");
+ 		return false;
+ 	}
+ 
+-	const int FormatAllocResult = avformat_alloc_output_context2(&m_pFormatContext, nullptr, "mp4", aWholePath);
++	// Stage both files until the encoders and muxers finish. In particular,
++	// an unavailable encoder must not truncate an existing video.
++	const auto Job = (long long)time_get();
++	str_format(m_aTemporary, sizeof(m_aTemporary), "%s.%lld.partial", m_aName, Job);
++	if(m_LayerFrame.m_Output.Triple())
++		str_format(m_aMapTemporary, sizeof(m_aMapTemporary), "%s.%lld.partial", m_aMapName, Job);
++	if(m_LayerFrame.m_Output.Pair())
++		str_format(m_aTeeTemporary, sizeof(m_aTeeTemporary), "%s.%lld.partial", m_aTeeName, Job);
++	char aWholePath[IO_MAX_PATH_LENGTH];
++	str_copy(aWholePath, m_aTemporary);
++	const bool ProRes = str_endswith(m_aName, ".mov") != nullptr;
++	const int FormatAllocResult = avformat_alloc_output_context2(&m_pFormatContext, nullptr, ProRes ? "mov" : "mp4", aWholePath);
+ 	if(FormatAllocResult < 0 || !m_pFormatContext)
+ 	{
+ 		char aError[AV_ERROR_MAX_STRING_SIZE];
+@@ -160,10 +185,13 @@ bool CVideo::Start()
+ 	m_AudioThreads = (std::thread::hardware_concurrency() / 2) + 2;
+ #endif
+ 
++	// Bound raw and converted frames in flight, especially for two 4K plates.
++	m_VideoThreads = std::min<size_t>(m_VideoThreads, m_Width >= 2560 ? 2 : m_Layers ? 3 : 6);
++	m_AudioThreads = std::min<size_t>(m_AudioThreads, 4);
+ 	m_CurVideoThreadIndex = 0;
+ 	m_CurAudioThreadIndex = 0;
+ 
+-	const size_t VideoBufferSize = (size_t)4 * m_Width * m_Height * sizeof(uint8_t);
++	const size_t VideoBufferSize = (size_t)(LayerFrame() ? 8 : 4) * m_Width * m_Height;
+ 	m_vVideoBuffers.resize(m_VideoThreads);
+ 	for(size_t i = 0; i < m_VideoThreads; ++i)
+ 	{
+@@ -174,9 +202,23 @@ bool CVideo::Start()
+ 
+ 	/* Add the audio and video streams using the default format codecs
+ 	 * and initialize the codecs. */
++	char aWholeTeePath[IO_MAX_PATH_LENGTH] = {};
++	if(m_LayerFrame.m_Output.Triple())
++	{
++		if(avformat_alloc_output_context2(&m_pMapFormat, nullptr, "mov", m_aMapTemporary) < 0 ||
++			!m_pMapFormat || !AddStream(&m_MapStream, m_pMapFormat, &m_pVideoCodec, AV_CODEC_ID_PRORES))
++			return false;
++	}
++	if(m_LayerFrame.m_Output.Pair())
++	{
++		str_copy(aWholeTeePath, m_aTeeTemporary);
++		if(avformat_alloc_output_context2(&m_pTeeFormat, nullptr, "mov", aWholeTeePath) < 0 ||
++			!m_pTeeFormat || !AddStream(&m_TeeStream, m_pTeeFormat, &m_pVideoCodec, AV_CODEC_ID_PRORES))
++			return false;
++	}
+ 	if(m_pFormat->video_codec != AV_CODEC_ID_NONE)
+ 	{
+-		if(!AddStream(&m_VideoStream, m_pFormatContext, &m_pVideoCodec, m_pFormat->video_codec))
++		if(!AddStream(&m_VideoStream, m_pFormatContext, &m_pVideoCodec, ProRes ? AV_CODEC_ID_PRORES : m_Hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264))
+ 			return false;
+ 	}
+ 	else
+@@ -189,7 +231,7 @@ bool CVideo::Start()
+ 	{
+ 		if(m_pFormat->audio_codec != AV_CODEC_ID_NONE)
+ 		{
+-			if(!AddStream(&m_AudioStream, m_pFormatContext, &m_pAudioCodec, m_pFormat->audio_codec))
++			if(!AddStream(&m_AudioStream, m_pFormatContext, &m_pAudioCodec, AV_CODEC_ID_AAC))
+ 				return false;
+ 		}
+ 		else
+@@ -225,7 +267,7 @@ bool CVideo::Start()
+ 
+ 	/* Now that all the parameters are set, we can open the audio and
+ 	 * video codecs and allocate the necessary encode buffers. */
+-	if(!OpenVideo())
++	if(!OpenVideo(m_VideoStream) || (m_pTeeFormat && !OpenVideo(m_TeeStream)) || (m_pMapFormat && !OpenVideo(m_MapStream)))
+ 		return false;
+ 
+ 	if(m_HasAudio && !OpenAudio())
+@@ -244,24 +286,18 @@ bool CVideo::Start()
+ 		}
+ 	}
+ 
+-	m_VideoStream.m_vpSwsContexts.reserve(m_VideoThreads);
+-
+-	for(size_t i = 0; i < m_VideoThreads; ++i)
++	if(m_pTeeFormat && (avio_open(&m_pTeeFormat->pb, aWholeTeePath, AVIO_FLAG_WRITE) < 0 ||
++		avformat_write_header(m_pTeeFormat, nullptr) < 0))
+ 	{
+-		if(m_VideoStream.m_vpSwsContexts.size() <= i)
+-			m_VideoStream.m_vpSwsContexts.emplace_back(nullptr);
++		log_error("videorecorder", "Could not open Tee output '%s'", aWholeTeePath);
++		return false;
++	}
+ 
+-		if(!m_VideoStream.m_vpSwsContexts[i])
+-		{
+-			m_VideoStream.m_vpSwsContexts[i] = sws_getCachedContext(
+-				m_VideoStream.m_vpSwsContexts[i],
+-				m_VideoStream.m_pCodecContext->width, m_VideoStream.m_pCodecContext->height, AV_PIX_FMT_RGBA,
+-				m_VideoStream.m_pCodecContext->width, m_VideoStream.m_pCodecContext->height, AV_PIX_FMT_YUV420P,
+-				SWS_FULL_CHR_H_INT | SWS_FULL_CHR_H_INP | SWS_ACCURATE_RND | SWS_BITEXACT, nullptr, nullptr, nullptr);
+-
+-			const int *pMatrixCoefficients = sws_getCoefficients(COLOR_SPACE);
+-			sws_setColorspaceDetails(m_VideoStream.m_vpSwsContexts[i], pMatrixCoefficients, 0, pMatrixCoefficients, 0, 0, 1 << 16, 1 << 16);
+-		}
++	if(m_pMapFormat && (avio_open(&m_pMapFormat->pb, m_aMapTemporary, AVIO_FLAG_WRITE) < 0 ||
++		avformat_write_header(m_pMapFormat, nullptr) < 0))
++	{
++		log_error("videorecorder", "Could not open map output '%s'", m_aMapTemporary);
++		return false;
+ 	}
+ 
+ 	/* Write the stream header, if any. */
+@@ -288,7 +324,7 @@ void CVideo::Pause(bool Pause)
+ 		m_Recording = !Pause;
+ }
+ 
+-void CVideo::Stop()
++bool CVideo::Stop()
+ {
+ 	dbg_assert(!m_Stopped, "Already stopped");
+ 	m_Stopped = true;
+@@ -324,13 +360,30 @@ void CVideo::Stop()
+ 
+ 	m_Recording = false;
+ 
+-	FinishFrames(&m_VideoStream);
+-
+-	if(m_HasAudio)
++	auto FinishLayer = [&](AVFormatContext *pFormat, COutputStream &Stream) {
++		if(!pFormat)
++			return;
++		if(m_Started)
++		{
++			FinishFrames(&Stream);
++			if(av_write_trailer(pFormat) < 0)
++				m_Failed = true;
++		}
++		CloseStream(&Stream);
++		if(avio_closep(&pFormat->pb) < 0)
++			m_Failed = true;
++		avformat_free_context(pFormat);
++	};
++	FinishLayer(m_pTeeFormat, m_TeeStream);
++	FinishLayer(m_pMapFormat, m_MapStream);
++	if(m_Started)
++		FinishFrames(&m_VideoStream);
++
++	if(m_HasAudio && m_Started)
+ 		FinishFrames(&m_AudioStream);
+ 
+-	if(m_pFormatContext && m_Started)
+-		av_write_trailer(m_pFormatContext);
++	if(m_pFormatContext && m_Started && av_write_trailer(m_pFormatContext) < 0)
++		m_Failed = true;
+ 
+ 	CloseStream(&m_VideoStream);
+ 
+@@ -339,25 +392,58 @@ void CVideo::Stop()
+ 
+ 	if(m_pFormatContext)
+ 	{
+-		if(!(m_pFormat->flags & AVFMT_NOFILE))
+-			avio_closep(&m_pFormatContext->pb);
++		if(!(m_pFormat->flags & AVFMT_NOFILE) && avio_closep(&m_pFormatContext->pb) < 0)
++			m_Failed = true;
+ 
+ 		avformat_free_context(m_pFormatContext);
+ 	}
+ 
++	bool Success = m_Started && !m_Failed && m_VideoFrameIndex > 0;
++	if(Success)
++	{
++		Success = fs_rename(m_aTemporary, m_aName) == 0;
++		if(Success && m_LayerFrame.m_Output.Triple())
++			Success = fs_rename(m_aMapTemporary, m_aMapName) == 0;
++		if(Success && m_LayerFrame.m_Output.Pair())
++			Success = fs_rename(m_aTeeTemporary, m_aTeeName) == 0;
++	}
++	if(!Success)
++	{
++		log_error("videorecorder", "Incomplete export. Check disk space and output paths. Staging files: %s %s %s",
++			m_aTemporary, m_aTeeTemporary, m_aMapTemporary);
++	}
+ 	ISound *volatile pSound = m_pSound;
+ 
+ 	pSound->PauseAudioDevice();
+ 	delete ms_pCurrentVideo;
+ 	pSound->UnpauseAudioDevice();
++	return Success;
+ }
+ 
+ void CVideo::NextVideoFrameThread()
+ {
+ 	if(m_Recording)
+ 	{
++		if(LayerFrame())
++		{
++			if(m_LayerFrame.m_Failed)
++				m_Failed = true;
++			// A command buffer may flush multiple times during one frame.
++			if(!m_LayerFrame.m_Ready || m_Failed)
++				return;
++			m_LayerFrame.m_Ready = false;
++			const size_t Bytes = (size_t)m_Width * m_Height * 8;
++			const auto &Output = m_LayerFrame.m_Output;
++			if((Output.Tee() && m_LayerFrame.m_vTee.size() != Bytes) ||
++				(Output.Map() && (m_LayerFrame.m_vMap.size() != Bytes || (Output.Tee() && m_LayerFrame.m_vFront.size() != Bytes))) ||
++				((Output.Background() || m_LayerFrame.m_Composite) && m_LayerFrame.m_vBackground.size() != Bytes))
++			{
++				m_Failed = true;
++				return;
++			}
++		}
+ 		m_VideoFrameIndex += 1;
+-		if(m_VideoFrameIndex >= 2)
++		if(LayerFrame() || m_VideoFrameIndex >= 2)
+ 		{
+ 			m_ProcessingVideoFrame.fetch_add(1);
+ 
+@@ -386,7 +472,22 @@ void CVideo::NextVideoFrameThread()
+ 					pVideoThread->m_Cond.wait(Lock, [&pVideoThread]() -> bool { return !pVideoThread->m_HasVideoFrame; });
+ 				}
+ 
+-				UpdateVideoBufferFromGraphics(m_CurVideoThreadIndex);
++				if(LayerFrame())
++				{
++					auto &Buffer = m_vVideoBuffers[m_CurVideoThreadIndex];
++					const auto &Output = m_LayerFrame.m_Output;
++					if(m_LayerFrame.m_Composite || Output.Background())
++						Buffer.m_vBuffer.swap(m_LayerFrame.m_vBackground);
++					if(Output.Tee())
++						(Output.Pair() ? Buffer.m_vTee : Buffer.m_vBuffer).swap(m_LayerFrame.m_vTee);
++					if(Output.Map())
++					{
++						(Output.Triple() ? Buffer.m_vMap : Buffer.m_vBuffer).swap(m_LayerFrame.m_vMap);
++						Buffer.m_vFront.swap(m_LayerFrame.m_vFront);
++					}
++				}
++				else
++					UpdateVideoBufferFromGraphics(m_CurVideoThreadIndex);
+ 
+ 				pVideoThread->m_HasVideoFrame = true;
+ 				{
+@@ -407,7 +508,9 @@ void CVideo::NextVideoFrame()
+ {
+ 	if(m_Recording)
+ 	{
+-		m_Time += m_TickTime;
++		m_TimeRemainder += time_freq() % m_FPS;
++		m_Time += m_TickTime + m_TimeRemainder / m_FPS;
++		m_TimeRemainder %= m_FPS;
+ 		m_LocalTime = (m_Time - m_LocalStartTime) / (float)time_freq();
+ 	}
+ }
+@@ -608,6 +711,18 @@ void CVideo::RunVideoThread(size_t ParentThreadIndex, size_t ThreadIndex)
+ #else
+ 					m_VideoStream.m_vpFrames[ThreadIndex]->pts = m_VideoStream.m_pCodecContext->frame_number;
+ #endif
++					if(LayerFrame())
++						m_VideoStream.m_vpFrames[ThreadIndex]->pts = pThreadData->m_VideoFrameToFill - 1;
++					if(m_pTeeFormat)
++					{
++						m_TeeStream.m_vpFrames[ThreadIndex]->pts = m_VideoStream.m_vpFrames[ThreadIndex]->pts;
++						WriteFrame(&m_TeeStream, ThreadIndex);
++					}
++					if(m_pMapFormat)
++					{
++						m_MapStream.m_vpFrames[ThreadIndex]->pts = m_VideoStream.m_vpFrames[ThreadIndex]->pts;
++						WriteFrame(&m_MapStream, ThreadIndex);
++					}
+ 					WriteFrame(&m_VideoStream, ThreadIndex);
+ 				}
+ 
+@@ -624,10 +739,72 @@ void CVideo::RunVideoThread(size_t ParentThreadIndex, size_t ThreadIndex)
+ 
+ void CVideo::FillVideoFrame(size_t ThreadIndex)
+ {
+-	const int InLineSize = 4 * m_VideoStream.m_pCodecContext->width;
+-	auto *pRGBAData = m_vVideoBuffers[ThreadIndex].m_vBuffer.data();
+-	sws_scale(m_VideoStream.m_vpSwsContexts[ThreadIndex], (const uint8_t *const *)&pRGBAData, &InLineSize, 0,
+-		m_VideoStream.m_pCodecContext->height, m_VideoStream.m_vpFrames[ThreadIndex]->data, m_VideoStream.m_vpFrames[ThreadIndex]->linesize);
++	auto Convert = [&](COutputStream &Stream, std::vector<uint8_t> &vPixels, bool StraightAlpha) {
++		const int Height = Stream.m_pCodecContext->height;
++		const int Stride = (LayerFrame() ? 8 : 4) * m_Width;
++		if(StraightAlpha)
++		{
++			// Preserve the low-opacity edge samples when converting to straight alpha.
++			auto *pRgba = reinterpret_cast<uint16_t *>(vPixels.data());
++			for(size_t i = 0; i < vPixels.size() / sizeof(uint16_t); i += 4)
++			{
++				const unsigned Alpha = pRgba[i + 3];
++				if(Alpha > 0 && Alpha < 65535)
++					for(int c = 0; c < 3; ++c)
++						pRgba[i + c] = (uint16_t)std::min(65535u, (pRgba[i + c] * 65535u + Alpha / 2) / Alpha);
++			}
++		}
++		const uint8_t *pData = vPixels.data() + (LayerFrame() ? (size_t)(m_Height - 1) * Stride : 0);
++		const int Pitch = LayerFrame() ? -Stride : Stride;
++		AVFrame *pFrame = Stream.m_vpFrames[ThreadIndex];
++		if(av_frame_make_writable(pFrame) < 0 ||
++			sws_scale(Stream.m_vpSwsContexts[ThreadIndex], &pData, &Pitch, 0, Height, pFrame->data, pFrame->linesize) != Height)
++			m_Failed = true;
++	};
++	auto &Buffer = m_vVideoBuffers[ThreadIndex];
++	const auto &Output = m_LayerFrame.m_Output;
++	auto &vTee = Output.Pair() ? Buffer.m_vTee : Buffer.m_vBuffer;
++	auto &vMap = Output.Triple() ? Buffer.m_vMap : Buffer.m_vBuffer;
++	if(Output.Map() && Output.Tee())
++	{
++		// Front over (tee over map) must equal corrected tee over (front over map).
++		// In premultiplied RGBA: T' = T * (1 - Fa) + F * Ta, with alpha Ta.
++		// Fully hidden pixels can be removed entirely. This preserves semi-
++		// transparent freeze without baking any scenery into the map.
++		const auto *pFront = reinterpret_cast<const uint16_t *>(Buffer.m_vFront.data());
++		auto *pMap = reinterpret_cast<uint16_t *>(vMap.data());
++		auto *pTee = Output.Tee() ? reinterpret_cast<uint16_t *>(vTee.data()) : nullptr;
++		for(size_t i = 0; i < vMap.size() / sizeof(uint16_t); i += 4)
++		{
++			if(!pFront[i + 3])
++				continue;
++			const unsigned Keep = 65535u - pFront[i + 3];
++			for(int c = 0; c < 4; ++c)
++				pMap[i + c] = (uint16_t)std::min(65535u, pFront[i + c] + (pMap[i + c] * Keep + 32767u) / 65535u);
++			if(pTee && pTee[i + 3])
++			{
++				if(Keep == 0)
++					std::fill_n(pTee + i, 4, 0);
++				else
++					for(int c = 0; c < 3; ++c)
++						pTee[i + c] = (uint16_t)std::min<uint64_t>(65535, ((uint64_t)pTee[i + c] * Keep + (uint64_t)pFront[i + c] * pTee[i + 3] + 32767) / 65535);
++			}
++		}
++	}
++	if(m_LayerFrame.m_Green)
++	{
++		auto *pTee = reinterpret_cast<uint16_t *>(vTee.data());
++		for(size_t i = 0; i < vTee.size() / sizeof(uint16_t); i += 4)
++		{
++			pTee[i + 1] = (uint16_t)std::min(65535u, pTee[i + 1] + 65535u - pTee[i + 3]);
++			pTee[i + 3] = 65535;
++		}
++	}
++	Convert(m_VideoStream, Buffer.m_vBuffer, m_Layers && !Output.Background() && (Output.Map() || !m_LayerFrame.m_Green));
++	if(m_pTeeFormat)
++		Convert(m_TeeStream, Buffer.m_vTee, !m_LayerFrame.m_Green);
++	if(m_pMapFormat)
++		Convert(m_MapStream, Buffer.m_vMap, true);
+ }
+ 
+ void CVideo::UpdateVideoBufferFromGraphics(size_t ThreadIndex)
+@@ -699,14 +876,14 @@ AVFrame *CVideo::AllocAudioFrame(enum AVSampleFormat SampleFmt, uint64_t Channel
+ 	return pFrame;
+ }
+ 
+-bool CVideo::OpenVideo()
++bool CVideo::OpenVideo(COutputStream &Stream)
+ {
+-	AVCodecContext *pContext = m_VideoStream.m_pCodecContext;
++	AVCodecContext *pContext = Stream.m_pCodecContext;
+ 	AVDictionary *pOptions = nullptr;
+ 	av_dict_copy(&pOptions, m_pOptDict, 0);
+ 
+ 	/* open the codec */
+-	const int VideoOpenResult = avcodec_open2(pContext, m_pVideoCodec, &pOptions);
++	const int VideoOpenResult = avcodec_open2(pContext, pContext->codec, &pOptions);
+ 	av_dict_free(&pOptions);
+ 	if(VideoOpenResult < 0)
+ 	{
+@@ -716,42 +893,35 @@ bool CVideo::OpenVideo()
+ 		return false;
+ 	}
+ 
+-	m_VideoStream.m_vpFrames.clear();
+-	m_VideoStream.m_vpFrames.reserve(m_VideoThreads);
++	Stream.m_vpFrames.clear();
++	Stream.m_vpFrames.reserve(m_VideoThreads);
+ 
+ 	/* allocate and init a re-usable frame */
+ 	for(size_t i = 0; i < m_VideoThreads; ++i)
+ 	{
+-		m_VideoStream.m_vpFrames.emplace_back(nullptr);
+-		m_VideoStream.m_vpFrames[i] = AllocPicture(pContext->pix_fmt, pContext->width, pContext->height);
+-		if(!m_VideoStream.m_vpFrames[i])
++		Stream.m_vpFrames.emplace_back(nullptr);
++		Stream.m_vpFrames[i] = AllocPicture(pContext->pix_fmt, pContext->width, pContext->height);
++		if(!Stream.m_vpFrames[i])
+ 		{
+ 			return false;
+ 		}
+ 	}
+ 
+-	/* If the output format is not YUV420P, then a temporary YUV420P
+-	 * picture is needed too. It is then converted to the required
+-	 * output format. */
+-	m_VideoStream.m_vpTmpFrames.clear();
+-	m_VideoStream.m_vpTmpFrames.reserve(m_VideoThreads);
+-
+-	if(pContext->pix_fmt != AV_PIX_FMT_YUV420P)
++	for(size_t i = 0; i < m_VideoThreads; ++i)
+ 	{
+-		/* allocate and init a re-usable frame */
+-		for(size_t i = 0; i < m_VideoThreads; ++i)
+-		{
+-			m_VideoStream.m_vpTmpFrames.emplace_back(nullptr);
+-			m_VideoStream.m_vpTmpFrames[i] = AllocPicture(AV_PIX_FMT_YUV420P, pContext->width, pContext->height);
+-			if(!m_VideoStream.m_vpTmpFrames[i])
+-			{
+-				return false;
+-			}
+-		}
++		auto *pSws = sws_getContext(pContext->width, pContext->height, LayerFrame() ? AV_PIX_FMT_RGBA64 : AV_PIX_FMT_RGBA,
++			pContext->width, pContext->height, pContext->pix_fmt,
++			SWS_FULL_CHR_H_INT | SWS_FULL_CHR_H_INP | SWS_ACCURATE_RND | SWS_BITEXACT, nullptr, nullptr, nullptr);
++		if(!pSws)
++			return false;
++		Stream.m_vpSwsContexts.push_back(pSws);
++		const int *pMatrix = sws_getCoefficients(COLOR_SPACE);
++		if(sws_setColorspaceDetails(pSws, pMatrix, 1, pMatrix, 0, 0, 1 << 16, 1 << 16) < 0)
++			return false;
+ 	}
+ 
+ 	/* copy the stream parameters to the muxer */
+-	const int AudioStreamCopyResult = avcodec_parameters_from_context(m_VideoStream.m_pStream->codecpar, pContext);
++	const int AudioStreamCopyResult = avcodec_parameters_from_context(Stream.m_pStream->codecpar, pContext);
+ 	if(AudioStreamCopyResult < 0)
+ 	{
+ 		char aError[AV_ERROR_MAX_STRING_SIZE];
+@@ -875,15 +1045,10 @@ bool CVideo::OpenAudio()
+ bool CVideo::AddStream(COutputStream *pStream, AVFormatContext *pFormatContext, const AVCodec **ppCodec, enum AVCodecID CodecId) const
+ {
+ 	/* find the encoder */
+-	*ppCodec = avcodec_find_encoder(CodecId);
+-	// bestclient
+-	if(!*ppCodec && CodecId == AV_CODEC_ID_H264)
+-	{
+-		*ppCodec = avcodec_find_encoder(AV_CODEC_ID_MPEG4);
+-		if(*ppCodec)
+-			CodecId = AV_CODEC_ID_MPEG4;
+-	}
+-	// bestclient
++	pStream->m_pMuxer = pFormatContext;
++	*ppCodec = CodecId == AV_CODEC_ID_PRORES ? avcodec_find_encoder_by_name("prores_ks") :
++		CodecId == AV_CODEC_ID_HEVC ? avcodec_find_encoder_by_name("libx265") :
++		CodecId == AV_CODEC_ID_H264 ? avcodec_find_encoder_by_name("libx264") : avcodec_find_encoder(CodecId);
+ 	if(!(*ppCodec))
+ 	{
+ 		log_error("videorecorder", "Could not find encoder for codec '%s'", avcodec_get_name(CodecId));
+@@ -940,7 +1105,7 @@ bool CVideo::AddStream(COutputStream *pStream, AVFormatContext *pFormatContext,
+ 		{
+ 			pContext->sample_rate = m_pSound->MixingRate();
+ 		}
+-		pContext->bit_rate = pContext->sample_rate * 2 * 16;
++		pContext->bit_rate = 256000;
+ #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(59, 24, 100)
+ 		dbg_assert(av_channel_layout_from_mask(&pContext->ch_layout, AV_CH_LAYOUT_STEREO) == 0, "Failed to set channel layout");
+ #else
+@@ -958,8 +1123,8 @@ bool CVideo::AddStream(COutputStream *pStream, AVFormatContext *pFormatContext,
+ 
+ 		pContext->bit_rate = 400000;
+ 		/* Resolution must be a multiple of two. */
+-		pContext->width = m_Width;
+-		pContext->height = m_Height % 2 == 0 ? m_Height : m_Height - 1;
++		pContext->width = m_Width & ~1;
++		pContext->height = m_Height & ~1;
+ 		/* timebase: This is the fundamental unit of time (in seconds) in terms
+ 		 * of which frame timestamps are represented. For fixed-fps content,
+ 		 * timebase should be 1/framerate and timestamp increments should be
+@@ -968,9 +1133,41 @@ bool CVideo::AddStream(COutputStream *pStream, AVFormatContext *pFormatContext,
+ 		pStream->m_pStream->time_base.den = m_FPS;
+ 		pContext->time_base = pStream->m_pStream->time_base;
+ 
+-		pContext->gop_size = 12; /* emit one intra frame every twelve frames at most */
++		pContext->gop_size = m_FPS; // Limit the distance between keyframes to one second.
+ 		pContext->pix_fmt = AV_PIX_FMT_YUV420P;
+ 		pContext->colorspace = COLOR_SPACE;
++		pContext->color_primaries = AVCOL_PRI_BT709;
++		pContext->color_trc = AVCOL_TRC_BT709;
++		pContext->color_range = AVCOL_RANGE_MPEG;
++		pContext->framerate = {m_FPS, 1};
++		if(CodecId == AV_CODEC_ID_PRORES)
++		{
++			const auto &Output = m_LayerFrame.m_Output;
++			const bool Alpha = pStream == &m_MapStream || (pStream == &m_TeeStream ? !m_LayerFrame.m_Green :
++				!Output.Background() && (Output.Map() || !m_LayerFrame.m_Green));
++			pContext->pix_fmt = Alpha ? AV_PIX_FMT_YUVA444P10LE : AV_PIX_FMT_YUV444P10LE;
++			pContext->thread_count = 4;
++			pContext->bit_rate = 0;
++			if(g_Config.m_ClVideoMaxQuality)
++			{
++				pContext->flags |= AV_CODEC_FLAG_QSCALE;
++				pContext->global_quality = FF_QP2LAMBDA;
++				if(av_opt_set(pContext->priv_data, "quant_mat", "default", 0) < 0)
++					return false;
++			}
++			if(av_opt_set(pContext->priv_data, "profile", "4444", 0) < 0 ||
++				av_opt_set_int(pContext->priv_data, "alpha_bits", Alpha ? 16 : 0, 0) < 0)
++				return false;
++		}
++		if(CodecId == AV_CODEC_ID_HEVC)
++		{
++			pContext->pix_fmt = AV_PIX_FMT_YUV420P10LE;
++			pContext->codec_tag = MKTAG('h', 'v', 'c', '1');
++			pContext->bit_rate = 0;
++			if(av_opt_set(pContext->priv_data, "preset", "medium", 0) < 0 ||
++				av_opt_set_int(pContext->priv_data, "crf", g_Config.m_ClVideoX264Crf, 0) < 0)
++				return false;
++		}
+ 		if(pContext->codec_id == AV_CODEC_ID_MPEG2VIDEO)
+ 		{
+ 			/* just for testing, we also add B-frames */
+@@ -983,25 +1180,13 @@ bool CVideo::AddStream(COutputStream *pStream, AVFormatContext *pFormatContext,
+ 			 * the motion of the chroma plane does not match the luma plane. */
+ 			pContext->mb_decision = 2;
+ 		}
+-		// bestclient
+-		if(CodecId == AV_CODEC_ID_H264 && pContext->priv_data && av_opt_find(pContext->priv_data, "crf", nullptr, 0, 0))
++		if(CodecId == AV_CODEC_ID_H264)
+ 		{
+ 			static const char *s_apPresets[10] = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo"};
+ 			dbg_assert(g_Config.m_ClVideoX264Preset < (int)std::size(s_apPresets), "preset index invalid: %d", g_Config.m_ClVideoX264Preset);
+ 			dbg_assert(av_opt_set(pContext->priv_data, "preset", s_apPresets[g_Config.m_ClVideoX264Preset], 0) == 0, "invalid option");
+ 			dbg_assert(av_opt_set_int(pContext->priv_data, "crf", g_Config.m_ClVideoX264Crf, 0) == 0, "invalid option");
+ 		}
+-		else if(CodecId == AV_CODEC_ID_H264 || CodecId == AV_CODEC_ID_MPEG4)
+-		{
+-			int64_t BitRate = (int64_t)pContext->width * pContext->height * m_FPS / 2;
+-			if(BitRate < 16000000)
+-				BitRate = 16000000;
+-			else if(BitRate > 100000000)
+-				BitRate = 100000000;
+-			pContext->bit_rate = BitRate;
+-			log_info("videorecorder", "Encoding with %s at %d kbps", (*ppCodec)->name, (int)(BitRate / 1000));
+-		}
+-		// bestclient
+ 		break;
+ 
+ 	default:
+@@ -1020,6 +1205,7 @@ void CVideo::WriteFrame(COutputStream *pStream, size_t ThreadIndex)
+ 	AVPacket *pPacket = av_packet_alloc();
+ 	if(pPacket == nullptr)
+ 	{
++		m_Failed = true;
+ 		log_error("videorecorder", "Could not allocate packet");
+ 		return;
+ 	}
+@@ -1027,20 +1213,28 @@ void CVideo::WriteFrame(COutputStream *pStream, size_t ThreadIndex)
+ 	pPacket->data = nullptr;
+ 	pPacket->size = 0;
+ 
+-	avcodec_send_frame(pStream->m_pCodecContext, pStream->m_vpFrames[ThreadIndex]);
++	if(avcodec_send_frame(pStream->m_pCodecContext, pStream->m_vpFrames[ThreadIndex]) < 0)
++	{
++		m_Failed = true;
++		av_packet_free(&pPacket);
++		return;
++	}
+ 	int RecvResult = 0;
+ 	do
+ 	{
+ 		RecvResult = avcodec_receive_packet(pStream->m_pCodecContext, pPacket);
+ 		if(!RecvResult)
+ 		{
++			if(pStream->m_pCodecContext->codec_type == AVMEDIA_TYPE_VIDEO)
++				pPacket->duration = 1;
+ 			/* rescale output packet timestamp values from codec to stream timebase */
+ 			av_packet_rescale_ts(pPacket, pStream->m_pCodecContext->time_base, pStream->m_pStream->time_base);
+ 			pPacket->stream_index = pStream->m_pStream->index;
+ 
+-			const int WriteFrameResult = av_interleaved_write_frame(m_pFormatContext, pPacket);
++			const int WriteFrameResult = av_interleaved_write_frame(pStream->m_pMuxer, pPacket);
+ 			if(WriteFrameResult < 0)
+ 			{
++				m_Failed = true;
+ 				char aError[AV_ERROR_MAX_STRING_SIZE];
+ 				av_strerror(WriteFrameResult, aError, sizeof(aError));
+ 				log_error("videorecorder", "Could not write video frame: %s", aError);
+@@ -1054,6 +1248,7 @@ void CVideo::WriteFrame(COutputStream *pStream, size_t ThreadIndex)
+ 
+ 	if(RecvResult && RecvResult != AVERROR(EAGAIN))
+ 	{
++		m_Failed = true;
+ 		char aError[AV_ERROR_MAX_STRING_SIZE];
+ 		av_strerror(RecvResult, aError, sizeof(aError));
+ 		log_error("videorecorder", "Could not encode video frame: %s", aError);
+@@ -1070,6 +1265,7 @@ void CVideo::FinishFrames(COutputStream *pStream)
+ 	AVPacket *pPacket = av_packet_alloc();
+ 	if(pPacket == nullptr)
+ 	{
++		m_Failed = true;
+ 		log_error("videorecorder", "Could not allocate packet");
+ 		return;
+ 	}
+@@ -1084,13 +1280,16 @@ void CVideo::FinishFrames(COutputStream *pStream)
+ 		RecvResult = avcodec_receive_packet(pStream->m_pCodecContext, pPacket);
+ 		if(!RecvResult)
+ 		{
++			if(pStream->m_pCodecContext->codec_type == AVMEDIA_TYPE_VIDEO)
++				pPacket->duration = 1;
+ 			/* rescale output packet timestamp values from codec to stream timebase */
+ 			av_packet_rescale_ts(pPacket, pStream->m_pCodecContext->time_base, pStream->m_pStream->time_base);
+ 			pPacket->stream_index = pStream->m_pStream->index;
+ 
+-			const int WriteFrameResult = av_interleaved_write_frame(m_pFormatContext, pPacket);
++			const int WriteFrameResult = av_interleaved_write_frame(pStream->m_pMuxer, pPacket);
+ 			if(WriteFrameResult < 0)
+ 			{
++				m_Failed = true;
+ 				char aError[AV_ERROR_MAX_STRING_SIZE];
+ 				av_strerror(WriteFrameResult, aError, sizeof(aError));
+ 				log_error("videorecorder", "Could not write video frame: %s", aError);
+@@ -1104,6 +1303,7 @@ void CVideo::FinishFrames(COutputStream *pStream)
+ 
+ 	if(RecvResult && RecvResult != AVERROR_EOF)
+ 	{
++		m_Failed = true;
+ 		char aError[AV_ERROR_MAX_STRING_SIZE];
+ 		av_strerror(RecvResult, aError, sizeof(aError));
+ 		log_error("videorecorder", "Could not finish recording: %s", aError);
+diff --git a/src/engine/client/video.h b/src/engine/client/video.h
+index fcb1a45fa6c96a5bcaec7fe6a2a4495a23ff5211..54b0b794d8db6cb7237d5e7c8a3c3eff91a7fb55 100644
+--- a/src/engine/client/video.h
++++ b/src/engine/client/video.h
+@@ -2,6 +2,8 @@
+ #define ENGINE_CLIENT_VIDEO_H
+ 
+ #include <base/lock.h>
++#include <base/io.h>
++#include <base/fs.h>
+ 
+ extern "C" {
+ #include <libavcodec/avcodec.h>
+@@ -25,6 +27,7 @@ class COutputStream
+ {
+ public:
+ 	AVStream *m_pStream = nullptr;
++	AVFormatContext *m_pMuxer = nullptr;
+ 	AVCodecContext *m_pCodecContext = nullptr;
+ 
+ 	/* pts of the next frame that will be generated */
+@@ -45,10 +48,12 @@ public:
+ 	~CVideo() override;
+ 
+ 	bool Start() override REQUIRES(!m_WriteLock);
+-	void Stop() override;
++	bool Stop() override;
+ 	void Pause(bool Pause) override;
+ 	bool IsRecording() const override { return m_Recording; }
+ 
++	CLayerFrame *LayerFrame() override { return m_Layers || m_LayerFrame.m_Composite ? &m_LayerFrame : nullptr; }
++	bool Failed() const override { return m_Failed.load(); }
+ 	void NextVideoFrame() override;
+ 	void NextVideoFrameThread() override;
+ 
+@@ -69,7 +74,7 @@ private:
+ 	void RunAudioThread(size_t ParentThreadIndex, size_t ThreadIndex) REQUIRES(!m_WriteLock);
+ 	void FillAudioFrame(size_t ThreadIndex);
+ 
+-	bool OpenVideo();
++	bool OpenVideo(COutputStream &Stream);
+ 	bool OpenAudio();
+ 	AVFrame *AllocPicture(enum AVPixelFormat PixFmt, int Width, int Height);
+ 	AVFrame *AllocAudioFrame(enum AVSampleFormat SampleFmt, uint64_t ChannelLayout, int SampleRate, int NbSamples);
+@@ -86,19 +91,33 @@ private:
+ 
+ 	int m_Width;
+ 	int m_Height;
+-	char m_aName[256];
++	char m_aName[IO_MAX_PATH_LENGTH];
++	char m_aTeeName[IO_MAX_PATH_LENGTH] = {};
++	char m_aMapName[IO_MAX_PATH_LENGTH] = {};
++	char m_aTemporary[IO_MAX_PATH_LENGTH] = {};
++	char m_aTeeTemporary[IO_MAX_PATH_LENGTH] = {};
++	char m_aMapTemporary[IO_MAX_PATH_LENGTH] = {};
++	bool m_Layers = false;
++	bool m_Hevc = false;
++	CLayerFrame m_LayerFrame;
++	std::atomic<bool> m_Failed{false};
++	COutputStream m_TeeStream;
++	COutputStream m_MapStream;
++	AVFormatContext *m_pTeeFormat = nullptr;
++	AVFormatContext *m_pMapFormat = nullptr;
+ 	uint64_t m_VideoFrameIndex = 0;
+ 	uint64_t m_AudioFrameIndex = 0;
+ 
+ 	int m_FPS;
+ 	int64_t m_TickTime;
++	int64_t m_TimeRemainder = 0;
+ 	int64_t m_LocalStartTime;
+ 	float m_LocalTime;
+ 	int64_t m_Time;
+ 
+ 	bool m_Started;
+ 	bool m_Stopped;
+-	bool m_Recording;
++	std::atomic<bool> m_Recording{false};
+ 
+ 	CLock m_WriteLock;
+ 	size_t m_VideoThreads = 2;
+@@ -152,6 +171,9 @@ private:
+ 	{
+ 	public:
+ 		std::vector<uint8_t> m_vBuffer;
++		std::vector<uint8_t> m_vTee;
++		std::vector<uint8_t> m_vMap;
++		std::vector<uint8_t> m_vFront;
+ 	};
+ 	std::vector<CVideoBuffer> m_vVideoBuffers;
+ 	class CAudioBuffer
+diff --git a/src/engine/demo.h b/src/engine/demo.h
+index 1f1fa90d6fd775f017c221baf0eaf3053d0b4101..6834de83bb4a3fcfa79452eaac26054b236063ff 100644
+--- a/src/engine/demo.h
++++ b/src/engine/demo.h
+@@ -95,6 +95,7 @@ public:
+ 	virtual bool SeekTime(float Seconds) = 0;
+ 	virtual bool SeekTick(ETickOffset TickOffset) = 0;
+ 	virtual bool SetPos(int WantedTick) = 0;
++	virtual bool SeekCameraTick(int WantedTick) = 0;
+ 	virtual void Pause() = 0;
+ 	virtual void Unpause() = 0;
+ 	virtual const char *ErrorMessage() const = 0;
+diff --git a/src/engine/graphics.h b/src/engine/graphics.h
+index c86924286ca2423d498530de6e7677e74f567858..be9efd7adae1b9d2a58613220464dc29f8304520 100644
+--- a/src/engine/graphics.h
++++ b/src/engine/graphics.h
+@@ -268,6 +268,8 @@ class IGraphics : public IInterface
+ protected:
+ 	int m_ScreenWidth;
+ 	int m_ScreenHeight;
++	int m_ExportWidth = 0;
++	int m_ExportHeight = 0;
+ 	int m_ViewportX = 0;
+ 	int m_DrawableWidth;
+ 	int m_DrawableHeight;
+@@ -305,9 +307,14 @@ public:
+ 		void Invalidate() { m_Id = -1; }
+ 	};
+ 
+-	int ScreenWidth() const { return m_ScreenWidth; }
+-	int ScreenHeight() const { return m_ScreenHeight; }
+-	vec2 ScreenSize() const { return vec2(m_ScreenWidth, m_ScreenHeight); }
++	void SetExportSize(int Width, int Height)
++	{
++		m_ExportWidth = Width;
++		m_ExportHeight = Height;
++	}
++	int ScreenWidth() const { return m_ExportWidth ? m_ExportWidth : m_ScreenWidth; }
++	int ScreenHeight() const { return m_ExportHeight ? m_ExportHeight : m_ScreenHeight; }
++	vec2 ScreenSize() const { return vec2(ScreenWidth(), ScreenHeight()); }
+ 	// bestclient
+ 	float ScreenAspect() const { return m_ScreenAspectOverrideEnabled && m_ScreenAspectOverride > 0.0f ? m_ScreenAspectOverride : (float)ScreenWidth() / (float)ScreenHeight(); }
+ 	// bestclient
+@@ -352,6 +359,15 @@ public:
+ 	virtual void WindowDestroyNtf(uint32_t WindowId) = 0;
+ 	virtual void WindowCreateNtf(uint32_t WindowId) = 0;
+ 
++	enum class ELayerPass
++	{
++		BEGIN_FRAME,
++		BEGIN_MAP,
++		BEGIN_TEE,
++		END_TEE,
++		FINISH_FRAME,
++	};
++	virtual void LayerPass(ELayerPass Pass, struct CLayerFrame *pFrame) {}
+ 	// ForceClearNow forces the backend to trigger a clear, even at performance cost, else it might be delayed by one frame
+ 	virtual void Clear(float r, float g, float b, bool ForceClearNow = false) = 0;
+ 
+diff --git a/src/engine/shared/config_variables.h b/src/engine/shared/config_variables.h
+index c6ec7a8057cdaf23cc550bb28387d8c7634c73f8..a61c96e6d1db845baa959d56ab5179fc03f99ff0 100644
+--- a/src/engine/shared/config_variables.h
++++ b/src/engine/shared/config_variables.h
+@@ -142,7 +142,7 @@ MACRO_CONFIG_INT(EdAutoMapReload, ed_auto_map_reload, 1, 0, 1, CFGFLAG_CLIENT |
+ MACRO_CONFIG_INT(EdLayerSelector, ed_layer_selector, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Ctrl+right click tiles to select their layers in the editor")
+ MACRO_CONFIG_INT(EdShowIngameEntities, ed_show_ingame_entities, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show how weapons, shields, snowflakes and flags appear ingame")
+ 
+-MACRO_CONFIG_INT(ClShowWelcome, cl_show_welcome, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show welcome message indicating the first launch of the client")
++MACRO_CONFIG_INT(ClShowWelcome, cl_show_welcome, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show welcome message indicating the first launch of the client")
+ MACRO_CONFIG_INT(ClMotdTime, cl_motd_time, 10, 0, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "How long to show the server message of the day")
+ 
+ // http map download
+@@ -169,8 +169,8 @@ MACRO_CONFIG_INT(ClDownloadCommunitySkins, cl_download_community_skins, 0, 0, 1,
+ MACRO_CONFIG_INT(ClAutoStatboardScreenshot, cl_auto_statboard_screenshot, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Automatically take game over statboard screenshot")
+ MACRO_CONFIG_INT(ClAutoStatboardScreenshotMax, cl_auto_statboard_screenshot_max, 10, 0, 1000, CFGFLAG_SAVE | CFGFLAG_CLIENT, "Maximum number of automatically created statboard screenshots (0 = no limit)")
+ 
+-MACRO_CONFIG_INT(ClDefaultZoom, cl_default_zoom, 10, 0, 20, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Default zoom level")
+-MACRO_CONFIG_INT(ClSmoothZoomTime, cl_smooth_zoom_time, 250, 0, 5000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Time of smooth zoom animation ingame in ms (0 for off)")
++MACRO_CONFIG_INT(ClDefaultZoom, cl_default_zoom, 10, -13, 34, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Default zoom level")
++MACRO_CONFIG_INT(ClSmoothZoomTime, cl_smooth_zoom_time, 1300, 0, 5000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Time of smooth zoom animation ingame in ms (0 for off)")
+ MACRO_CONFIG_INT(ClLimitMaxZoomLevel, cl_limit_max_zoom_level, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Specifies, if zooming ingame should be limited or not (0 = no limit)")
+ 
+ MACRO_CONFIG_INT(ClPlayerUseCustomColor, player_use_custom_color, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE | CFGFLAG_INSENSITIVE, "Toggles usage of custom colors")
+@@ -308,6 +308,14 @@ MACRO_CONFIG_INT(SvRescueDelay, sv_rescue_delay, 1, 0, 1000, CFGFLAG_SERVER, "Nu
+ MACRO_CONFIG_INT(SvPractice, sv_practice, 1, 0, 1, CFGFLAG_SERVER, "Enable practice mode for teams. Means you can use /rescue, but in turn your rank doesn't count.")
+ MACRO_CONFIG_INT(SvPracticeByDefault, sv_practice_by_default, 0, 0, 1, CFGFLAG_SERVER, "Enable use of practice commands by default. Requires sv_test_cmds 1.")
+ 
++MACRO_CONFIG_INT(ClVideoResolution, cl_video_resolution, 3, 0, 3, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Output size: 0 window, 1 Full HD, 2 QHD, 3 UHD")
++MACRO_CONFIG_INT(ClVideoMaxQuality, cl_video_max_quality, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "ProRes 4444: use the finest quantizer instead of the nominal bitrate")
++MACRO_CONFIG_INT(ClRenderWindow, cl_render_window, 1, 0, 2, CFGFLAG_CLIENT | CFGFLAG_SAVE, "DDRender window: 0 normal, 1 work area, 2 monitor minus one row")
++MACRO_CONFIG_STR(ClVideoDirectory, cl_video_directory, 512, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Absolute video output directory (empty for profile/videos)")
++MACRO_CONFIG_INT(ClVideoMagnification, cl_video_magnification, 1, 1, 32, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Camera magnification during export")
++MACRO_CONFIG_INT(ClVideoTeeLayer, cl_video_tee_layer, 0, 0, 9, CFGFLAG_CLIENT | CFGFLAG_SAVE, "0 scene, 1 tee, 2/3 tee+background, 4/8 background, 5 map, 6 tee+map, 7/9 all layers")
++MACRO_CONFIG_INT(ClVideoTeeGreen, cl_video_tee_green, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Composite the Tee layer over green instead of retaining alpha")
++MACRO_CONFIG_INT(ClVideoHevc, cl_video_hevc, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Encode MP4 with HEVC Main 10 instead of H.264")
+ MACRO_CONFIG_INT(ClVideoPauseWithDemo, cl_video_pausewithdemo, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Pause video rendering when demo playing pause")
+ MACRO_CONFIG_INT(ClVideoShowhud, cl_video_showhud, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show ingame HUD when rendering video")
+ MACRO_CONFIG_INT(ClVideoShowChat, cl_video_showchat, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show chat when rendering video")
+diff --git a/src/engine/shared/demo.cpp b/src/engine/shared/demo.cpp
+index 23046408e5d3383c5e8ac5f6a49332bb6a1c04aa..56b56e2594f97ad60ce78a0575ce0783212af028 100644
+--- a/src/engine/shared/demo.cpp
++++ b/src/engine/shared/demo.cpp
+@@ -991,6 +991,27 @@ bool CDemoPlayer::SeekTick(ETickOffset TickOffset)
+ 	return SetPos(WantedTick + 1);
+ }
+ 
++bool CDemoPlayer::SeekCameraTick(int WantedTick)
++{
++	if(!SetPos(WantedTick))
++		return false;
++	// Snapshots can skip ticks. Seek to the enclosing pair and retain
++	// the exact playhead time instead of rounding to either snapshot.
++	while(m_Info.m_Info.m_CurrentTick < WantedTick && m_Info.m_NextTick > m_Info.m_Info.m_CurrentTick)
++	{
++		DoTick();
++		if(!IsPlaying())
++			return false;
++	}
++	if(m_Info.m_PreviousTick <= WantedTick && WantedTick <= m_Info.m_Info.m_CurrentTick)
++	{
++		m_Info.m_CurrentTime = WantedTick * time_freq() / SERVER_TICK_SPEED;
++		UpdateTimes();
++		return true;
++	}
++	return false;
++}
++
+ bool CDemoPlayer::SetPos(int WantedTick)
+ {
+ 	if(!m_File)
+@@ -1213,8 +1234,8 @@ void CDemoPlayer::UpdateTimes()
+ void CDemoPlayer::Stop(const char *pErrorMessage)
+ {
+ #if defined(CONF_VIDEORECORDER)
+-	if(m_UseVideo && IVideo::Current())
+-		IVideo::Current()->Stop();
++	if(m_UseVideo && IVideo::Current() && !IVideo::Current()->Stop() && pErrorMessage[0] == '\0')
++		pErrorMessage = "Export incomplete. Check free disk space, output paths and encoder logs.";
+ 	m_WasRecording = false;
+ #endif
+ 
+diff --git a/src/engine/shared/demo.h b/src/engine/shared/demo.h
+index fb6575487582036898fe859c733ddacf0ee3e949..6b133d3bccc254b58b3491d56b14ee3aeac5f6da 100644
+--- a/src/engine/shared/demo.h
++++ b/src/engine/shared/demo.h
+@@ -188,6 +188,7 @@ public:
+ 	bool SeekTime(float Seconds) override;
+ 	bool SeekTick(ETickOffset TickOffset) override;
+ 	bool SetPos(int WantedTick) override;
++	bool SeekCameraTick(int WantedTick) override;
+ 	const CInfo *BaseInfo() const override { return &m_Info.m_Info; }
+ 	void GetDemoName(char *pBuffer, size_t BufferSize) const override;
+ 	bool GetDemoInfo(IStorage *pStorage, const char *pFilename, int StorageType, CDemoHeader *pDemoHeader, CTimelineMarkers *pTimelineMarkers, CMapInfo *pMapInfo, IOHANDLE *pFile = nullptr, char *pErrorMessage = nullptr, size_t ErrorMessageSize = 0) const override;
+diff --git a/src/engine/shared/http_curl.cpp b/src/engine/shared/http_curl.cpp
+index 2d988075aea48198972cf8a3d2098897e450b86c..cd4255bb05de823034513129bb680b9e806dd28e 100644
+--- a/src/engine/shared/http_curl.cpp
++++ b/src/engine/shared/http_curl.cpp
+@@ -349,6 +349,18 @@ CHttpCurl::~CHttpCurl()
+ void CHttpCurl::Run(std::shared_ptr<IHttpRequest> pRequest)
+ {
+ 	std::shared_ptr<CHttpRequestCurl> pRequestImpl = std::static_pointer_cast<CHttpRequestCurl>(pRequest);
++	// DDRender has no online play page. Skip automatic server, player and updater queries.
++	for(const char *pPrefix : {"https://master1.ddnet.org/", "https://master2.ddnet.org/", "https://master3.ddnet.org/", "https://master4.ddnet.org/", "https://info.ddnet.org/", "https://150.241.70.188:8779/", "https://update.tclient.app/", "https://eternal-gores.com/api/profiles/", "https://legit.tw/api_finished_maps.php", "https://raw.githubusercontent.com/TaterClient/ddnet-custom-communities/"})
++	{
++		if(str_startswith(pRequestImpl->m_aUrl, pPrefix))
++		{
++			pRequestImpl->LogProgress(HTTPLOG::NONE);
++			str_copy(pRequestImpl->m_aErr, "Offline demo utility");
++			pRequestImpl->Abort();
++			pRequestImpl->OnCompletionInternal(nullptr, CURLE_ABORTED_BY_CALLBACK);
++			return;
++		}
++	}
+ 	std::unique_lock Lock(m_Lock);
+ 	if(m_Shutdown || m_State == CHttpCurl::ERROR)
+ 	{
+diff --git a/src/engine/shared/storage.cpp b/src/engine/shared/storage.cpp
+index 466223fd591f66b63df3843284dbca83dcdce21e..9730e3180e8590ba527296a615850e0f3bfa0eab 100644
+--- a/src/engine/shared/storage.cpp
++++ b/src/engine/shared/storage.cpp
+@@ -25,6 +25,7 @@ class CStorage : public IStorage
+ {
+ 	char m_aaStoragePaths[MAX_PATHS][IO_MAX_PATH_LENGTH];
+ 	int m_NumPaths = 0;
++	int m_DDNetPath = -1;
+ 	char m_aUserdir[IO_MAX_PATH_LENGTH] = "";
+ 	char m_aDatadir[IO_MAX_PATH_LENGTH] = "";
+ 	char m_aCurrentdir[IO_MAX_PATH_LENGTH] = "";
+@@ -54,6 +55,17 @@ public:
+ 			}
+ 		}
+ 
++		char aDDNet[IO_MAX_PATH_LENGTH];
++		if(InitializationType == EInitializationType::CLIENT && !fs_storage_path("DDNet", aDDNet, sizeof(aDDNet)) &&
++			fs_is_dir(aDDNet) && m_NumPaths < MAX_PATHS && AddPath(aDDNet))
++		{
++			// DDRender overrides first, then personal DDNet assets, then bundled defaults.
++			m_DDNetPath = 1;
++			for(int i = m_NumPaths - 1; i > 1; --i)
++				str_copy(m_aaStoragePaths[i], m_aaStoragePaths[i - 1]);
++			str_copy(m_aaStoragePaths[1], aDDNet);
++		}
++
+ 		if(InitializationType == EInitializationType::BASIC)
+ 		{
+ 			return true;
+@@ -261,20 +273,8 @@ public:
+ 		// on Android. The user data is stored within a folder "user" in the external storage.
+ 		str_copy(m_aUserdir, "user");
+ #else
+-		char aFallbackUserdir[IO_MAX_PATH_LENGTH];
+-		if(fs_storage_path("DDNet", m_aUserdir, sizeof(m_aUserdir)))
+-		{
+-			log_error("storage", "could not determine user directory");
+-		}
+-		if(fs_storage_path("Teeworlds", aFallbackUserdir, sizeof(aFallbackUserdir)))
+-		{
+-			log_error("storage", "could not determine fallback user directory");
+-		}
+-
+-		if((m_aUserdir[0] == '\0' || !fs_is_dir(m_aUserdir)) && aFallbackUserdir[0] != '\0' && fs_is_dir(aFallbackUserdir))
+-		{
+-			str_copy(m_aUserdir, aFallbackUserdir);
+-		}
++		if(fs_storage_path("DDRender", m_aUserdir, sizeof(m_aUserdir)))
++			log_error("storage", "could not determine DDRender user directory");
+ #endif
+ 	}
+ 
+@@ -488,6 +488,22 @@ public:
+ 
+ 	const char *GetPath(int Type, const char *pDir, char *pBuffer, unsigned BufferSize) const
+ 	{
++		if(Type == m_DDNetPath && Type >= 0)
++		{
++			bool Allowed = false;
++			for(const char *pDirName : {"demos", "maps", "downloadedmaps", "mapres", "skins", "skins7", "downloadedskins", "assets", "audio", "tclient/fonts", "themes"})
++			{
++				const char *pRest = str_startswith(pDir, pDirName);
++				if(pRest && (!*pRest || *pRest == '/'))
++					Allowed = true;
++			}
++			if(!Allowed || str_find(pDir, "../") || str_find(pDir, "..\\"))
++			{
++				// Empty paths are interpreted as root by directory enumeration on Windows.
++				str_format(pBuffer, BufferSize, "%s/.ddrender-unavailable", m_aaStoragePaths[Type]);
++				return pBuffer;
++			}
++		}
+ 		if(Type == TYPE_ABSOLUTE)
+ 		{
+ 			str_copy(pBuffer, pDir, BufferSize);
+@@ -807,6 +823,8 @@ public:
+ 
+ 	bool RemoveFile(const char *pFilename, int Type) override
+ 	{
++		if(Type == m_DDNetPath && Type >= 0)
++			return false;
+ 		dbg_assert(Type == TYPE_ABSOLUTE || (Type >= TYPE_SAVE && Type < m_NumPaths), "Type invalid");
+ 
+ 		char aBuffer[IO_MAX_PATH_LENGTH];
+@@ -817,6 +835,8 @@ public:
+ 
+ 	bool RemoveFolder(const char *pFilename, int Type) override
+ 	{
++		if(Type == m_DDNetPath && Type >= 0)
++			return false;
+ 		dbg_assert(Type == TYPE_ABSOLUTE || (Type >= TYPE_SAVE && Type < m_NumPaths), "Type invalid");
+ 
+ 		char aBuffer[IO_MAX_PATH_LENGTH];
+@@ -835,6 +855,8 @@ public:
+ 
+ 	bool RenameFile(const char *pOldFilename, const char *pNewFilename, int Type) override
+ 	{
++		if(Type == m_DDNetPath && Type >= 0)
++			return false;
+ 		dbg_assert(Type >= TYPE_SAVE && Type < m_NumPaths, "Type invalid");
+ 
+ 		char aOldBuffer[IO_MAX_PATH_LENGTH];
+@@ -863,6 +885,8 @@ public:
+ 
+ 	bool CreateFolder(const char *pFoldername, int Type) override
+ 	{
++		if(Type == m_DDNetPath && Type >= 0)
++			return false;
+ 		dbg_assert(Type >= TYPE_SAVE && Type < m_NumPaths, "Type invalid");
+ 
+ 		char aBuffer[IO_MAX_PATH_LENGTH];
+diff --git a/src/engine/shared/video.h b/src/engine/shared/video.h
+index a4675242ee4ee4b4eb6299283e8f47d5df3b8969..002e0d63d77dadb9164ee2be612aeabc3c9cf0ad 100644
+--- a/src/engine/shared/video.h
++++ b/src/engine/shared/video.h
+@@ -3,6 +3,59 @@
+ 
+ #include <cstdint>
+ #include <functional>
++#include <vector>
++
++inline void VideoDimensions(int Preset, int &Width, int &Height)
++{
++	static constexpr int s_aWidths[] = {0, 1920, 2560, 3840};
++	if(Preset >= 1 && Preset <= 3)
++	{
++		Width = s_aWidths[Preset];
++		Height = Width * 9 / 16;
++	}
++	Width &= ~1;
++	Height &= ~1;
++}
++
++// A main output (scene, background, map or tee) plus optional tee and map files.
++struct CVideoLayers
++{
++	int m_Mode = 0;
++	bool Background() const { return m_Mode == 2 || m_Mode == 3 || m_Mode == 4 || m_Mode == 7 || m_Mode == 8 || m_Mode == 9; }
++	bool Map() const { return m_Mode == 5 || m_Mode == 6 || Triple(); }
++	bool Tee() const { return m_Mode == 1 || Pair(); }
++	bool Pair() const { return m_Mode == 2 || m_Mode == 3 || m_Mode == 6 || Triple(); }
++	bool Triple() const { return m_Mode == 7 || m_Mode == 9; }
++	bool Mp4() const { return m_Mode == 0 || m_Mode == 3 || m_Mode == 8 || m_Mode == 9; }
++	int Count() const { return Triple() ? 3 : Pair() ? 2 : 1; }
++	const char *Suffix(int Index) const
++	{
++		if(Index == 1 || m_Mode == 1)
++			return "_tee.mov";
++		if(Index == 2 || (Map() && !Background()))
++			return "_map.mov";
++		if(Background())
++			return Mp4() ? "_background.mp4" : "_background.mov";
++		return ".mp4";
++	}
++};
++
++// Owned by the recorder. Only the graphics thread touches the pixel data.
++struct CLayerFrame
++{
++	std::vector<uint8_t> m_vTee;
++	std::vector<uint8_t> m_vBackground;
++	int m_Width = 0;
++	int m_Height = 0;
++	int m_Magnification = 1;
++	bool m_Composite = false;
++	CVideoLayers m_Output;
++	std::vector<uint8_t> m_vMap;
++	std::vector<uint8_t> m_vFront;
++	bool m_Green = false;
++	bool m_Ready = false;
++	bool m_Failed = false;
++};
+ 
+ typedef std::function<void(short *pFinalOut, unsigned Frames)> ISoundMixFunc;
+ 
+@@ -12,10 +65,12 @@ public:
+ 	virtual ~IVideo() = default;
+ 
+ 	virtual bool Start() = 0;
+-	virtual void Stop() = 0;
++	virtual bool Stop() = 0;
+ 	virtual void Pause(bool Pause) = 0;
+ 	virtual bool IsRecording() const = 0;
+ 
++	virtual CLayerFrame *LayerFrame() { return nullptr; }
++	virtual bool Failed() const { return false; }
+ 	virtual void NextVideoFrame() = 0;
+ 	virtual void NextVideoFrameThread() = 0;
+ 
+diff --git a/src/game/client/components/bestclient/aspect_ratio.cpp b/src/game/client/components/bestclient/aspect_ratio.cpp
+index dd9db5712425e72e58630f8b293e99a1c0dbb82f..44e3fa61fb2412ec2bf18a22c81d215c83af9c14 100644
+--- a/src/game/client/components/bestclient/aspect_ratio.cpp
++++ b/src/game/client/components/bestclient/aspect_ratio.cpp
+@@ -312,7 +312,7 @@ void CAspectRatio::RenderConfirmOverlay(bool MenuActive)
+ 		Ui()->MapScreen();
+ 	}
+ 
+-	if((MenuActive || ShowOverlay) && !GameClient()->m_BestClient.AbsoluteMenuCursorActive())
++	if((MenuActive || ShowOverlay) && !GameClient()->m_Spectator.IsActive() && !GameClient()->m_BestClient.AbsoluteMenuCursorActive())
+ 	{
+ 		vec2 CursorPos = Ui()->MousePos();
+ 		if(ShowOverlay && !MenuActive)
+diff --git a/src/game/client/components/bestclient/camera_demos.cpp b/src/game/client/components/bestclient/camera_demos.cpp
+index 465f07a24884ba02cc3b688b3859beef666841b5..4967bb13664b8f78b1f09e27004cce8144f66673 100644
+--- a/src/game/client/components/bestclient/camera_demos.cpp
++++ b/src/game/client/components/bestclient/camera_demos.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include <base/math.h>
+ 
++#include <engine/console.h>
+ #include <engine/input.h>
+ #include <engine/keys.h>
+ #include <engine/shared/config.h>
+@@ -19,8 +20,23 @@ float CCameraDemos::ms_DynamicFovCurrent = 1.0f;
+ float CCameraDemos::ms_DynamicFovAppliedFactor = 1.0f;
+ vec2 CCameraDemos::ms_FreeviewVelocity = vec2(0.0f, 0.0f);
+ 
++static int s_aDirections[4] = {};
++
++void CCameraDemos::RegisterMovement(IConsole *pConsole)
++{
++	static const char *const s_apNames[] = {"+rc_spec_go_left", "+rc_spec_go_right", "+rc_spec_go_up", "+rc_spec_go_down"};
++	for(int i = 0; i < 4; ++i)
++	{
++		pConsole->Register(s_apNames[i], "", CFGFLAG_CLIENT, [](IConsole::IResult *pResult, void *pUser) {
++			*static_cast<int *>(pUser) = pResult->GetInteger(0);
++		}, &s_aDirections[i], "Move the demo freeview camera");
++	}
++}
++
+ void CCameraDemos::Reset()
+ {
++	for(int &Held : s_aDirections)
++		Held = 0;
+ 	ms_DriftTargetOffset = vec2(0.0f, 0.0f);
+ 	ms_DriftCurrentOffset = vec2(0.0f, 0.0f);
+ 	ms_DynamicFovTarget = 1.0f;
+@@ -133,7 +149,7 @@ vec2 CCameraDemos::DriftOffset(bool DemoPlayback)
+ 
+ void CCameraDemos::ApplyFreeviewNumpad(IInput *pInput, float FrameTime, bool &ForceFreeview, vec2 &ForceFreeviewPos, vec2 &Center)
+ {
+-	if(!g_Config.m_BcFreeviewNumpad)
++	if(!g_Config.m_BcFreeviewNumpad && !s_aDirections[0] && !s_aDirections[1] && !s_aDirections[2] && !s_aDirections[3])
+ 	{
+ 		ms_FreeviewVelocity = vec2(0.0f, 0.0f);
+ 		return;
+@@ -147,13 +163,13 @@ void CCameraDemos::ApplyFreeviewNumpad(IInput *pInput, float FrameTime, bool &Fo
+ 	const float SmoothFreeviewSpeed = (float)g_Config.m_BcFreeviewSpeed;
+ 	const float SmoothFreeviewAcceleration = g_Config.m_BcFreeviewSmoothness / 10.0f;
+ 	vec2 FreeviewMove = vec2(0.0f, 0.0f);
+-	if(pInput->KeyIsPressed(KEY_KP_4))
++	if(s_aDirections[0] || (g_Config.m_BcFreeviewNumpad && pInput->KeyIsPressed(KEY_KP_4)))
+ 		FreeviewMove.x -= 1.0f;
+-	if(pInput->KeyIsPressed(KEY_KP_6))
++	if(s_aDirections[1] || (g_Config.m_BcFreeviewNumpad && pInput->KeyIsPressed(KEY_KP_6)))
+ 		FreeviewMove.x += 1.0f;
+-	if(pInput->KeyIsPressed(KEY_KP_8))
++	if(s_aDirections[2] || (g_Config.m_BcFreeviewNumpad && pInput->KeyIsPressed(KEY_KP_8)))
+ 		FreeviewMove.y -= 1.0f;
+-	if(pInput->KeyIsPressed(KEY_KP_2))
++	if(s_aDirections[3] || (g_Config.m_BcFreeviewNumpad && pInput->KeyIsPressed(KEY_KP_2)))
+ 		FreeviewMove.y += 1.0f;
+ 
+ 	const vec2 TargetVelocity = FreeviewMove * SmoothFreeviewSpeed;
+diff --git a/src/game/client/components/bestclient/camera_demos.h b/src/game/client/components/bestclient/camera_demos.h
+index d93c7d71699ba5a92901019a2bb9a09607b7c1fc..fdd09fb9f1a4d2336c6d82acec2f1c1d2c99b0e8 100644
+--- a/src/game/client/components/bestclient/camera_demos.h
++++ b/src/game/client/components/bestclient/camera_demos.h
+@@ -17,6 +17,7 @@ class CCameraDemos
+ 	static vec2 ms_FreeviewVelocity;
+ 
+ public:
++	static void RegisterMovement(class IConsole *pConsole);
+ 	static void Reset();
+ 	static void RemoveDynamicFov(float &Zoom);
+ 	static void UpdateEffects(CGameClient *pGameClient, float DeltaTime, float &Zoom, float MinZoom, float MaxZoom);
+diff --git a/src/game/client/components/bestclient/menus_assets_editor.cpp b/src/game/client/components/bestclient/menus_assets_editor.cpp
+index 99e364310d68950ba20624f6bb07649264a66c05..683a46fea3b8f961ba46c3721a96e0f955b4af0b 100644
+--- a/src/game/client/components/bestclient/menus_assets_editor.cpp
++++ b/src/game/client/components/bestclient/menus_assets_editor.cpp
+@@ -856,7 +856,7 @@ void CMenus::AssetsEditorCloseNow()
+ 	m_AssetsEditorState.m_aStatusMessage[0] = '\0';
+ 	m_AssetsEditorState.m_StatusIsError = false;
+ 	AssetsEditorCancelDrag();
+-	SDL_ShowCursor(SDL_ENABLE);
++	SDL_ShowCursor(SDL_DISABLE);
+ }
+ 
+ void CMenus::AssetsEditorRenderExitConfirm(const CUIRect &Rect)
+diff --git a/src/game/client/components/binds.cpp b/src/game/client/components/binds.cpp
+index b5f35d275191190876607e8f926e7b61b33ebbaf..f761773dbd85cb91fb2664a0cb1054473f179bd9 100644
+--- a/src/game/client/components/binds.cpp
++++ b/src/game/client/components/binds.cpp
+@@ -3,6 +3,11 @@
+ #include "binds.h"
+ 
+ #include <base/dbg.h>
++#include <base/fs.h>
++#include <base/io.h>
++#include <engine/shared/linereader.h>
++#include <charconv>
++#include <string>
+ #include <base/log.h>
+ #include <base/mem.h>
+ #include <base/str.h>
+@@ -514,6 +519,168 @@ void CBinds::ConfigSaveCallback(IConfigManager *pConfigManager, void *pUserData)
+ 
+ // DDRace
+ 
++// Read the config writer's quoted fields as data, never as console input.
++static bool ReadControlToken(const char *&p, std::string &Out)
++{
++	p = str_skip_whitespaces_const(p);
++	Out.clear();
++	if(!*p)
++		return false;
++	if(*p != '"')
++	{
++		while(*p && *p != ' ' && *p != '\t')
++			Out += *p++;
++		return true;
++	}
++	++p;
++	while(*p && *p != '"')
++	{
++		if(*p == '\\' && (p[1] == '\\' || p[1] == '"'))
++			++p;
++		Out += *p++;
++	}
++	if(!*p)
++		return false;
++	++p;
++	return true;
++}
++
++static bool ParseControlNumber(const std::string &Text, int &Value)
++{
++	const char *pEnd = Text.data() + Text.size();
++	const auto Result = std::from_chars(Text.data(), pEnd, Value);
++	return Result.ec == std::errc() && Result.ptr == pEnd;
++}
++
++template<typename F>
++static void SyncDemoControls(CGameClient *pGame, F ApplyBind)
++{
++	char aDir[IO_MAX_PATH_LENGTH];
++	if(fs_storage_path("DDNet", aDir, sizeof(aDir)))
++		return;
++	struct CControl
++	{
++		const char *m_pName;
++		int *m_pValue;
++		int m_Min, m_Max;
++	};
++	const CControl aControls[] = {
++		{"cl_demo_keyboard_shortcuts", &g_Config.m_ClDemoKeyboardShortcuts, 0, 1},
++		{"cl_spectator_mouseclicks", &g_Config.m_ClSpectatorMouseclicks, 0, 1},
++		{"cl_spec_cursor", &g_Config.m_ClSpecCursor, 0, 1},
++		{"cl_spec_auto_sync", &g_Config.m_ClSpecAutoSync, 0, 1},
++		{"cl_mouse_deadzone", &g_Config.m_ClMouseDeadzone, 0, 3000},
++		{"cl_mouse_followfactor", &g_Config.m_ClMouseFollowfactor, 0, 200},
++		{"cl_mouse_max_distance", &g_Config.m_ClMouseMaxDistance, 0, 5000},
++		{"cl_mouse_min_distance", &g_Config.m_ClMouseMinDistance, 0, 5000},
++		{"cl_smooth_spectating_time", &g_Config.m_ClSmoothSpectatingTime, 0, 5000},
++		// Zoom and easing belong to the local demo editor. Keep importing the input bindings.
++		{"cl_limit_max_zoom_level", &g_Config.m_ClLimitMaxZoomLevel, 0, 1},
++		{"inp_mousesens", &g_Config.m_InpMousesens, 1, 100000},
++		{"ui_mousesens", &g_Config.m_UiMousesens, 1, 100000},
++		{"inp_translated_keys", &g_Config.m_InpTranslatedKeys, 0, 1},
++		{"inp_ignored_modifiers", &g_Config.m_InpIgnoredModifiers, 0, 65536},
++		{"inp_controller_enable", &g_Config.m_InpControllerEnable, 0, 1},
++		{"inp_controller_sens", &g_Config.m_InpControllerSens, 1, 100000},
++		{"inp_controller_x", &g_Config.m_InpControllerX, 0, 12},
++		{"inp_controller_y", &g_Config.m_InpControllerY, 0, 12},
++		{"inp_controller_absolute", &g_Config.m_InpControllerAbsolute, 0, 1},
++		{"inp_controller_tolerance", &g_Config.m_InpControllerTolerance, 0, 50},
++		{"ui_controller_sens", &g_Config.m_UiControllerSens, 1, 100000},
++		{"bc_freeview_numpad", &g_Config.m_BcFreeviewNumpad, 0, 1},
++		{"bc_freeview_speed", &g_Config.m_BcFreeviewSpeed, 1, 1000},
++		{"bc_freeview_smoothness", &g_Config.m_BcFreeviewSmoothness, 1, 100},
++		{"bc_cinematic_camera", &g_Config.m_BcCinematicCamera, 0, 1},
++		{"bc_cinematic_camera_strength", &g_Config.m_BcCinematicCameraStrength, 0, 100},
++		{"bc_camera_drift_amount", &g_Config.m_BcCameraDriftAmount, 1, 200},
++		{"bc_camera_drift_reverse", &g_Config.m_BcCameraDriftReverse, 0, 1},
++		{"bc_dynamic_camera_strength", &g_Config.m_BcDynamicCameraStrength, 1, 30},
++		{"bc_dynamic_camera_speed", &g_Config.m_BcDynamicCameraSpeed, 1, 10},
++		{"tc_cursor_in_spec_alpha", &g_Config.m_TcRenderCursorSpecAlpha, 0, 100},
++		{"tc_cursor_scale", &g_Config.m_TcCursorScale, 0, 500},
++	};
++	bool Wheel = false;
++	bool Actions = false;
++	for(const char *pFile : {"settings_ddnet.cfg", "settings_tclient.cfg", "settings_BestClient.cfg"})
++	{
++		char aPath[IO_MAX_PATH_LENGTH];
++		str_format(aPath, sizeof(aPath), "%s/%s", aDir, pFile);
++		CLineReader Reader;
++		if(!Reader.OpenFile(io_open(aPath, IOFLAG_READ)))
++			continue;
++		if(str_comp(pFile, "settings_ddnet.cfg") == 0)
++			g_Config.m_ClDemoKeyboardShortcuts = 1; // Default values are omitted by the writer.
++		int Binds = 0, Controls = 0;
++		std::string Key, Arg, Value;
++		while(const char *p = Reader.Get())
++		{
++			if(!ReadControlToken(p, Key))
++				continue;
++			if(Key == "unbindall" && !*str_skip_whitespaces_const(p))
++			{
++				pGame->m_Binds.UnbindAll();
++				continue;
++			}
++			if(!ReadControlToken(p, Arg))
++				continue;
++			if(Key == "bind" || Key == "unbind")
++			{
++				Value.clear();
++				if(Key == "bind" && !ReadControlToken(p, Value))
++					continue;
++				if(!*str_skip_whitespaces_const(p) && ApplyBind(Arg.c_str(), Value.c_str()))
++					++Binds;
++			}
++			else if(Key == "add_bindwheel" || Key == "bindwheel" || Key == "fa" || Key == "add_fa")
++			{
++				const bool IsWheel = Key == "add_bindwheel" || Key == "bindwheel";
++				const bool Indexed = Key == "fa" || Key == "bindwheel";
++				int Index = -1;
++				if(Indexed && (!ParseControlNumber(Arg, Index) || Index < 0 ||
++					Index >= (IsWheel ? (int)BINDWHEEL_MAX_BINDS : (int)FAST_ACTIONS_FIXED_SLOTS) || !ReadControlToken(p, Arg)))
++					continue;
++				if(!ReadControlToken(p, Value) || *str_skip_whitespaces_const(p))
++					continue;
++				auto Store = [&](auto &Component, bool &Started) {
++					if(!Started)
++						Component.RemoveAllBinds();
++					Started = true;
++					if(!Indexed)
++						Component.AddBind(Arg.c_str(), Value.c_str());
++					else
++					{
++						auto &v = Component.m_vBinds;
++						if(v.size() <= (size_t)Index)
++							v.resize(Index + 1);
++						str_copy(v[Index].m_aName, Arg.c_str());
++						str_copy(v[Index].m_aCommand, Value.c_str());
++					}
++				};
++				if(IsWheel)
++					Store(pGame->m_BindWheel, Wheel);
++				else
++					Store(pGame->m_FastActions, Actions);
++				++Controls;
++			}
++			else
++			{
++				int Number;
++				if(*str_skip_whitespaces_const(p) || !ParseControlNumber(Arg, Number))
++					continue;
++				for(const auto &Entry : aControls)
++					if(Key == Entry.m_pName && Number >= Entry.m_Min && Number <= Entry.m_Max)
++					{
++						*Entry.m_pValue = Number;
++						++Controls;
++						break;
++					}
++			}
++		}
++		log_info("ddrender", "%s: synchronized %d control settings and %d binds", pFile, Controls, Binds);
++	}
++}
++
++
+ void CBinds::SetDDRaceBinds(bool FreeOnly)
+ {
+ 	if(g_Config.m_ClDDRaceBindsSet < 1)
+@@ -557,4 +724,13 @@ void CBinds::SetDDRaceBinds(bool FreeOnly)
+ 	}
+ 
+ 	g_Config.m_ClDDRaceBindsSet = 3;
++	// Only the startup pass follows local config loading. Do not override a manual reset.
++	if(FreeOnly)
++		SyncDemoControls(GameClient(), [this](const char *pKey, const char *pAction) {
++			const auto Slot = GetBindSlot(pKey);
++			if(!Slot.m_Key)
++				return false;
++			Bind(Slot.m_Key, pAction, false, Slot.m_ModifierMask);
++			return true;
++		});
+ }
+diff --git a/src/game/client/components/camera.cpp b/src/game/client/components/camera.cpp
+index fac0d739b8a9672ede9ae42bfbe419fb2dbc34b3..e2d30aca3c18380ff9fac418fb5152626811d0eb 100644
+--- a/src/game/client/components/camera.cpp
++++ b/src/game/client/components/camera.cpp
+@@ -61,7 +61,8 @@ float CCamera::CameraSmoothingProgress(float CurrentTime) const
+ 
+ float CCamera::ZoomProgress(float CurrentTime) const
+ {
+-	return (CurrentTime - m_ZoomSmoothingStart) / (m_ZoomSmoothingEnd - m_ZoomSmoothingStart);
++	const float Duration = m_ZoomSmoothingEnd - m_ZoomSmoothingStart;
++	return Duration > 0 ? std::clamp((CurrentTime - m_ZoomSmoothingStart) / Duration, 0.f, 1.f) : 1.f;
+ }
+ 
+ void CCamera::ScaleZoom(float Factor)
+@@ -96,17 +97,25 @@ void CCamera::ChangeZoom(float Target, int Smoothness, bool IsUser)
+ 	}
+ 
+ 	float Now = Client()->LocalTime();
+-	float Current = m_Zoom;
++	const bool LogZoom = Client()->State() == IClient::STATE_DEMOPLAYBACK && !GameClient()->m_MultiViewActivated;
++	float Current = LogZoom ? std::log(m_Zoom) : m_Zoom;
++	const float End = LogZoom ? std::log(Target) : Target;
+ 	float Derivative = 0.0f;
+-	if(m_Zooming)
++	if(m_Zooming && LogZoom == m_LogZoom)
+ 	{
+-		float Progress = ZoomProgress(Now);
++		const float Progress = ZoomProgress(Now);
+ 		Current = m_ZoomSmoothing.Evaluate(Progress);
+-		Derivative = m_ZoomSmoothing.Derivative(Progress);
++		if(Progress < 1.f)
++		{
++			Derivative = m_ZoomSmoothing.Derivative(Progress) * (Smoothness * 0.001f) / (m_ZoomSmoothingEnd - m_ZoomSmoothingStart);
++			// Limit the tangent to the monotone cubic range on direction changes.
++			const float Limit = 3.f * (End - Current);
++			Derivative = std::clamp(Derivative, std::min(0.f, Limit), std::max(0.f, Limit));
++		}
+ 	}
+-
++	m_LogZoom = LogZoom;
+ 	m_ZoomSmoothingTarget = Target;
+-	m_ZoomSmoothing = CCubicBezier::With(Current, Derivative, 0, m_ZoomSmoothingTarget);
++	m_ZoomSmoothing = CCubicBezier::With(Current, Derivative, 0, End);
+ 	m_ZoomSmoothingStart = Now;
+ 	m_ZoomSmoothingEnd = Now + (float)Smoothness / 1000;
+ 
+@@ -141,6 +150,16 @@ void CCamera::UpdateCamera()
+ 				   (!GameClient()->Client()->DummyConnected() || GameClient()->ViewSpecInfo().m_SpectatorId != GameClient()->m_aLocalIds[1]); // bestclient
+ 	}
+ 
++	if(Client()->State() == IClient::STATE_DEMOPLAYBACK && m_LastDefaultZoom != g_Config.m_ClDefaultZoom)
++	{
++		m_LastDefaultZoom = g_Config.m_ClDefaultZoom;
++		m_ZoomSet = true;
++		if(!GameClient()->m_MultiViewActivated)
++		{
++			m_AutoSpecCamera = false;
++			ChangeZoom(ZoomStepsToValue(m_LastDefaultZoom - 10), g_Config.m_ClSmoothZoomTime, true);
++		}
++	}
+ 	bool UsingAutoSpecCamera = m_AutoSpecCamera && CanUseAutoSpecCamera();
+ 	float CurrentZoom = m_Zooming ? m_ZoomSmoothingTarget : m_Zoom;
+ 	bool ZoomChanged = false;
+@@ -194,6 +213,8 @@ void CCamera::UpdateCamera()
+ 		{
+ 			const float OldLevel = m_Zoom;
+ 			m_Zoom = m_ZoomSmoothing.Evaluate(ZoomProgress(Time));
++			if(m_LogZoom)
++				m_Zoom = std::exp(m_Zoom);
+ 			if((OldLevel < m_ZoomSmoothingTarget && m_Zoom > m_ZoomSmoothingTarget) || (OldLevel > m_ZoomSmoothingTarget && m_Zoom < m_ZoomSmoothingTarget))
+ 			{
+ 				m_Zoom = m_ZoomSmoothingTarget;
+@@ -451,6 +472,10 @@ void CCamera::OnRender()
+ 
+ void CCamera::OnConsoleInit()
+ {
++	CCameraDemos::RegisterMovement(Console());
++	Console()->Register("BC_cinematic_camera_toggle", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *) {
++		g_Config.m_BcCinematicCamera ^= 1;
++	}, this, "Toggle cinematic freeview");
+ 	Console()->Register("zoom+", "?f[amount]", CFGFLAG_CLIENT, ConZoomPlus, this, "Zoom increase");
+ 	Console()->Register("zoom-", "?f[amount]", CFGFLAG_CLIENT, ConZoomMinus, this, "Zoom decrease");
+ 	Console()->Register("zoom", "?f", CFGFLAG_CLIENT, ConZoom, this, "Change zoom");
+@@ -462,6 +487,7 @@ void CCamera::OnConsoleInit()
+ 
+ void CCamera::OnReset()
+ {
++	m_LastDefaultZoom = g_Config.m_ClDefaultZoom;
+ 	m_CameraSmoothing = false;
+ 
+ 	m_Zoom = CCamera::ZoomStepsToValue(g_Config.m_ClDefaultZoom - 10);
+diff --git a/src/game/client/components/camera.h b/src/game/client/components/camera.h
+index 8268dadb2df92f1ced8c3147ab9c310db3c6b412..5c285e94bdd3f212c0ec528d79a9dab3d6208f16 100644
+--- a/src/game/client/components/camera.h
++++ b/src/game/client/components/camera.h
+@@ -41,6 +41,8 @@ private:
+ 
+ 	float CameraSmoothingProgress(float CurrentTime) const;
+ 
++	int m_LastDefaultZoom = -1;
++	bool m_LogZoom = false;
+ 	CCubicBezier m_ZoomSmoothing;
+ 	float m_ZoomSmoothingStart;
+ 	float m_ZoomSmoothingEnd;
+diff --git a/src/game/client/components/demo_camera_panel.inc b/src/game/client/components/demo_camera_panel.inc
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c2ef0ad036c91421bb79dffe00da9013dc6c3ce
+--- /dev/null
++++ b/src/game/client/components/demo_camera_panel.inc
+@@ -0,0 +1,171 @@
++		auto &Track = CDemoCameraTrack::Get();
++		CUIRect Toggle;
++		NameBar.VSplitRight(100.f, &NameBar, &Toggle);
++		static CButtonContainer s_CameraPanel;
++		if(DoButton_Menu(&s_CameraPanel, Localize("Camera"), Track.m_Open, &Toggle))
++		{
++			Track.m_Open = !Track.m_Open;
++			Track.m_Dirty = false;
++		}
++		if(Track.m_Open)
++		{
++			CUIRect Panel{std::clamp(DemoControlsDragRect.x, 0.f, std::max(0.f, MainView.w - DemoControlsDragRect.w)),
++				DemoControlsDragRect.y >= 146.f ? DemoControlsDragRect.y - 146.f : DemoControlsDragRect.y + DemoControlsDragRect.h + 4.f, DemoControlsDragRect.w, 142.f};
++			const CUIRect Bounds = Panel;
++			Panel.Draw(ColorRGBA(0.055f, 0.065f, 0.085f, 0.94f), IGraphics::CORNER_ALL, 9.f);
++			Panel.Margin(8.f, &Panel);
++			CUIRect Row;
++			auto NextRow = [&]() {
++				Panel.HSplitTop(21.f, &Row, &Panel);
++				if(Panel.h >= 5.f)
++					Panel.HSplitTop(5.f, nullptr, &Panel);
++			};
++			static CButtonContainer s_aButtons[18];
++			auto ButtonAt = [&](int Id, const char *pText, bool Active, float Width) {
++				CUIRect Area;
++				Row.VSplitLeft(Width, &Area, &Row);
++				Area.VMargin(2.f, &Area);
++				if(Id == 1 && !Track.m_vKeys.empty())
++					Ui()->DoToolTip(&s_aButtons[Id], &Area, Localize("Choose camera space before adding keys"));
++				return DoButton_Menu(&s_aButtons[Id], pText, Active, &Area);
++			};
++			auto &K = Track.m_Edit;
++			auto &Keys = Track.m_vKeys;
++			auto It = Track.Lower((float)K.m_Tick);
++			const bool AtKey = It != Keys.end() && It->m_Tick == K.m_Tick;
++			NextRow();
++			if(ButtonAt(0, Localize("Animation"), Track.m_Enabled, 105.f))
++			{
++				Track.m_Enabled = !Track.m_Enabled;
++				Track.m_Dirty = false;
++				Track.Save(Storage());
++			}
++			if(ButtonAt(1, Track.m_Map ? Localize("Map") : Localize("Follow tee"), Track.m_Map, 114.f) && Keys.empty())
++			{
++				Track.m_Map = !Track.m_Map;
++				Track.m_Dirty = false;
++				Track.Save(Storage());
++			}
++			auto Jump = [&](int Tick) {
++				DemoPlayer()->Pause();
++				Track.m_Dirty = false;
++				GameClient()->m_Particles.OnReset();
++				GameClient()->m_Sounds.OnReset();
++				GameClient()->m_SuppressEvents = true;
++				DemoPlayer()->SeekCameraTick(pInfo->m_FirstTick + Tick);
++				GameClient()->m_SuppressEvents = false;
++			};
++			if(ButtonAt(2, "<", false, 32.f) && It != Keys.begin())
++				Jump((It - 1)->m_Tick);
++			auto Next = AtKey ? It + 1 : It;
++			if(ButtonAt(3, ">", false, 32.f) && Next != Keys.end())
++				Jump(Next->m_Tick);
++			char aStatus[128];
++			str_format(aStatus, sizeof(aStatus), "%02d:%05.2f    /    %d %s   %s", K.m_Tick / 3000, (K.m_Tick % 3000) / 50.f,
++				(int)Keys.size(), Localize("Keyframes"), Track.m_Error ? Localize("Save failed") : Track.m_Dirty ? "*" : Localize("Drag with RMB"));
++			Ui()->DoLabel(&Row, aStatus, 12.f, TEXTALIGN_MC);
++			auto Change = [&]() {
++				DemoPlayer()->Pause();
++				Track.m_Dirty = true;
++				if(!Track.m_Enabled)
++				{
++					Track.m_Enabled = true;
++					Track.Save(Storage());
++				}
++			};
++			// Drag the scene in screen coordinates. Keep the same point under
++			// the pointer at any aspect ratio and scale.
++			if(Ui()->MouseButtonClicked(1))
++				Track.m_Dragging = !Ui()->MouseHovered(&Bounds) && !Ui()->MouseHovered(&DemoControlsDragRect) && !Ui()->IsPopupOpen();
++			if(!Ui()->MouseButton(1))
++				Track.m_Dragging = false;
++			if(Track.m_Dragging)
++			{
++				Change();
++				float Width, Height;
++				GameClient()->m_AspectRatio.BeginCursorGameAspect();
++				Graphics()->CalcScreenParams(Graphics()->ScreenAspect(), CCamera::ZoomStepsToValue(K.m_Scale - 10.f), &Width, &Height);
++				GameClient()->m_AspectRatio.EndCursorGameAspect();
++				K.m_Pos.x -= Ui()->MouseDeltaX() * Width / MainView.w;
++				K.m_Pos.y -= Ui()->MouseDeltaY() * Height / MainView.h;
++			}
++			static int s_aSliders[3];
++			for(int i = 0; i < 3; ++i)
++			{
++				NextRow();
++				float &Value = i == 0 ? K.m_Pos.x : i == 1 ? K.m_Pos.y : K.m_Scale;
++				const float Origin = i == 2 ? 10.5f : Track.m_Map ? (i == 0 ? Track.m_Base.x : Track.m_Base.y) : 0.f;
++				const float Range = i == 2 ? 23.5f : 32768.f;
++				const float Step = i == 2 ? 0.1f : 1.f;
++				CUIRect Label, Slider;
++				Row.VSplitLeft(146.f, &Label, &Row);
++				char aValue[96];
++				if(i == 2)
++					str_format(aValue, sizeof(aValue), "%s   %.2f", Localize("Default zoom"), Value);
++				else
++					str_format(aValue, sizeof(aValue), "%s   %.1f", i == 0 ? "X" : "Y", Value);
++				Ui()->DoLabel(&Label, aValue, 12.f, TEXTALIGN_ML);
++				float Updated = Value;
++				if(ButtonAt(4 + i * 2, "-", false, 28.f))
++					Updated -= Step;
++				Row.VSplitLeft(Row.w - 64.f, &Slider, &Row);
++				Slider.VMargin(6.f, &Slider);
++				const float Normal = std::clamp((Value - Origin) / Range, -1.f, 1.f);
++				const float Before = 0.5f + 0.5f * (i == 2 ? Normal : std::cbrt(Normal));
++				const float After = Ui()->DoScrollbarH(&s_aSliders[i], &Slider, Before);
++				if(After != Before)
++				{
++					const float T = After * 2.f - 1.f;
++					Updated = Origin + Range * (i == 2 ? T : T * T * T);
++				}
++				if(ButtonAt(5 + i * 2, "+", false, 28.f))
++					Updated += Step;
++				if(ButtonAt(10 + i, "R", false, 36.f))
++					Updated = i == 2 ? (float)g_Config.m_ClDefaultZoom : Origin;
++				if(Updated != Value)
++				{
++					Change();
++					Value = std::clamp(Updated, Origin - Range, Origin + Range);
++				}
++			}
++			NextRow();
++			const bool EaseShortcut = Input()->KeyPress(KEY_F9) && !GameClient()->m_GameConsole.IsActive();
++			if(ButtonAt(13, K.m_Ease ? "F9   Easy Ease" : "F9   Linear", K.m_Ease, 132.f) || EaseShortcut)
++			{
++				Change();
++				K.m_Ease = EaseShortcut || !K.m_Ease;
++				if(AtKey)
++				{
++					It->m_Ease = K.m_Ease;
++					Track.m_Dirty = K.m_Pos != It->m_Pos || K.m_Scale != It->m_Scale;
++					Track.Save(Storage());
++				}
++			}
++			CUIRect Graph;
++			Row.VSplitLeft(85.f, &Graph, &Row);
++			for(int j = 0; j <= 38; ++j)
++			{
++				const float T = j / 38.f;
++				const float Y = K.m_Ease ? T * T * (3.f - 2.f * T) : T;
++				CUIRect Dot{Graph.x + 4 + j * 2.f, Graph.y + 18 - 17 * Y, 2.f, 2.f};
++				Dot.Draw(ColorRGBA(1, 0.72f, 0.2f, 1), 0, 0);
++			}
++			if(ButtonAt(14, AtKey ? Localize("Update key") : Localize("Add key"), AtKey, 150.f))
++			{
++				Change();
++				if(AtKey)
++					*It = K;
++				else
++					Keys.insert(It, K);
++				Track.m_Dirty = false;
++				Track.Save(Storage());
++			}
++			else if(ButtonAt(15, Localize("Delete key"), false, 120.f) && AtKey)
++			{
++				Keys.erase(It);
++				Track.m_Dirty = false;
++				Track.Save(Storage());
++			}
++			if(ButtonAt(16, Localize("Cancel"), false, Row.w))
++				Track.m_Dirty = false;
++		}
+diff --git a/src/game/client/components/demo_camera_track.h b/src/game/client/components/demo_camera_track.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3f658d6a05a7c7c73659099fcb2da90574c7357
+--- /dev/null
++++ b/src/game/client/components/demo_camera_track.h
+@@ -0,0 +1,112 @@
++#ifndef GAME_CLIENT_COMPONENTS_MO_TRACK_H
++#define GAME_CLIENT_COMPONENTS_MO_TRACK_H
++#include <base/io.h>
++#include <base/log.h>
++#include <base/str.h>
++#include <base/vmath.h>
++#include <engine/demo.h>
++#include <engine/storage.h>
++#include <algorithm>
++#include <cmath>
++#include <cstdlib>
++#include <sstream>
++#include <vector>
++
++// The editor and renderer share one demo-time track. The ordinary camera
++// keeps tracking its subject underneath, even for absolute map shots.
++struct CDemoCameraTrack
++{
++	struct CKey
++	{
++		int m_Tick = 0;
++		vec2 m_Pos = vec2(0, 0);
++		float m_Scale = 10.f;
++		bool m_Ease = true;
++	};
++	std::vector<CKey> m_vKeys;
++	char m_aPath[128] = {};
++	bool m_Dragging = false;
++	bool m_Enabled = true, m_Map = false, m_Dirty = false, m_Open = false, m_Error = false;
++	CKey m_Edit;
++	vec2 m_Base = vec2(0, 0);
++	float m_Time = 0.f;
++
++	static CDemoCameraTrack &Get()
++	{
++		static CDemoCameraTrack Track;
++		return Track;
++	}
++
++	void Load(IStorage *pStorage, IDemoPlayer *pDemo)
++	{
++		char aName[IO_MAX_PATH_LENGTH], aPath[128];
++		pDemo->GetDemoName(aName, sizeof(aName));
++		const auto *pInfo = pDemo->BaseInfo();
++		str_format(aPath, sizeof(aPath), "cameras/%08x-%d-%d.cam", str_quickhash(aName), pInfo->m_FirstTick, pInfo->m_LastTick);
++		if(!str_comp(aPath, m_aPath))
++			return;
++		*this = CDemoCameraTrack();
++		str_copy(m_aPath, aPath);
++		log_info("camera", "Demo track: %s", aPath);
++		char *pData = pStorage->ReadFileStr(aPath, IStorage::TYPE_SAVE);
++		if(!pData)
++			return;
++		std::istringstream In(pData);
++		free(pData);
++		int Version;
++		if(!(In >> Version >> m_Enabled >> m_Map) || Version != 1)
++			return;
++		CKey K;
++		while(In >> K.m_Tick >> K.m_Pos.x >> K.m_Pos.y >> K.m_Scale >> K.m_Ease)
++		{
++			if(K.m_Tick >= 0 && K.m_Tick <= pInfo->m_LastTick - pInfo->m_FirstTick &&
++				(m_vKeys.empty() || K.m_Tick > m_vKeys.back().m_Tick) &&
++				std::abs(K.m_Pos.x) <= 1000000 && std::abs(K.m_Pos.y) <= 1000000 &&
++				K.m_Scale >= -13 && K.m_Scale <= 34)
++				m_vKeys.push_back(K);
++		}
++	}
++
++	void Save(IStorage *pStorage)
++	{
++		std::ostringstream Out;
++		Out.precision(9);
++		Out << 1 << ' ' << m_Enabled << ' ' << m_Map << '\n';
++		for(const auto &K : m_vKeys)
++			Out << K.m_Tick << ' ' << K.m_Pos.x << ' ' << K.m_Pos.y << ' ' << K.m_Scale << ' ' << K.m_Ease << '\n';
++		const auto Data = Out.str();
++		pStorage->CreateFolder("cameras", IStorage::TYPE_SAVE);
++		char aTemp[140];
++		str_format(aTemp, sizeof(aTemp), "%s.tmp", m_aPath);
++		m_Error = true;
++		if(IOHANDLE File = pStorage->OpenFile(aTemp, IOFLAG_WRITE, IStorage::TYPE_SAVE))
++		{
++			const bool Written = io_write(File, Data.data(), (unsigned)Data.size()) == Data.size();
++			if(io_close(File) == 0 && Written)
++				m_Error = !pStorage->RenameFile(aTemp, m_aPath, IStorage::TYPE_SAVE);
++		}
++	}
++
++	auto Lower(float Time)
++	{
++		return std::lower_bound(m_vKeys.begin(), m_vKeys.end(), Time, [](const CKey &K, float T) { return K.m_Tick < T; });
++	}
++
++	CKey Sample(float Time)
++	{
++		auto B = Lower(Time);
++		if(B == m_vKeys.end())
++			return m_vKeys.back();
++		if(B == m_vKeys.begin() || B->m_Tick == Time)
++			return *B;
++		const auto &A = *(B - 1);
++		float T = (Time - A.m_Tick) / (B->m_Tick - A.m_Tick);
++		if(A.m_Ease)
++			T = T * T * (3.f - 2.f * T);
++		CKey K = A;
++		K.m_Pos += (B->m_Pos - A.m_Pos) * T;
++		K.m_Scale += (B->m_Scale - A.m_Scale) * T;
++		return K;
++	}
++};
++#endif
+diff --git a/src/game/client/components/maplayers.cpp b/src/game/client/components/maplayers.cpp
+index 2a9ae07dfa35a03f3bab2eedcbcd08a412c2c6fc..a5c827c822ba13f3f7bf199b26eb5207cc58c732 100644
+--- a/src/game/client/components/maplayers.cpp
++++ b/src/game/client/components/maplayers.cpp
+@@ -3,6 +3,7 @@
+ #include "maplayers.h"
+ 
+ #include <engine/map.h>
++#include <engine/shared/video.h>
+ 
+ #include <game/client/gameclient.h>
+ #include <game/localization.h>
+@@ -71,5 +72,41 @@ void CMapLayers::OnRender()
+ 	m_Params.m_DisableMapQuads = GameClient()->m_Optimizer.DisableQuads();
+ 	// bestclient
+ 
++#if defined(CONF_VIDEORECORDER)
++	if(this == &GameClient()->m_MapLayersBackground && IVideo::Current() && IVideo::Current()->IsRecording())
++	{
++		auto *pFrame = IVideo::Current()->LayerFrame();
++		if(pFrame && !pFrame->m_Composite)
++		{
++			// DDNet has no dedicated scenery tag. Keep the sky and leading
++			// parallax/quad groups behind the first world-space tile group.
++			int Split = 0;
++			for(; Split < m_pLayers->NumGroups(); ++Split)
++			{
++				const auto *pGroup = m_pLayers->GetGroup(Split);
++				if(!pGroup || pGroup == m_pLayers->GameGroup())
++					break;
++				if(pGroup->m_ParallaxX != 100 || pGroup->m_ParallaxY != 100)
++					continue;
++				bool Tiles = false;
++				for(int i = 0; i < pGroup->m_NumLayers; ++i)
++				{
++					const auto *pLayer = m_pLayers->GetLayer(pGroup->m_StartLayer + i);
++					if(pLayer && pLayer->m_Type == LAYERTYPE_TILES)
++					{
++						Tiles = true;
++						break;
++					}
++				}
++				if(Tiles)
++					break;
++			}
++			m_MapRenderer.Render(m_Params, 0, Split);
++			Graphics()->LayerPass(IGraphics::ELayerPass::BEGIN_MAP, pFrame);
++			m_MapRenderer.Render(m_Params, Split);
++			return;
++		}
++	}
++#endif
+ 	m_MapRenderer.Render(m_Params);
+ }
+diff --git a/src/game/client/components/menus.cpp b/src/game/client/components/menus.cpp
+index a39160fe3d93348e9dfc44fba86d69d5a239ed74..17f0c243377a4ac4d33a79e3ae2b7a7bd9e1b1ba 100644
+--- a/src/game/client/components/menus.cpp
++++ b/src/game/client/components/menus.cpp
+@@ -2,6 +2,8 @@
+ /* If you are missing that file, acquire a complete release at teeworlds.com.                */
+ 
+ #include "menus.h"
++#include "render_directory.inc"
++#include <game/client/ui_scrollregion.h>
+ 
+ // bestclient
+ #include <game/client/components/bestclient/menu_media_background.h>
+@@ -19,7 +21,6 @@
+ #include <base/vmath.h>
+ 
+ #include <engine/client.h>
+-#include <engine/client/updater.h>
+ #include <engine/config.h>
+ #include <engine/editor.h>
+ #include <engine/font_icons.h>
+@@ -29,6 +30,7 @@
+ #include <engine/keys.h>
+ #include <engine/serverbrowser.h>
+ #include <engine/shared/config.h>
++#include <engine/shared/video.h>
+ #include <engine/storage.h>
+ #include <engine/textrender.h>
+ 
+@@ -607,15 +609,6 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
+ 	}
+ 	Ui()->DoToolTip(&s_SettingsButton, &Button, Localize("Settings"));
+ 
+-	Box.VSplitRight(10.0f, &Box, nullptr);
+-	Box.VSplitRight(33.0f, &Box, &Button);
+-	static CButtonContainer s_EditorButton;
+-	if(DoButton_MenuTab(&s_EditorButton, FontIcon::PEN_TO_SQUARE, 0, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_EDITOR]))
+-	{
+-		g_Config.m_ClEditor = 1;
+-	}
+-	Ui()->DoToolTip(&s_EditorButton, &Button, Localize("Editor"));
+-
+ 	if(ClientState == IClient::STATE_OFFLINE)
+ 	{
+ 		Box.VSplitRight(10.0f, &Box, nullptr);
+@@ -642,16 +635,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
+ 
+ 		Box.VSplitLeft(33.0f, &Button, &Box);
+ 
+-		bool GotNewsOrUpdate = false;
+-
+-#if defined(CONF_AUTOUPDATE)
+-		// bestclient
+-		if(Updater()->GetCurrentState() == IUpdater::VERSION_AVAILABLE)
+-			GotNewsOrUpdate = true;
+-		// bestclient
+-#endif
+-
+-		GotNewsOrUpdate |= (bool)g_Config.m_UiUnreadNews;
++		const bool GotNewsOrUpdate = g_Config.m_UiUnreadNews;
+ 
+ 		ColorRGBA HomeButtonColorAlert(0, 1, 0, 0.25f);
+ 		ColorRGBA HomeButtonColorAlertHover(0, 1, 0, 0.5f);
+@@ -673,84 +657,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
+ 		}
+ 		Ui()->DoToolTip(&s_StartButton, &Button, Localize("Main menu"));
+ 
+-		// bestclient
+-		const float BrowserButtonWidth = 75.0f;
+-		const float BrowserTabRounding = 10.0f;
+-		const float BrowserTabHoverRounding = 5.0f;
+-		Box.VSplitLeft(10.0f, nullptr, &Box);
+-		Box.VSplitLeft(BrowserButtonWidth, &Button, &Box);
+-		static CButtonContainer s_InternetButton;
+-		if(DoButton_MenuTab(&s_InternetButton, FontIcon::EARTH_AMERICAS, ActivePage == PAGE_INTERNET, &Button, IGraphics::CORNER_TL, &m_aAnimatorsBigPage[BIG_TAB_INTERNET], nullptr, nullptr, nullptr, BrowserTabRounding, nullptr, false, IGraphics::CORNER_T, BrowserTabHoverRounding))
+-		{
+-			NewPage = PAGE_INTERNET;
+-		}
+-		Ui()->DoToolTip(&s_InternetButton, &Button, Localize("Internet"));
+-
+-		Box.VSplitLeft(BrowserButtonWidth, &Button, &Box);
+-		static CButtonContainer s_LanButton;
+-		if(DoButton_MenuTab(&s_LanButton, FontIcon::NETWORK_WIRED, ActivePage == PAGE_LAN, &Button, IGraphics::CORNER_NONE, &m_aAnimatorsBigPage[BIG_TAB_LAN], nullptr, nullptr, nullptr, BrowserTabRounding, nullptr, false, IGraphics::CORNER_T, BrowserTabHoverRounding))
+-		{
+-			NewPage = PAGE_LAN;
+-		}
+-		Ui()->DoToolTip(&s_LanButton, &Button, Localize("LAN"));
+ 
+-		Box.VSplitLeft(BrowserButtonWidth, &Button, &Box);
+-		static CButtonContainer s_FavoritesButton;
+-		const bool HasFavoriteCommunityTab = !ServerBrowser()->FavoriteCommunities().empty() && Box.w >= BrowserButtonWidth;
+-		const int FavoritesCorners = HasFavoriteCommunityTab ? IGraphics::CORNER_NONE : IGraphics::CORNER_TR;
+-		if(DoButton_MenuTab(&s_FavoritesButton, FontIcon::STAR, ActivePage == PAGE_FAVORITES, &Button, FavoritesCorners, &m_aAnimatorsBigPage[BIG_TAB_FAVORITES], nullptr, nullptr, nullptr, BrowserTabRounding, nullptr, false, IGraphics::CORNER_T, BrowserTabHoverRounding))
+-		{
+-			NewPage = PAGE_FAVORITES;
+-		}
+-		Ui()->DoToolTip(&s_FavoritesButton, &Button, Localize("Favorites"));
+-
+-		const int MaxPage = PAGE_FAVORITES + ServerBrowser()->FavoriteCommunities().size();
+-		if(
+-			!ExploreLock && // bestclient
+-			!Ui()->IsPopupOpen() &&
+-			CLineInput::GetActiveInput() == nullptr &&
+-			(g_Config.m_UiPage >= PAGE_INTERNET && g_Config.m_UiPage <= MaxPage) &&
+-			(m_MenuPage >= PAGE_INTERNET && m_MenuPage <= PAGE_FAVORITE_COMMUNITY_5))
+-		{
+-			if(Input()->KeyPress(KEY_RIGHT))
+-			{
+-				NewPage = g_Config.m_UiPage + 1;
+-				if(NewPage > MaxPage)
+-					NewPage = PAGE_INTERNET;
+-			}
+-			if(Input()->KeyPress(KEY_LEFT))
+-			{
+-				NewPage = g_Config.m_UiPage - 1;
+-				if(NewPage < PAGE_INTERNET)
+-					NewPage = MaxPage;
+-			}
+-		}
+-
+-		size_t FavoriteCommunityIndex = 0;
+-		static CButtonContainer s_aFavoriteCommunityButtons[5];
+-		static_assert(std::size(s_aFavoriteCommunityButtons) == (size_t)PAGE_FAVORITE_COMMUNITY_5 - PAGE_FAVORITE_COMMUNITY_1 + 1);
+-		static_assert(std::size(s_aFavoriteCommunityButtons) == (size_t)BIT_TAB_FAVORITE_COMMUNITY_5 - BIT_TAB_FAVORITE_COMMUNITY_1 + 1);
+-		static_assert(std::size(s_aFavoriteCommunityButtons) == (size_t)IServerBrowser::TYPE_FAVORITE_COMMUNITY_5 - IServerBrowser::TYPE_FAVORITE_COMMUNITY_1 + 1);
+-		for(const CCommunity *pCommunity : ServerBrowser()->FavoriteCommunities())
+-		{
+-			if(Box.w < BrowserButtonWidth)
+-				break;
+-			Box.VSplitLeft(BrowserButtonWidth, &Button, &Box);
+-			const int Page = PAGE_FAVORITE_COMMUNITY_1 + FavoriteCommunityIndex;
+-			const bool IsLastVisibleCommunity = FavoriteCommunityIndex + 1 >= ServerBrowser()->FavoriteCommunities().size() ||
+-							    FavoriteCommunityIndex + 1 >= std::size(s_aFavoriteCommunityButtons) ||
+-							    Box.w < BrowserButtonWidth;
+-			const int CommunityCorners = IsLastVisibleCommunity ? IGraphics::CORNER_TR : IGraphics::CORNER_NONE;
+-			if(DoButton_MenuTab(&s_aFavoriteCommunityButtons[FavoriteCommunityIndex], FontIcon::ELLIPSIS, ActivePage == Page, &Button, CommunityCorners, &m_aAnimatorsBigPage[BIT_TAB_FAVORITE_COMMUNITY_1 + FavoriteCommunityIndex], nullptr, nullptr, nullptr, BrowserTabRounding, m_CommunityIcons.Find(pCommunity->Id()), false, IGraphics::CORNER_T, BrowserTabHoverRounding))
+-			{
+-				NewPage = Page;
+-			}
+-			Ui()->DoToolTip(&s_aFavoriteCommunityButtons[FavoriteCommunityIndex], &Button, pCommunity->Name());
+-
+-			++FavoriteCommunityIndex;
+-			if(FavoriteCommunityIndex >= std::size(s_aFavoriteCommunityButtons))
+-				break;
+-		}
+ 		// bestclient
+ 
+ 		TextRender()->SetRenderFlags(0);
+@@ -1005,7 +912,8 @@ void CMenus::OnInit()
+ 	{
+ 		m_ShowStart = false;
+ 	}
+-	m_MenuPage = g_Config.m_UiPage;
++	// The native DDRender menu starts at demos; server browser pages have no UI entry.
++	m_MenuPage = PAGE_DEMOS;
+ 
+ 	m_RefreshButton.Init(Ui(), -1);
+ 	m_ConnectButton.Init(Ui(), -1);
+@@ -1515,7 +1423,12 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
+ 
+ 	CUIRect Box, Part;
+ 	Box = Screen;
+-	if(m_Popup != POPUP_FIRST_LAUNCH && m_Popup != POPUP_STYLE_PICKER) // bestclient
++	if(m_Popup == POPUP_RENDER_DEMO)
++	{
++		Box.VMargin(std::max(16.0f, (Screen.w - 720.0f) / 2.0f), &Box);
++		Box.HMargin(std::max(4.0f, (Screen.h - 552.0f) / 2.0f), &Box);
++	}
++	else if(m_Popup != POPUP_FIRST_LAUNCH && m_Popup != POPUP_STYLE_PICKER) // bestclient
+ 	{
+ 		Box.Margin(150.0f, &Box);
+ 	}
+@@ -1672,7 +1585,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
+ 			Client()->Connect(aAddr, g_Config.m_Password);
+ 		}
+ 
+-		Box.VMargin(60.0f, &Box);
++		Box.VMargin(18.0f, &Box);
+ 		Box.HSplitBottom(32.0f, &Box, nullptr);
+ 		Box.HSplitBottom(24.0f, &Box, &Part);
+ 
+@@ -1806,16 +1719,18 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
+ #if defined(CONF_VIDEORECORDER)
+ 	else if(m_Popup == POPUP_RENDER_DEMO)
+ 	{
++		char aDirectory[IO_MAX_PATH_LENGTH];
++		GetRenderDirectory(Storage(), aDirectory);
+ 		CUIRect Row, Ok, Abort;
+-		Box.VMargin(60.0f, &Box);
+-		Box.HMargin(20.0f, &Box);
++		Box.VMargin(24.0f, &Box);
++		Box.HMargin(6.0f, &Box);
+ 		Box.HSplitBottom(24.0f, &Box, &Row);
+-		Box.HSplitBottom(40.0f, &Box, nullptr);
++		Box.HSplitBottom(10.0f, &Box, nullptr);
+ 		Row.VMargin(40.0f, &Row);
+ 		Row.VSplitMid(&Abort, &Ok, 40.0f);
+ 
+ 		static CButtonContainer s_ButtonAbort;
+-		if(DoButton_Menu(&s_ButtonAbort, Localize("Abort"), 0, &Abort) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
++		if(DoButton_Menu(&s_ButtonAbort, Localize("Abort"), 0, &Abort) || (!Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE)))
+ 		{
+ 			m_DemoRenderInput.Clear();
+ 			// bestclient
+@@ -1825,27 +1740,48 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
+ 		}
+ 
+ 		static CButtonContainer s_ButtonOk;
+-		if(DoButton_Menu(&s_ButtonOk, Localize("Ok"), 0, &Ok) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
++		if(DoButton_Menu(&s_ButtonOk, Localize("Ok"), 0, &Ok) || (!Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER)))
+ 		{
+ 			m_Popup = POPUP_NONE;
+ 			// render video
+-			char aVideoPath[IO_MAX_PATH_LENGTH];
+-			str_format(aVideoPath, sizeof(aVideoPath), "videos/%s", m_DemoRenderInput.GetString());
+-			if(!str_endswith(aVideoPath, ".mp4"))
+-				str_append(aVideoPath, ".mp4");
++			char aBaseName[IO_MAX_PATH_LENGTH];
++			str_copy(aBaseName, m_DemoRenderInput.GetString());
++			if(str_endswith_nocase(aBaseName, ".mp4") || str_endswith_nocase(aBaseName, ".mov"))
++				fs_split_file_extension(m_DemoRenderInput.GetString(), aBaseName, sizeof(aBaseName));
++			const CVideoLayers Output{g_Config.m_ClVideoTeeLayer};
++			char aVideoPath[3][IO_MAX_PATH_LENGTH];
++			const int NumVideoPaths = Output.Count();
++			for(int i = 0; i < NumVideoPaths; ++i)
++				str_format(aVideoPath[i], sizeof(aVideoPath[i]), "%s/%s%s", aDirectory, aBaseName, Output.Suffix(i));
+ 
+-			if(!str_valid_filename(m_DemoRenderInput.GetString()))
++			bool FolderExists = false;
++			bool FileExists = false;
++			for(int i = 0; i < NumVideoPaths; ++i)
++			{
++				FolderExists |= fs_is_dir(aVideoPath[i]) != 0;
++				FileExists |= fs_is_file(aVideoPath[i]) != 0;
++			}
++			if(!fs_is_dir(aDirectory) || str_length(aDirectory) + str_length(aBaseName) + 40 >= IO_MAX_PATH_LENGTH)
++			{
++				PopupMessage(Localize("Error"), Localize("Check the output folder and path length"), Localize("Ok"), POPUP_RENDER_DEMO);
++			}
++			else if(!aBaseName[0] || !str_valid_filename(aBaseName))
+ 			{
+ 				PopupMessage(Localize("Error"), Localize("This name cannot be used for files and folders"), Localize("Ok"), POPUP_RENDER_DEMO);
+ 			}
+-			else if(Storage()->FolderExists(aVideoPath, IStorage::TYPE_SAVE))
++			else if(FolderExists)
+ 			{
+ 				PopupMessage(Localize("Error"), Localize("A folder with this name already exists"), Localize("Ok"), POPUP_RENDER_DEMO);
+ 			}
+-			else if(Storage()->FileExists(aVideoPath, IStorage::TYPE_SAVE))
++			else if(FileExists)
+ 			{
+-				char aMessage[128 + IO_MAX_PATH_LENGTH];
+-				str_format(aMessage, sizeof(aMessage), Localize("File '%s' already exists, do you want to overwrite it?"), m_DemoRenderInput.GetString());
++				char aMessage[256 + IO_MAX_PATH_LENGTH * 3];
++				if(NumVideoPaths == 3)
++					str_format(aMessage, sizeof(aMessage), Localize("Replace existing output files? %s / %s / %s"), aVideoPath[0], aVideoPath[1], aVideoPath[2]);
++				else if(NumVideoPaths == 2)
++					str_format(aMessage, sizeof(aMessage), Localize("Replace existing output files? %s / %s"), aVideoPath[0], aVideoPath[1]);
++				else
++					str_format(aMessage, sizeof(aMessage), Localize("File '%s' already exists, do you want to overwrite it?"), aVideoPath[0]);
+ 				PopupConfirm(Localize("Replace video"), aMessage, Localize("Yes"), Localize("No"), &CMenus::PopupConfirmDemoReplaceVideo, POPUP_NONE, &CMenus::DefaultButtonCallback, POPUP_RENDER_DEMO);
+ 			}
+ 			else
+@@ -1859,7 +1795,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
+ 		Box.HSplitBottom(10.0f, &Box, nullptr);
+ 		Row.VSplitMid(&ShowChatCheckbox, &UseSoundsCheckbox, 20.0f);
+ 
+-		if(DoButton_CheckBox(&g_Config.m_ClVideoShowChat, Localize("Show chat"), g_Config.m_ClVideoShowChat, &ShowChatCheckbox))
++		if(!g_Config.m_ClVideoTeeLayer && DoButton_CheckBox(&g_Config.m_ClVideoShowChat, Localize("Show chat"), g_Config.m_ClVideoShowChat, &ShowChatCheckbox))
+ 			g_Config.m_ClVideoShowChat ^= 1;
+ 
+ 		if(DoButton_CheckBox(&g_Config.m_ClVideoSndEnable, Localize("Use sounds"), g_Config.m_ClVideoSndEnable, &UseSoundsCheckbox))
+@@ -1869,7 +1805,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
+ 		Box.HSplitBottom(20.0f, &Box, &Row);
+ 		Row.VSplitMid(&Row, &ShowHudButton, 20.0f);
+ 
+-		if(DoButton_CheckBox(&g_Config.m_ClVideoShowhud, Localize("Show ingame HUD"), g_Config.m_ClVideoShowhud, &ShowHudButton))
++		if(!g_Config.m_ClVideoTeeLayer && DoButton_CheckBox(&g_Config.m_ClVideoShowhud, Localize("Show ingame HUD"), g_Config.m_ClVideoShowhud, &ShowHudButton))
+ 			g_Config.m_ClVideoShowhud ^= 1;
+ 
+ 		// slowdown
+@@ -1910,6 +1846,144 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
+ 		Ui()->DoLabel(&Label, Localize("Video name:"), 12.8f, TEXTALIGN_ML);
+ 		Ui()->DoEditBox(&m_DemoRenderInput, &TextBox, 12.8f);
+ 
++		// Export settings
++		Box.HSplitBottom(8.0f, &Box, nullptr);
++		CUIRect Folder, Pick, Reset;
++		Box.HSplitBottom(20.f, &Box, &Folder);
++		Box.HSplitBottom(4.f, &Box, nullptr);
++		Folder.VSplitLeft(145.f, &Pick, &Folder);
++		Folder.VSplitLeft(10.f, nullptr, &Folder);
++		Folder.VSplitRight(60.f, &Folder, &Reset);
++		static CButtonContainer s_Pick, s_ResetDirectory;
++		if(DoButton_Menu(&s_Pick, Localize("Output folder"), 0, &Pick))
++			PickRenderDirectory(aDirectory);
++		if(DoButton_Menu(&s_ResetDirectory, Localize("Reset"), 0, &Reset))
++			g_Config.m_ClVideoDirectory[0] = 0;
++		SLabelProperties PathProps;
++		PathProps.m_MaxWidth = Folder.w - 6.f;
++		PathProps.m_EllipsisAtEnd = true;
++		Ui()->DoLabel(&Folder, aDirectory, 11.f, TEXTALIGN_ML, PathProps);
++		Ui()->DoToolTip(&s_Pick, &Pick, aDirectory);
++		CUIRect FpsRow, FpsLabel;
++		Box.HSplitBottom(22.0f, &Box, &FpsRow);
++		FpsRow.VSplitLeft(105.0f, &FpsLabel, &FpsRow);
++		char aFps[32];
++		str_format(aFps, sizeof(aFps), "FPS: %d", g_Config.m_ClVideoRecorderFPS);
++		Ui()->DoLabel(&FpsLabel, aFps, 12.0f, TEXTALIGN_ML);
++		static constexpr int s_aRates[] = {30, 60, 120, 240};
++		static CButtonContainer s_aRateButtons[std::size(s_aRates)];
++		for(size_t i = 0; i < std::size(s_aRates); ++i)
++		{
++			CUIRect Rate;
++			FpsRow.VSplitLeft(52.0f, &Rate, &FpsRow);
++			Rate.VMargin(2.0f, &Rate);
++			str_format(aFps, sizeof(aFps), "%d", s_aRates[i]);
++			if(DoButton_Menu(&s_aRateButtons[i], aFps, g_Config.m_ClVideoRecorderFPS == s_aRates[i], &Rate))
++				g_Config.m_ClVideoRecorderFPS = s_aRates[i];
++		}
++
++		CUIRect SizeRow, SizeLabel, ZoomRow, Note;
++		Box.HSplitBottom(5.0f, &Box, nullptr);
++		Box.HSplitBottom(22.0f, &Box, &SizeRow);
++		SizeRow.VSplitLeft(105.0f, &SizeLabel, &SizeRow);
++		Ui()->DoLabel(&SizeLabel, Localize("Export resolution"), 12.0f, TEXTALIGN_ML);
++		const char *apSizes[] = {Localize("Window size"), "Full HD", "2K QHD", "4K UHD"};
++		static CButtonContainer s_aSizes[std::size(apSizes)];
++		const float SizeButtonWidth = SizeRow.w / std::size(apSizes);
++		for(int i = 0; i < (int)std::size(apSizes); ++i)
++		{
++			CUIRect Size;
++			SizeRow.VSplitLeft(SizeButtonWidth, &Size, &SizeRow);
++			Size.VMargin(2.0f, &Size);
++			if(DoButton_Menu(&s_aSizes[i], apSizes[i], g_Config.m_ClVideoResolution == i, &Size))
++				g_Config.m_ClVideoResolution = i;
++		}
++		Box.HSplitBottom(5.0f, &Box, nullptr);
++		Box.HSplitBottom(22.0f, &Box, &ZoomRow);
++		Ui()->DoScrollbarOption(&g_Config.m_ClVideoMagnification, &g_Config.m_ClVideoMagnification, &ZoomRow, Localize("Camera magnification"), 1, 32, &CUi::ms_LinearScrollbarScale, 0u, "x");
++		Box.HSplitBottom(17.0f, &Box, &Note);
++		int Width = Graphics()->ScreenWidth(), Height = Graphics()->ScreenHeight();
++		VideoDimensions(g_Config.m_ClVideoResolution, Width, Height);
++		static CButtonContainer s_aLayerIds[8];
++		Box.HSplitBottom(8.0f, &Box, nullptr);
++		CUIRect LayerRow, LayerLabel;
++		Box.HSplitBottom(22.0f, &Box, &LayerRow);
++		LayerRow.VSplitLeft(155.0f, &LayerLabel, &LayerRow);
++		Ui()->DoLabel(&LayerLabel, Localize("Export layers:"), 12.0f, TEXTALIGN_ML);
++		const char *apModes[] = {Localize("Full scene (MP4)"), Localize("Background only"), Localize("Map only"),
++			Localize("Tee only"), Localize("Tee + map"), Localize("Background + map + tee"), Localize("Tee + background")};
++		constexpr int aModes[] = {0, 4, 5, 1, 6, 7, 2};
++		constexpr int aIndex[] = {0, 3, 6, 6, 1, 2, 4, 5, 1, 5};
++		static CUi::SDropDownState s_Mode;
++		static CScrollRegion s_Scroll;
++		s_Mode.m_SelectionPopupContext.m_pScrollRegion = &s_Scroll;
++		const int OldIndex = aIndex[g_Config.m_ClVideoTeeLayer];
++		const int Index = Ui()->DoDropDown(&LayerRow, OldIndex, apModes, std::size(apModes), s_Mode);
++		if(Index >= 0 && Index < (int)std::size(aModes) && Index != OldIndex)
++			g_Config.m_ClVideoTeeLayer = aModes[Index];
++		const CVideoLayers Output{g_Config.m_ClVideoTeeLayer};
++		char aFormat[128];
++		str_format(aFormat, sizeof(aFormat), "%d x %d   /   %s%s", Width, Height,
++			Output.Mp4() ? (g_Config.m_ClVideoHevc ? "HEVC Main 10" : "H.264") : "ProRes 4444 MOV",
++			Output.Pair() && Output.Mp4() ? " + ProRes 4444 MOV" : "");
++		Ui()->DoLabel(&Note, aFormat, 11.0f, TEXTALIGN_ML);
++		Box.HSplitBottom(5.f, &Box, nullptr);
++		if(Output.Map() || Output.Tee() || !Output.Mp4())
++		{
++			CUIRect Quality;
++			Box.HSplitBottom(22.0f, &Box, &Quality);
++			if(DoButton_CheckBox(&g_Config.m_ClVideoMaxQuality, Localize("Maximum ProRes 4444 quality"), g_Config.m_ClVideoMaxQuality, &Quality))
++				g_Config.m_ClVideoMaxQuality ^= 1;
++		}
++		if(Output.Tee())
++		{
++			CUIRect GreenRow, GreenLabel, AlphaBox, GreenBox;
++			Box.HSplitBottom(22.0f, &Box, &GreenRow);
++			GreenRow.VSplitLeft(155.0f, &GreenLabel, &GreenRow);
++			Ui()->DoLabel(&GreenLabel, Localize("Tee background:"), 12.0f, TEXTALIGN_ML);
++			GreenRow.VSplitMid(&AlphaBox, &GreenBox, 10.0f);
++			if(DoButton_CheckBox(&s_aLayerIds[3], Localize("Alpha channel"), !g_Config.m_ClVideoTeeGreen, &AlphaBox))
++				g_Config.m_ClVideoTeeGreen = 0;
++			if(DoButton_CheckBox(&s_aLayerIds[4], Localize("Green"), g_Config.m_ClVideoTeeGreen, &GreenBox))
++				g_Config.m_ClVideoTeeGreen = 1;
++		}
++		if(Output.Background())
++		{
++			CUIRect CompactRow;
++			Box.HSplitBottom(22.0f, &Box, &CompactRow);
++			if(DoButton_CheckBox(&s_aLayerIds[7], Localize("Save background as MP4 instead of ProRes"), Output.Mp4(), &CompactRow))
++				g_Config.m_ClVideoTeeLayer = Output.Triple() ? (Output.Mp4() ? 7 : 9) :
++					Output.Pair() ? (Output.Mp4() ? 2 : 3) : (Output.Mp4() ? 4 : 8);
++		}
++		if(Output.Mp4())
++		{
++			CUIRect CodecRow, CodecLabel, H264Box, HevcBox, CrfRow, CrfLabel, MinusButton, CrfValue, PlusButton;
++			Box.HSplitBottom(22.0f, &Box, &CodecRow);
++			CodecRow.VSplitLeft(105.0f, &CodecLabel, &CodecRow);
++			Ui()->DoLabel(&CodecLabel, Localize("MP4 codec:"), 12.0f, TEXTALIGN_ML);
++			CodecRow.VSplitMid(&H264Box, &HevcBox, 8.0f);
++			if(DoButton_CheckBox(&s_aLayerIds[5], Localize("H.264"), !g_Config.m_ClVideoHevc, &H264Box))
++				g_Config.m_ClVideoHevc = 0;
++			if(DoButton_CheckBox(&s_aLayerIds[6], Localize("HEVC (H.265 10-bit)"), g_Config.m_ClVideoHevc, &HevcBox))
++				g_Config.m_ClVideoHevc = 1;
++			Box.HSplitBottom(22.0f, &Box, &CrfRow);
++			CrfRow.VSplitLeft(105.0f, &CrfLabel, &CrfRow);
++			Ui()->DoLabel(&CrfLabel, Localize("CRF (lower is better):"), 10.0f, TEXTALIGN_ML);
++			CrfRow.VSplitLeft(24.0f, &MinusButton, &CrfRow);
++			CrfRow.VSplitLeft(8.0f, nullptr, &CrfRow);
++			CrfRow.VSplitLeft(36.0f, &CrfValue, &CrfRow);
++			CrfRow.VSplitLeft(8.0f, nullptr, &CrfRow);
++			CrfRow.VSplitLeft(24.0f, &PlusButton, nullptr);
++			static CButtonContainer s_CrfMinusButton, s_CrfPlusButton;
++			if(DoButton_Menu(&s_CrfMinusButton, "-", 0, &MinusButton))
++				g_Config.m_ClVideoX264Crf = std::max(0, g_Config.m_ClVideoX264Crf - 1);
++			if(DoButton_Menu(&s_CrfPlusButton, "+", 0, &PlusButton))
++				g_Config.m_ClVideoX264Crf = std::min(51, g_Config.m_ClVideoX264Crf + 1);
++			char aCrf[16];
++			str_format(aCrf, sizeof(aCrf), "%d", g_Config.m_ClVideoX264Crf);
++			Ui()->DoLabel(&CrfValue, aCrf, 12.0f, TEXTALIGN_MC);
++		}
++
+ 		// Warn about disconnect if online
+ 		if(Client()->State() == IClient::STATE_ONLINE)
+ 		{
+@@ -1926,8 +2000,14 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
+ 
+ 		char aFilePath[IO_MAX_PATH_LENGTH];
+ 		char aSaveFolder[IO_MAX_PATH_LENGTH];
+-		Storage()->GetCompletePath(IStorage::TYPE_SAVE, "videos", aSaveFolder, sizeof(aSaveFolder));
+-		str_format(aFilePath, sizeof(aFilePath), "%s/%s.mp4", aSaveFolder, m_DemoRenderInput.GetString());
++		GetRenderDirectory(Storage(), aSaveFolder);
++		char aBaseName[IO_MAX_PATH_LENGTH];
++		str_copy(aBaseName, m_DemoRenderInput.GetString());
++		if(str_endswith_nocase(aBaseName, ".mp4") || str_endswith_nocase(aBaseName, ".mov"))
++			fs_split_file_extension(m_DemoRenderInput.GetString(), aBaseName, sizeof(aBaseName));
++		const CVideoLayers Output{g_Config.m_ClVideoTeeLayer};
++		const char *pSuffix = Output.Suffix(0);
++		str_format(aFilePath, sizeof(aFilePath), "%s/%s%s", aSaveFolder, aBaseName, pSuffix);
+ 
+ 		Box.HSplitBottom(20.f, &Box, &Part);
+ 		Box.HSplitBottom(24.f, &Box, &Part);
+@@ -1954,7 +2034,10 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
+ 		Box.HSplitBottom(160.f, &Box, &Part);
+ 		Part.VMargin(20.0f, &Part);
+ 
+-		str_format(aBuf, sizeof(aBuf), Localize("Video was saved to '%s'"), aFilePath);
++		if(Output.Pair())
++			str_format(aBuf, sizeof(aBuf), Localize("Layers saved in '%s'"), aSaveFolder);
++		else
++			str_format(aBuf, sizeof(aBuf), Localize("Video was saved to '%s'"), aFilePath);
+ 
+ 		SLabelProperties MessageProps;
+ 		MessageProps.m_MaxWidth = (int)Part.w;
+@@ -2523,6 +2606,8 @@ void CMenus::PopupConfirmDemoReplaceVideo()
+ 	str_format(aBuf, sizeof(aBuf), "%s/%s.demo", m_aCurrentDemoFolder, m_aCurrentDemoSelectionName);
+ 	char aVideoName[IO_MAX_PATH_LENGTH];
+ 	str_copy(aVideoName, m_DemoRenderInput.GetString());
++	if(str_endswith_nocase(aVideoName, ".mp4") || str_endswith_nocase(aVideoName, ".mov"))
++		fs_split_file_extension(m_DemoRenderInput.GetString(), aVideoName, sizeof(aVideoName));
+ 	const char *pError = Client()->DemoPlayer_Render(aBuf, m_DemolistStorageType, aVideoName, m_Speed, m_StartPaused);
+ 	// bestclient
+ 	if(!pError)
+@@ -2904,6 +2989,8 @@ const CMenus::CMenuImage *CMenus::FindMenuImage(const char *pName)
+ void CMenus::SetMenuPage(int NewPage)
+ {
+ 	const int OldPage = m_MenuPage;
++	if(NewPage >= PAGE_INTERNET && NewPage <= PAGE_FAVORITE_COMMUNITY_5)
++		NewPage = PAGE_DEMOS;
+ 	m_MenuPage = NewPage;
+ 	if(NewPage >= PAGE_INTERNET && NewPage <= PAGE_FAVORITE_COMMUNITY_5)
+ 	{
+diff --git a/src/game/client/components/menus_demo.cpp b/src/game/client/components/menus_demo.cpp
+index c228f6262f7d431a1a8f6b2e19819a999a754059..60192b1754825eb5a89782eb813a2b627b8ea3a9 100644
+--- a/src/game/client/components/menus_demo.cpp
++++ b/src/game/client/components/menus_demo.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "maplayers.h"
+ #include "menus.h"
++#include "demo_camera_track.h"
+ 
+ #include <base/fs.h>
+ #include <base/hash.h>
+@@ -326,7 +327,17 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
+ 
+ 	// bestclient
+ 	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
++	{
++		// Treat the expanded keyframe editor as part of the player controls
++		// so a click cannot also select a character behind the panel.
++		if(CDemoCameraTrack::Get().m_Open && !VideoRendering && !pInfo->m_LiveDemo)
++		{
++			if(DemoControlsProbe.y >= 146.f)
++				DemoControlsProbe.y -= 146.f;
++			DemoControlsProbe.h += 146.f;
++		}
+ 		GameClient()->m_DemoTeeEditor.UpdateSelection(GameClient(), DemoControlsProbe);
++	}
+ 	// bestclient
+ 
+ 	if(!m_MenuActive)
+@@ -498,6 +509,17 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
+ 			Graphics()->QuadsEnd();
+ 		}
+ 
++		if(!VideoRendering && !pInfo->m_LiveDemo && TotalTicks > 0)
++		{
++			const auto &Track = CDemoCameraTrack::Get();
++			for(const auto &K : Track.m_vKeys)
++			{
++				const float X = SeekBar.x + Rounding + (SeekBar.w - 2 * Rounding) * K.m_Tick / TotalTicks;
++				CUIRect Marker{X - 1.5f, SeekBar.y, 3.f, 6.f};
++				Marker.Draw(ColorRGBA(1.f, 0.72f, 0.2f, Track.m_Enabled ? 1.f : 0.45f), IGraphics::CORNER_ALL, 1.f);
++			}
++		}
++
+ 		// draw time
+ 		char aCurrentTime[32];
+ 		str_time((int64_t)CurrentTick / Client()->GameTickSpeed() * 100, ETimeFormat::HOURS, aCurrentTime, sizeof(aCurrentTime));
+@@ -817,6 +839,10 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
+ 	}
+ 
+ 	// demo name
++	if(!VideoRendering && !pInfo->m_LiveDemo && TotalTicks > 0 && m_DemoPlayerState == DEMOPLAYER_NONE && !Ui()->IsPopupOpen())
++	{
++#include "demo_camera_panel.inc"
++	}
+ 	char aDemoName[IO_MAX_PATH_LENGTH];
+ 	DemoPlayer()->GetDemoName(aDemoName, sizeof(aDemoName));
+ 	char aBuf[IO_MAX_PATH_LENGTH + 128];
+diff --git a/src/game/client/components/menus_settings.cpp b/src/game/client/components/menus_settings.cpp
+index 7056a622383e34acee0d1b736d9051d9836a7e2a..0a6fa1341585a5fe504dcd9a7b963b6f783a6567 100644
+--- a/src/game/client/components/menus_settings.cpp
++++ b/src/game/client/components/menus_settings.cpp
+@@ -87,7 +87,7 @@ void CMenus::RenderSettings(CUIRect MainView)
+ {
+ 	// bestclient
+ 	if(m_AssetsEditorState.m_Open)
+-		SDL_ShowCursor(SDL_ENABLE);
++		SDL_ShowCursor(SDL_DISABLE);
+ 	if(m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide >= 0 && !Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+ 		m_AssetsEditorState.m_ExploreSide = -1;
+ 	if(m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide < 0 && g_Config.m_UiSettingsPage == SETTINGS_ASSETS)
+diff --git a/src/game/client/components/menus_settings_ddnet.cpp b/src/game/client/components/menus_settings_ddnet.cpp
+index 64d00f398e4e504f0a571c2223c34859f7bc5fab..e4004773725ce72e716da731747931394f02bf0c 100644
+--- a/src/game/client/components/menus_settings_ddnet.cpp
++++ b/src/game/client/components/menus_settings_ddnet.cpp
+@@ -98,7 +98,7 @@ void CMenus::RenderSettingsDDNet(CUIRect MainView)
+ 
+ 	// gameplay
+ 	CUIRect Gameplay;
+-	MainView.HSplitTop(190.0f, &Gameplay, &MainView);
++	MainView.HSplitTop(200.0f, &Gameplay, &MainView);
+ 	Gameplay.HSplitTop(30.0f, &Label, &Gameplay);
+ 	Ui()->DoLabel(&Label, Localize("Gameplay"), 20.0f, TEXTALIGN_ML);
+ 	Gameplay.HSplitTop(5.0f, nullptr, &Gameplay);
+@@ -144,8 +144,10 @@ void CMenus::RenderSettingsDDNet(CUIRect MainView)
+ 	Ui()->DoToolTip(&g_Config.m_ClShowQuads, &Button, Localize("Quads are used for background decoration"));
+ 
+ 	Left.HSplitTop(20.0f, &Button, &Left);
+-	if(Ui()->DoScrollbarOption(&g_Config.m_ClDefaultZoom, &g_Config.m_ClDefaultZoom, &Button, Localize("Default zoom"), 0, 20))
++	if(Ui()->DoScrollbarOption(&g_Config.m_ClDefaultZoom, &g_Config.m_ClDefaultZoom, &Button, Localize("Default zoom"), -13, 34))
+ 		GameClient()->m_Camera.SetZoom(CCamera::ZoomStepsToValue(g_Config.m_ClDefaultZoom - 10), g_Config.m_ClSmoothZoomTime, true);
++	Left.HSplitTop(20.0f, &Button, &Left);
++	Ui()->DoScrollbarOption(&g_Config.m_ClSmoothZoomTime, &g_Config.m_ClSmoothZoomTime, &Button, Localize("Smooth zoom"), 0, 5000, &CUi::ms_LinearScrollbarScale, 0u, " ms");
+ 
+ 	Left.HSplitTop(20.0f, &Button, &Left); // bestclient
+ 	Ui()->DoScrollbarOption(&g_Config.m_ClMouseMaxDistance, &g_Config.m_ClMouseMaxDistance, &Button, Localize("Mouse max distance"), 1, 1000); // bestclient
+diff --git a/src/game/client/components/menus_settings_graphics.cpp b/src/game/client/components/menus_settings_graphics.cpp
+index 7ab6a2653e29eac4afc1ee64690324de0dd2d130..89230dc16f8c7d405cb103a6da2d2452800753e6 100644
+--- a/src/game/client/components/menus_settings_graphics.cpp
++++ b/src/game/client/components/menus_settings_graphics.cpp
+@@ -110,27 +110,19 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
+ 	CUIRect WindowModeDropDown;
+ 	MainView.HSplitTop(20.0f, &WindowModeDropDown, &MainView);
+ 
+-	const char *apWindowModes[] = {Localize("Windowed"), Localize("Windowed borderless"), Localize("Windowed fullscreen"), Localize("Desktop fullscreen"), Localize("Fullscreen")};
++	const char *apWindowModes[] = {Localize("Windowed"), Localize("Work area without borders"), Localize("Borderless monitor")};
+ 	static const int s_NumWindowMode = std::size(apWindowModes);
+ 
+-	const int OldWindowMode = (g_Config.m_GfxFullscreen ? (g_Config.m_GfxFullscreen == 1 ? 4 : (g_Config.m_GfxFullscreen == 2 ? 3 : 2)) : (g_Config.m_GfxBorderless ? 1 : 0));
++	const int OldWindowMode = g_Config.m_ClRenderWindow;
+ 
+ 	static CUi::SDropDownState s_WindowModeDropDownState;
+ 	static CScrollRegion s_WindowModeDropDownScrollRegion;
+ 	s_WindowModeDropDownState.m_SelectionPopupContext.m_pScrollRegion = &s_WindowModeDropDownScrollRegion;
+ 	const int NewWindowMode = Ui()->DoDropDown(&WindowModeDropDown, OldWindowMode, apWindowModes, s_NumWindowMode, s_WindowModeDropDownState);
+-	if(OldWindowMode != NewWindowMode)
++	if(OldWindowMode != NewWindowMode && NewWindowMode >= 0 && NewWindowMode < s_NumWindowMode)
+ 	{
+-		if(NewWindowMode == 0)
+-			Graphics()->SetWindowParams(0, false);
+-		else if(NewWindowMode == 1)
+-			Graphics()->SetWindowParams(0, true);
+-		else if(NewWindowMode == 2)
+-			Graphics()->SetWindowParams(3, false);
+-		else if(NewWindowMode == 3)
+-			Graphics()->SetWindowParams(2, false);
+-		else if(NewWindowMode == 4)
+-			Graphics()->SetWindowParams(1, false);
++		g_Config.m_ClRenderWindow = NewWindowMode;
++		Graphics()->SetWindowParams(NewWindowMode == 2 ? 5 : NewWindowMode == 1 ? 4 : 0, false);
+ 	}
+ 
+ 	if(Graphics()->GetNumScreens() > 1)
+diff --git a/src/game/client/components/menus_start.cpp b/src/game/client/components/menus_start.cpp
+index 0b41f9a63072cd3e181076f1907777e2a3f3d40d..640c01e90c143fb9acd2a0ee49ab75d29464167f 100644
+--- a/src/game/client/components/menus_start.cpp
++++ b/src/game/client/components/menus_start.cpp
+@@ -2,7 +2,6 @@
+ /* If you are missing that file, acquire a complete release at teeworlds.com.                */
+ #include "menus_start.h"
+ 
+-#include <engine/client/updater.h>
+ #include <engine/font_icons.h>
+ #include <engine/graphics.h>
+ #include <engine/keys.h>
+@@ -63,16 +62,6 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
+ 	if(GameClient()->m_Menus.DoButton_Menu(&s_TelegramButton, BcLocalize("Telegram"), 0, &Button, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f))) // bestclient
+ 		Client()->ViewLink("https://t.me/bestddnet");
+ 
+-	ExtMenu.HSplitBottom(5.0f, &ExtMenu, nullptr);
+-	ExtMenu.HSplitBottom(20.0f, &ExtMenu, &Button);
+-	static CButtonContainer s_CheckUpdateButton;
+-	if(GameClient()->m_Menus.DoButton_Menu(&s_CheckUpdateButton, BcLocalize("Check update"), 0, &Button, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f))) // bestclient
+-	{
+-#if defined(CONF_AUTOUPDATE)
+-		Updater()->CheckForUpdate();
+-#endif
+-	}
+-
+ 	// bestclient
+ 	ExtMenu.HSplitBottom(5.0f, &ExtMenu, nullptr);
+ 	ExtMenu.HSplitBottom(20.0f, &ExtMenu, &Button);
+@@ -87,7 +76,7 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
+ 	constexpr float LogoGap = 30.0f;
+ 	constexpr float ButtonH = 40.0f;
+ 	constexpr float ButtonGap = 5.0f;
+-	constexpr int MenuButtonCount = 5;
++	constexpr int MenuButtonCount = 2;
+ 	const float ButtonsH = MenuButtonCount * ButtonH + (MenuButtonCount - 1) * ButtonGap;
+ 	const float TotalBlockH = LogoH + LogoGap + ButtonsH;
+ 
+@@ -127,158 +116,18 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
+ 
+ 	{
+ 		const CUIRect ScaledButton = ScaledButtonRect(0); // bestclient
+-		static CButtonContainer s_PlayButton;
+-		if((GameClient()->m_Menus.DoButton_MenuEx(&s_PlayButton, Localize("Play", "Start menu"), 0, &ScaledButton, BUTTONFLAG_LEFT, g_Config.m_ClShowStartMenuImages ? "play_game" : nullptr, IGraphics::CORNER_ALL, Rounding, 0.5f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), true) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || CheckHotKey(KEY_P)))
+-			NewPage = g_Config.m_UiPage >= CMenus::PAGE_INTERNET && g_Config.m_UiPage <= CMenus::PAGE_FAVORITE_COMMUNITY_5 ? g_Config.m_UiPage : CMenus::PAGE_INTERNET;
+-		// bestclient
+-		GameClient()->m_BestClient.RenderSeasonalButtonSnow(ScaledButton);
+-		// bestclient
+-	}
+-
+-	{
+-		const CUIRect ScaledButton = ScaledButtonRect(1); // bestclient
+ 		static CButtonContainer s_DemoButton;
+ 		if((GameClient()->m_Menus.DoButton_MenuEx(&s_DemoButton, Localize("Demos"), 0, &ScaledButton, BUTTONFLAG_LEFT, g_Config.m_ClShowStartMenuImages ? "demos" : nullptr, IGraphics::CORNER_ALL, Rounding, 0.5f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), true) || CheckHotKey(KEY_D)))
+ 			NewPage = CMenus::PAGE_DEMOS;
+ 	}
+ 
+ 	{
+-		const CUIRect ScaledButton = ScaledButtonRect(2); // bestclient
+-		static CButtonContainer s_MapEditorButton;
+-		if((GameClient()->m_Menus.DoButton_MenuEx(&s_MapEditorButton, Localize("Editor"), 0, &ScaledButton, BUTTONFLAG_LEFT, g_Config.m_ClShowStartMenuImages ? "editor" : nullptr, IGraphics::CORNER_ALL, Rounding, 0.5f, GameClient()->Editor()->HasUnsavedData() ? ColorRGBA(0.0f, 1.0f, 0.0f, 0.25f) : ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), true) || CheckHotKey(KEY_E)))
+-		{
+-			g_Config.m_ClEditor = 1;
+-			Input()->MouseModeRelative();
+-		}
+-
+-		// bestclient
+-		// "MULTIMAPPING" badge in the editor button's top-left corner
+-		{
+-			CUIRect Badge = ScaledButton;
+-			Badge.VSplitLeft(90.0f, &Badge, nullptr);
+-			Badge.HSplitTop(16.0f, &Badge, nullptr);
+-			Badge.Margin(3.0f, &Badge);
+-			Graphics()->DrawRect4(Badge.x, Badge.y, Badge.w, Badge.h,
+-				ColorRGBA(0.62f, 0.28f, 0.95f, 1.0f), ColorRGBA(0.42f, 0.10f, 0.78f, 1.0f),
+-				ColorRGBA(0.62f, 0.28f, 0.95f, 1.0f), ColorRGBA(0.42f, 0.10f, 0.78f, 1.0f),
+-				IGraphics::CORNER_ALL, 4.0f);
+-			Ui()->DoLabel(&Badge, "MULTIMAPPING", 8.0f, TEXTALIGN_MC);
+-		}
+-		// bestclient
+-	}
+-
+-	{
+-		const CUIRect ScaledButton = ScaledButtonRect(3); // bestclient
+-		static CButtonContainer s_LocalServerButton;
+-		const bool LocalServerRunning = GameClient()->m_LocalServer.IsServerRunning();
+-		if((GameClient()->m_Menus.DoButton_MenuEx(&s_LocalServerButton, LocalServerRunning ? Localize("Stop server") : Localize("Run server"), 0, &ScaledButton, BUTTONFLAG_LEFT, g_Config.m_ClShowStartMenuImages ? "local_server" : nullptr, IGraphics::CORNER_ALL, Rounding, 0.5f, LocalServerRunning ? ColorRGBA(0.0f, 1.0f, 0.0f, 0.25f) : ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), true) || (CheckHotKey(KEY_R) && Input()->KeyPress(KEY_R))))
+-		{
+-			if(LocalServerRunning)
+-				GameClient()->m_LocalServer.KillServer();
+-			else
+-				GameClient()->m_LocalServer.RunServer({});
+-		}
+-	}
+-
+-	const CUIRect SettingsButton = aMenuButtons[4];
+-	{
+-		const CUIRect ScaledButton = ScaledButtonRect(4); // bestclient
++		const CUIRect ScaledButton = ScaledButtonRect(1); // bestclient
+ 		static CButtonContainer s_SettingsButton;
+ 		if(GameClient()->m_Menus.DoButton_MenuEx(&s_SettingsButton, Localize("Settings"), 0, &ScaledButton, BUTTONFLAG_LEFT, g_Config.m_ClShowStartMenuImages ? "settings" : nullptr, IGraphics::CORNER_ALL, Rounding, 0.5f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), true) || CheckHotKey(KEY_S))
+ 			NewPage = CMenus::PAGE_SETTINGS;
+ 	}
+ 
+-#if defined(CONF_AUTOUPDATE)
+-	{
+-		char aUpdateBuf[128] = "";
+-		const IUpdater::EUpdaterState State = Updater()->GetCurrentState();
+-		const bool NeedUpdate = Updater()->GetLatestVersionString()[0] != '\0';
+-		const bool ShowDownloadButton = State == IUpdater::VERSION_AVAILABLE;
+-		const bool ShowRetryButton = NeedUpdate && State == IUpdater::FAIL;
+-		const bool ShowRestartButton = State == IUpdater::NEED_RESTART;
+-		const bool ShowUpdateProgress = State == IUpdater::DOWNLOADING;
+-
+-		if(ShowDownloadButton || ShowRetryButton || ShowRestartButton || ShowUpdateProgress)
+-		{
+-			CUIRect UpdateRow = SettingsButton;
+-			UpdateRow.y += SettingsButton.h + ButtonGap;
+-			UpdateRow.h = 22.0f;
+-
+-			// bestclient
+-			CUIRect UpdateLabel, UpdateButton, ChangelogButton{};
+-			const bool ShowChangelogButton = ShowDownloadButton || ShowRetryButton;
+-			if(ShowChangelogButton)
+-			{
+-				const float ButtonFont = 14.0f;
+-				const float DownloadW = std::max(90.0f, TextRender()->TextWidth(ButtonFont, Localize("Download")) + 16.0f);
+-				const float ChangelogW = std::max(90.0f, TextRender()->TextWidth(ButtonFont, BcLocalize("Changelog")) + 16.0f);
+-				UpdateRow.VSplitRight(DownloadW, &UpdateRow, &UpdateButton);
+-				UpdateRow.VSplitRight(6.0f, &UpdateRow, nullptr);
+-				UpdateRow.VSplitRight(ChangelogW, &UpdateLabel, &ChangelogButton);
+-			}
+-			else
+-			{
+-				UpdateRow.VSplitRight(120.0f, &UpdateLabel, &UpdateButton);
+-			}
+-			// bestclient
+-			UpdateLabel.VSplitRight(10.0f, &UpdateLabel, nullptr);
+-
+-			if(ShowDownloadButton)
+-			{
+-				str_format(aUpdateBuf, sizeof(aUpdateBuf), Localize("BestClient %s is out!"), Updater()->GetLatestVersionString());
+-				TextRender()->TextColor(1.0f, 0.4f, 0.4f, 1.0f);
+-			}
+-			else if(ShowUpdateProgress)
+-			{
+-				if(State == IUpdater::GETTING_MANIFEST)
+-					str_copy(aUpdateBuf, Localize("Preparing update..."));
+-				else
+-					str_format(aUpdateBuf, sizeof(aUpdateBuf), Localize("Downloading %d%%"), Updater()->GetCurrentPercent());
+-			}
+-			else if(ShowRetryButton)
+-			{
+-				str_copy(aUpdateBuf, Localize("Update failed"));
+-				TextRender()->TextColor(1.0f, 0.4f, 0.4f, 1.0f);
+-			}
+-			else if(ShowRestartButton)
+-			{
+-				str_copy(aUpdateBuf, Localize("Update downloaded"));
+-				TextRender()->TextColor(0.7f, 1.0f, 0.7f, 1.0f);
+-			}
+-
+-			Ui()->DoLabel(&UpdateLabel, aUpdateBuf, 14.0f, TEXTALIGN_ML);
+-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+-
+-			if(ShowDownloadButton || ShowRetryButton)
+-			{
+-				static CButtonContainer s_MenuUpdateDownload;
+-				if(GameClient()->m_Menus.DoButton_Menu(&s_MenuUpdateDownload, Localize("Download"), 0, &UpdateButton, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f)))
+-					Updater()->InitiateUpdate();
+-				// bestclient
+-				static CButtonContainer s_MenuUpdateChangelog;
+-				if(GameClient()->m_Menus.DoButton_Menu(&s_MenuUpdateChangelog, BcLocalize("Changelog"), 0, &ChangelogButton, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f)))
+-					NewPage = CMenus::PAGE_CHANGELOG;
+-				// bestclient
+-			}
+-			else if(ShowRestartButton)
+-			{
+-				static CButtonContainer s_MenuUpdateRestart;
+-#if defined(CONF_PLATFORM_ANDROID)
+-				const char *pRestartButtonLabel = Localize("Install");
+-#else
+-				const char *pRestartButtonLabel = Localize("Restart");
+-#endif
+-				if(GameClient()->m_Menus.DoButton_Menu(&s_MenuUpdateRestart, pRestartButtonLabel, 0, &UpdateButton, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f)))
+-					Updater()->ApplyUpdateAndRestart();
+-			}
+-			else
+-			{
+-				Ui()->RenderProgressBar(UpdateButton, Updater()->GetCurrentPercent() / 100.0f);
+-			}
+-		}
+-	}
+-#endif
+-
+ 	{
+ 		CUIRect QuitArea;
+ 		MainView.VMargin(VMargin, &QuitArea);
+@@ -321,7 +170,7 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
+ 		char aBestClientBuf[64];
+ 		str_format(aDDNetBuf, sizeof(aDDNetBuf), "DDNet %s", GAME_RELEASE_VERSION);
+ 		str_format(aTClientBuf, sizeof(aTClientBuf), "TClient %s", TCLIENT_VERSION);
+-		str_format(aBestClientBuf, sizeof(aBestClientBuf), "BestClient %s", BESTCLIENT_VERSION);
++		str_format(aBestClientBuf, sizeof(aBestClientBuf), "DDRender · BestClient %s", BESTCLIENT_VERSION);
+ 		Ui()->DoLabel(&VersionLine1, aDDNetBuf, 14.0f, TEXTALIGN_MR);
+ 		Ui()->DoLabel(&VersionLine2, aTClientBuf, 14.0f, TEXTALIGN_MR);
+ 		Ui()->DoLabel(&VersionLine3, aBestClientBuf, 14.0f, TEXTALIGN_MR);
+diff --git a/src/game/client/components/render_directory.inc b/src/game/client/components/render_directory.inc
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b42730dec426cc811957d2db9d6521b45011d41
+--- /dev/null
++++ b/src/game/client/components/render_directory.inc
+@@ -0,0 +1,18 @@
++#include <engine/shared/config.h>
++#include <engine/storage.h>
++#include <base/str.h>
++#include <base/windows.h>
++static void GetRenderDirectory(IStorage *pStorage, char (&aDirectory)[IO_MAX_PATH_LENGTH])
++{
++	if(g_Config.m_ClVideoDirectory[0])
++		str_copy(aDirectory, g_Config.m_ClVideoDirectory);
++	else
++		pStorage->GetCompletePath(IStorage::TYPE_SAVE, "videos", aDirectory, sizeof(aDirectory));
++}
++
++static void PickRenderDirectory(const char *pCurrent)
++{
++#if defined(CONF_FAMILY_WINDOWS)
++	windows_pick_directory(pCurrent, g_Config.m_ClVideoDirectory, sizeof(g_Config.m_ClVideoDirectory));
++#endif
++}
+diff --git a/src/game/client/components/skins.cpp b/src/game/client/components/skins.cpp
+index 140b60a6e2f69f8ef53b56074807f9fe5fc4410f..425938f06686766c30c049fc6a2225a53bcc507d 100644
+--- a/src/game/client/components/skins.cpp
++++ b/src/game/client/components/skins.cpp
+@@ -505,25 +505,52 @@ void CSkins::LoadSkinDirect(const char *pName)
+ 	pSkinContainer->SetState(pSkinContainer->DetermineInitialState());
+ 	const auto &[SkinIt, _] = m_Skins.insert({pSkinContainer->Name(), std::move(pSkinContainer)});
+ 
++	LoadSkinNow(SkinIt->second.get());
++}
++
++void CSkins::PrepareForExport(const char *pName)
++{
++	const auto *pFound = FindContainerOrNullptr(pName);
++	if(!pFound || (pFound->State() != CSkinContainer::EState::PENDING && pFound->State() != CSkinContainer::EState::LOADING))
++		return;
++	auto *pContainer = m_Skins.at(pFound->Name()).get();
++	if(pContainer->m_pLoadJob)
++	{
++		pContainer->m_pLoadJob->Abort();
++		pContainer->m_pLoadJob = nullptr;
++	}
++	LoadSkinNow(pContainer);
++	if(pContainer->State() == CSkinContainer::EState::LOADED)
++	{
++		m_Revision++;
++		GameClient()->OnSkinUpdate(pContainer->Name());
++	}
++}
++
++void CSkins::LoadSkinNow(CSkinContainer *pContainer)
++{
++	const bool Cached = pContainer->Type() == CSkinContainer::EType::CACHED ||
++		(pContainer->Type() == CSkinContainer::EType::DOWNLOAD && pContainer->m_CacheAvailable);
++	const char *pDirectory = Cached ? "downloadedskins" : "skins";
+ 	char aPath[IO_MAX_PATH_LENGTH];
+-	str_format(aPath, sizeof(aPath), "skins/%s.png", pName);
+-	CSkinLoadData DefaultSkinData;
+-	SkinIt->second->SetState(CSkinContainer::EState::LOADING);
+-	if(!Graphics()->LoadPng(DefaultSkinData.m_Info, aPath, SkinIt->second->StorageType()))
++	str_format(aPath, sizeof(aPath), "%s/%s.png", pDirectory, pContainer->Name());
++	CSkinLoadData Data;
++	pContainer->SetState(CSkinContainer::EState::LOADING);
++	if(!Graphics()->LoadPng(Data.m_Info, aPath, pContainer->StorageType()))
+ 	{
+-		log_error("skins", "Failed to load PNG of skin '%s' from '%s'", pName, aPath);
+-		SkinIt->second->SetState(CSkinContainer::EState::ERROR);
++		log_error("skins", "Failed to load PNG of skin '%s' from '%s'", pContainer->Name(), aPath);
++		pContainer->SetState(CSkinContainer::EState::ERROR);
+ 	}
+-	else if(LoadSkinData(pName, DefaultSkinData))
++	else if(LoadSkinData(pContainer->Name(), Data))
+ 	{
+-		LoadSkinFinish(SkinIt->second.get(), DefaultSkinData);
++		LoadSkinFinish(pContainer, Data);
+ 	}
+ 	else
+ 	{
+-		SkinIt->second->SetState(CSkinContainer::EState::ERROR);
++		pContainer->SetState(CSkinContainer::EState::ERROR);
+ 	}
+-	DefaultSkinData.m_Info.Free();
+-	DefaultSkinData.m_InfoGrayscale.Free();
++	Data.m_Info.Free();
++	Data.m_InfoGrayscale.Free();
+ }
+ 
+ void CSkins::OnConsoleInit()
+diff --git a/src/game/client/components/skins.h b/src/game/client/components/skins.h
+index a2769c59d82ba291daad39eeea4603fbf5fd461e..dbbf9562fbbae91a0972aff6f06aa2534c01a1d6 100644
+--- a/src/game/client/components/skins.h
++++ b/src/game/client/components/skins.h
+@@ -243,6 +243,7 @@ public:
+ 	void RefreshEventSkins();
+ 	void Refresh(TSkinLoadedCallback &&SkinLoadedCallback);
+ 	CSkinLoadingStats LoadingStats() const;
++	void PrepareForExport(const char *pName);
+ 	CSkinList &SkinList();
+ 	const std::vector<CSkinContainer *> &LocalSkinList();
+ 	const CSkin *FindLocalSkin(const char *pName);
+@@ -323,6 +324,7 @@ private:
+ 
+ 	bool LoadSkinData(const char *pName, CSkinLoadData &Data) const;
+ 	void LoadSkinFinish(CSkinContainer *pSkinContainer, const CSkinLoadData &Data);
++	void LoadSkinNow(CSkinContainer *pContainer);
+ 	void LoadSkinDirect(const char *pName);
+ 	const CSkinContainer *FindContainerImpl(const char *pName);
+ 	static int SkinScan(const char *pName, int IsDir, int StorageType, void *pUser);
+diff --git a/src/game/client/components/spectator.cpp b/src/game/client/components/spectator.cpp
+index 3defabc086a78eb9248a92d692992409dd0c5304..9610c60772ebdb1ff2bf40a5228d9241e25e23ee 100644
+--- a/src/game/client/components/spectator.cpp
++++ b/src/game/client/components/spectator.cpp
+@@ -190,7 +190,7 @@ bool CSpectator::OnInput(const IInput::CEvent &Event)
+ 		}
+ 	}
+ 
+-	if(GameClient()->m_Camera.SpectatingPlayer() && GameClient()->m_Camera.CanUseAutoSpecCamera())
++	if(!GameClient()->m_Menus.IsActive() && GameClient()->m_Camera.SpectatingPlayer() && GameClient()->m_Camera.CanUseAutoSpecCamera())
+ 	{
+ 		if(Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_MOUSE_2)
+ 		{
+diff --git a/src/game/client/gameclient.cpp b/src/game/client/gameclient.cpp
+index 4a6c11e328e42fddc0b3ffa77684315ef5697f99..de56be0abf13c9378ca28666eb68afa6201afc2c 100644
+--- a/src/game/client/gameclient.cpp
++++ b/src/game/client/gameclient.cpp
+@@ -2,6 +2,8 @@
+ /* If you are missing that file, acquire a complete release at teeworlds.com.                */
+ 
+ #include "gameclient.h"
++#include "components/demo_camera_track.h"
++#include <engine/shared/video.h>
+ 
+ #include "components/background.h"
+ #include "components/bestclient/inputs.h" // bestclient
+@@ -534,7 +536,7 @@ void CGameClient::OnInit()
+ 
+ 	// Aggressively try to grab window again since some Windows users report
+ 	// window not being focused after starting client.
+-	Graphics()->SetWindowGrab(true);
++	Graphics()->SetWindowGrab(false);
+ 
+ 	CChecksumData *pChecksum = Client()->ChecksumData();
+ 	pChecksum->m_SizeofGameClient = sizeof(*this);
+@@ -1010,6 +1012,60 @@ void CGameClient::OnRender()
+ 	const bool DynamicCameraActive = m_BestClient.DynamicCameraRotation().Active();
+ 	// bestclient
+ 
++	CLayerFrame *pFrame = nullptr;
++#if defined(CONF_VIDEORECORDER)
++	if(IVideo::Current() && IVideo::Current()->IsRecording())
++		pFrame = IVideo::Current()->LayerFrame();
++#endif
++	const float PreviewZoom = m_Camera.m_Zoom;
++	const vec2 PreviewCenter = m_Camera.m_Center;
++	auto &Track = CDemoCameraTrack::Get();
++	if(Client()->State() == IClient::STATE_DEMOPLAYBACK && !DemoPlayer()->BaseInfo()->m_LiveDemo)
++	{
++		Track.Load(Storage(), DemoPlayer());
++		const auto *pInfo = DemoPlayer()->BaseInfo();
++		if(!Track.m_Open || !m_Menus.IsActive())
++			Track.m_Dragging = false;
++		Track.m_Base = PreviewCenter;
++		Track.m_Time = std::max(0.f, (Client()->PrevGameTick(0) - pInfo->m_FirstTick) +
++			(Client()->GameTick(0) - Client()->PrevGameTick(0)) * Client()->IntraGameTick(0));
++		const int Tick = std::clamp(round_to_int(Track.m_Time), 0, std::max(0, pInfo->m_LastTick - pInfo->m_FirstTick));
++		if(!pInfo->m_Paused || pFrame || Track.m_Edit.m_Tick != Tick)
++			Track.m_Dirty = false;
++		if(!Track.m_Dirty)
++		{
++			Track.m_Edit = Track.m_vKeys.empty() ?
++				CDemoCameraTrack::CKey{Tick, Track.m_Map ? PreviewCenter : vec2(0, 0), 10.f + std::log(PreviewZoom) / std::log(CCamera::ZOOM_STEP), true} :
++				Track.Sample(Track.m_Time);
++			Track.m_Edit.m_Tick = Tick;
++		}
++		if(Track.m_Enabled && (Track.m_Dirty || !Track.m_vKeys.empty()))
++		{
++			m_Camera.m_Center = Track.m_Edit.m_Pos + (Track.m_Map ? vec2(0, 0) : PreviewCenter);
++			m_Camera.m_Zoom = CCamera::ZoomStepsToValue(Track.m_Edit.m_Scale - 10.f);
++		}
++	}
++	else
++		Track.m_aPath[0] = 0;
++#if defined(CONF_VIDEORECORDER)
++	if(pFrame)
++	{
++		CollectManagedTeeRenderInfos([this](const char *pName) { m_Skins.PrepareForExport(pName); });
++		m_Camera.m_Zoom /= pFrame->m_Magnification;
++	}
++#endif
++	const bool Separate = pFrame && !pFrame->m_Composite;
++	const auto RenderComponent = [&](CComponent *pComponent) {
++		if(Separate && pComponent == &m_Players)
++			Graphics()->LayerPass(IGraphics::ELayerPass::BEGIN_TEE, pFrame);
++		if(!Separate || (pComponent != &m_NamePlates && pComponent != &m_ChatBubbles && pComponent != &m_FlyingNamePlates &&
++			pComponent != &m_Items && pComponent != &m_Particles.m_RenderTrail && pComponent != &m_Particles.m_RenderTrailExtra))
++			pComponent->OnRender();
++		if(Separate && pComponent == &m_Players)
++			Graphics()->LayerPass(IGraphics::ELayerPass::END_TEE, pFrame);
++		if(Separate && pComponent == &m_MapLayersForeground)
++			Graphics()->LayerPass(IGraphics::ELayerPass::FINISH_FRAME, pFrame);
++	};
+ 	// render all systems
+ 	// bestclient
+ 	if(g_Config.m_BcProfiler || g_Config.m_Debug)
+@@ -1022,7 +1078,7 @@ void CGameClient::OnRender()
+ 			m_AspectRatio.PrepareComponent(pComponent);
+ 			if(DynamicCameraActive)
+ 				m_BestClient.PrepareDynamicCamera(pComponent);
+-			pComponent->OnRender();
++			RenderComponent(pComponent);
+ 			const int64_t TimeDelta = time_get_nanoseconds().count() - TimeStart;
+ 			bool MissingName = false;
+ 			if(g_Config.m_BcProfiler)
+@@ -1048,11 +1104,14 @@ void CGameClient::OnRender()
+ 			m_AspectRatio.PrepareComponent(pComponent);
+ 			if(DynamicCameraActive)
+ 				m_BestClient.PrepareDynamicCamera(pComponent);
+-			pComponent->OnRender();
++			RenderComponent(pComponent);
+ 		}
+ 	}
+ 	// bestclient
+ 
++	m_Camera.m_Zoom = PreviewZoom;
++	m_Camera.m_Center = PreviewCenter;
++
+ 	if(g_Config.m_Debug)
+ 	{
+ 		m_PerfFrames++;
+diff --git a/src/game/map/map_renderer.cpp b/src/game/map/map_renderer.cpp
+index 0ac54fed1841875b0e464f99f2607c2d13fb9184..85b91a90ae7f7b386f854e3e2aa4dfc2927c4f77 100644
+--- a/src/game/map/map_renderer.cpp
++++ b/src/game/map/map_renderer.cpp
+@@ -151,13 +151,15 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
+ 	}
+ }
+ 
+-void CMapRenderer::Render(const CRenderLayerParams &Params)
++void CMapRenderer::Render(const CRenderLayerParams &Params, int FirstGroup, int EndGroup)
+ {
+ 	CScreenRect ScreenRect = Graphics()->GetScreen();
+ 
+ 	bool DoRenderGroup = true;
+ 	for(auto &pRenderLayer : m_vpRenderLayers)
+ 	{
++		if(pRenderLayer->GetGroup() < FirstGroup || pRenderLayer->GetGroup() >= EndGroup)
++			continue;
+ 		if(pRenderLayer->IsGroup())
+ 			DoRenderGroup = pRenderLayer->DoRender(Params);
+ 
+diff --git a/src/game/map/map_renderer.h b/src/game/map/map_renderer.h
+index 1449dc6936287cd2443bab61cbb5029c95a6ca33..5a2b3472ae434150a4a837c75238c9ecd24f2809 100644
+--- a/src/game/map/map_renderer.h
++++ b/src/game/map/map_renderer.h
+@@ -16,7 +16,7 @@ public:
+ 
+ 	void Clear();
+ 	void Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImages, const IEnvelopeEval *pEnvelopeEval, std::optional<FCallbackMapRendererInit> CallbackMapRendererInitOptional);
+-	void Render(const CRenderLayerParams &Params);
++	void Render(const CRenderLayerParams &Params, int FirstGroup = 0, int EndGroup = 0x7fffffff);
+ 
+ private:
+ 	int GetLayerType(const CMapItemLayer *pLayer) const;
