@@ -4,6 +4,8 @@ DDRender — автономный плеер и видеорендерер де�
 
 [Дорожная карта](docs/ddrender/README.md) · [Архитектура](docs/ddrender/ARCHITECTURE.md) · [Реализация первого этапа](docs/ddrender/PHASE-1.md)
 
+[Отдельная сборка на базе BestClient 3.2 с ключевыми кадрами камеры и экспортом по слоям](bestclient/README.md)
+
 ## Запуск в Windows
 
 Распакуйте архив целиком и запустите `DDRender.exe`. Папка `data` и DLL должны остаться рядом с приложением.
