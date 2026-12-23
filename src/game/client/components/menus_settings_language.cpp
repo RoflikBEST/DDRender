@@ -4,36 +4,60 @@
 
 #include <base/str.h>
 
+#include <engine/graphics.h>
+#include <engine/shared/config.h>
+#include <engine/textrender.h>
+
+#include <game/client/components/countryflags.h>
 #include <game/client/gameclient.h>
+#include <game/client/ui.h>
+#include <game/client/ui_listbox.h>
 #include <game/client/ui_scrollregion.h>
 #include <game/localization.h>
 
 void CMenus::RenderLanguageSelection(CUIRect MainView)
 {
-	const auto &vLanguages = g_Localization.Languages();
-	if(vLanguages.empty())
-		return;
+	static int s_SelectedLanguage = -2; // -2 = unloaded, -1 = unset
+	static CListBox s_ListBox;
 
-	CUIRect Label, DropDown;
-	MainView.VSplitMid(&Label, &DropDown, 8.0f);
-	Ui()->DoLabel(&Label, Localize("Language"), 14.0f, TEXTALIGN_ML);
-
-	static std::vector<const char *> s_vpLanguages;
-	s_vpLanguages.clear();
-	int SelectedLanguage = 0;
-	for(const auto &Language : vLanguages)
+	if(s_SelectedLanguage == -2)
 	{
-		if(str_comp(g_Config.m_ClLanguagefile, Language.m_Filename.c_str()) == 0)
-			SelectedLanguage = s_vpLanguages.size();
-		s_vpLanguages.push_back(Language.m_Name.c_str());
+		s_SelectedLanguage = -1;
+		for(size_t i = 0; i < g_Localization.Languages().size(); i++)
+		{
+			if(str_comp(g_Localization.Languages()[i].m_Filename.c_str(), g_Config.m_ClLanguagefile) == 0)
+			{
+				s_SelectedLanguage = i;
+				s_ListBox.ScrollToSelected();
+				break;
+			}
+		}
 	}
-	static CUi::SDropDownState s_State;
-	static CScrollRegion s_PopupScrollRegion;
-	s_State.m_SelectionPopupContext.m_pScrollRegion = &s_PopupScrollRegion;
-	const int NewLanguage = Ui()->DoDropDown(&DropDown, SelectedLanguage, s_vpLanguages.data(), s_vpLanguages.size(), s_State);
-	if(NewLanguage != SelectedLanguage)
+
+	const int OldSelected = s_SelectedLanguage;
+
+	s_ListBox.DoStart(24.0f, g_Localization.Languages().size(), 1, 3, s_SelectedLanguage, &MainView);
+
+	for(const auto &Language : g_Localization.Languages())
 	{
-		str_copy(g_Config.m_ClLanguagefile, vLanguages[NewLanguage].m_Filename.c_str());
+		const CListboxItem Item = s_ListBox.DoNextItem(&Language.m_Name, s_SelectedLanguage != -1 && !str_comp(g_Localization.Languages()[s_SelectedLanguage].m_Name.c_str(), Language.m_Name.c_str()));
+		if(!Item.m_Visible)
+			continue;
+
+		CUIRect FlagRect, Label;
+		Item.m_Rect.VSplitLeft(Item.m_Rect.h * 2.0f, &FlagRect, &Label);
+		FlagRect.VMargin(6.0f, &FlagRect);
+		FlagRect.HMargin(3.0f, &FlagRect);
+		GameClient()->m_CountryFlags.Render(Language.m_CountryCode, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), FlagRect.x, FlagRect.y, FlagRect.w, FlagRect.h);
+
+		Ui()->DoLabel(&Label, Language.m_Name.c_str(), 16.0f, TEXTALIGN_ML);
+	}
+
+	s_SelectedLanguage = s_ListBox.DoEnd();
+
+	if(s_SelectedLanguage >= 0 && OldSelected != s_SelectedLanguage)
+	{
+		str_copy(g_Config.m_ClLanguagefile, g_Localization.Languages()[s_SelectedLanguage].m_Filename.c_str());
 		GameClient()->OnLanguageChange();
 	}
 }

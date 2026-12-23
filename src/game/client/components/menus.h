@@ -252,6 +252,8 @@ class CMenus : public CComponent
 	void PopupConfirmDemoReplaceVideo();
 #endif
 	void RenderSettings(CUIRect MainView);
+	void RenderSettingsControls(CUIRect MainView);
+	void RenderThemeSelection(CUIRect MainView);
 	void RenderSettingsGraphics(CUIRect MainView);
 	void RenderLanguageSelection(CUIRect MainView);
 	void RenderSettingsSound(CUIRect MainView);

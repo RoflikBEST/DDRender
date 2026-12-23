@@ -2,59 +2,80 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "menus_start.h"
 
+#include <engine/gfx/image_manipulation.h>
 #include <engine/graphics.h>
 #include <engine/keys.h>
-#include <engine/textrender.h>
+#include <engine/storage.h>
 
-#include <game/client/components/console.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 #include <game/localization.h>
 
 #include <algorithm>
 
+void CMenusStart::LoadButtonImage(const char *pPath, CButtonImage &Image)
+{
+	CImageInfo Pixels;
+	if(!Graphics()->LoadPng(Pixels, pPath, IStorage::TYPE_ALL))
+		return;
+
+	Image.m_Color = Graphics()->LoadTextureRaw(Pixels, 0, pPath);
+	ConvertToGrayscale(Pixels);
+	Image.m_Gray = Graphics()->LoadTextureRawMove(Pixels, 0, pPath);
+}
+
+void CMenusStart::LoadButtonImages()
+{
+	LoadButtonImage("menuimages/demos.png", m_DemoImage);
+	LoadButtonImage("menuimages/settings.png", m_SettingsImage);
+}
+
+bool CMenusStart::DoButton(CButtonContainer &Button, const char *pLabel, const CUIRect &Rect, const CButtonImage *pImage)
+{
+	Rect.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f * Ui()->ButtonColorMul(&Button)), IGraphics::CORNER_ALL, 10.0f);
+
+	CUIRect Label = Rect;
+	if(pImage && pImage->m_Color.IsValid() && pImage->m_Gray.IsValid())
+	{
+		CUIRect Image;
+		Rect.VSplitRight(std::min(Rect.h * 4.0f, Rect.w * 0.5f), &Label, &Image);
+		Graphics()->TextureSet(Ui()->HotItem() == &Button ? pImage->m_Color : pImage->m_Gray);
+		Graphics()->WrapClamp();
+		Graphics()->QuadsBegin();
+		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+		IGraphics::CQuadItem Quad(Image.x, Image.y, Image.w, Image.h);
+		Graphics()->QuadsDrawTL(&Quad, 1);
+		Graphics()->QuadsEnd();
+		Graphics()->WrapNormal();
+	}
+
+	Label.HMargin(2.0f, &Label);
+	Label.HMargin(Label.h * 0.25f, &Label);
+	Ui()->DoLabel(&Label, pLabel, Label.h * CUi::ms_FontmodHeight, TEXTALIGN_MC, {.m_MaxWidth = Label.w});
+	return Ui()->DoButtonLogic(&Button, 0, &Rect, BUTTONFLAG_LEFT);
+}
+
 void CMenusStart::RenderStartMenu(CUIRect MainView)
 {
-	MainView.Draw(ColorRGBA(0.03f, 0.05f, 0.08f, 0.48f), IGraphics::CORNER_NONE, 0.0f);
+	CUIRect Menu, Demos, Settings, Quit;
+	MainView.VMargin(std::max(0.0f, (MainView.w - 380.0f) * 0.5f), &Menu);
+	Menu.HSplitBottom(15.0f, &Menu, nullptr);
+	Menu.HSplitBottom(40.0f, &Menu, &Quit);
+	Menu.HSplitBottom(100.0f, &Menu, nullptr);
+	Menu.HSplitBottom(40.0f, &Menu, &Settings);
+	Menu.HSplitBottom(5.0f, &Menu, nullptr);
+	Menu.HSplitBottom(40.0f, nullptr, &Demos);
 
-	const float Width = std::min(MainView.w, 350.0f);
-	const float Height = 250.0f;
-	CUIRect Card{MainView.x + (MainView.w - Width) * 0.5f, MainView.y + (MainView.h - Height) * 0.5f, Width, Height};
-	Card.Draw(ColorRGBA(0.03f, 0.06f, 0.10f, 0.96f), IGraphics::CORNER_ALL, 14.0f);
-	Card.Margin(24.0f, &Card);
-
-	CUIRect Title, Demos, Settings, Hint;
-	Card.HSplitTop(48.0f, &Title, &Card);
-	Ui()->DoLabel(&Title, "DDRender", 39.0f, TEXTALIGN_MC, {.m_MaxWidth = Title.w});
-	Card.HSplitTop(20.0f, nullptr, &Card);
-	Card.HSplitTop(48.0f, &Demos, &Card);
-	Card.HSplitTop(8.0f, nullptr, &Card);
-	Card.HSplitTop(34.0f, &Settings, &Card);
-	Card.HSplitTop(12.0f, nullptr, &Hint);
-
-	const bool Hotkeys = !GameClient()->m_GameConsole.IsActive() && !Input()->ModifierIsPressed();
+	const bool Hotkeys = !GameClient()->m_GameConsole.IsActive() && !Input()->ShiftIsPressed() && !Input()->ModifierIsPressed() && !Input()->AltIsPressed();
 	CMenus &Menus = GameClient()->m_Menus;
-	static CButtonContainer s_DemosButton;
-	if(Menus.DoButton_Menu(&s_DemosButton, Localize("Demos"), 0, &Demos, 0.18f, ColorRGBA(0.13f, 0.37f, 0.61f, 1.0f)) ||
+	static CButtonContainer s_DemosButton, s_SettingsButton, s_QuitButton;
+
+	if(DoButton(s_DemosButton, Localize("Demos"), Demos, &m_DemoImage) ||
 		(Hotkeys && (Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || Input()->KeyPress(KEY_D))))
-	{
 		Menus.SetMenuPage(CMenus::PAGE_DEMOS);
-		return;
-	}
-	Ui()->DoToolTip(&s_DemosButton, &Demos, Localize("Enter or D"));
-
-	static CButtonContainer s_SettingsButton;
-	if(Menus.DoButton_Menu(&s_SettingsButton, Localize("Settings"), 0, &Settings, 0.24f, ColorRGBA(0.18f, 0.24f, 0.32f, 1.0f)) ||
-		(Hotkeys && Input()->KeyPress(KEY_S)))
-	{
+	else if(DoButton(s_SettingsButton, Localize("Settings"), Settings, &m_SettingsImage) || (Hotkeys && Input()->KeyPress(KEY_S)))
 		Menus.SetMenuPage(CMenus::PAGE_SETTINGS);
-		return;
-	}
-	Ui()->DoToolTip(&s_SettingsButton, &Settings, Localize("S"));
-
-	SLabelProperties HintProperties;
-	HintProperties.SetColor(ColorRGBA(0.76f, 0.83f, 0.92f, 1.0f));
-	Ui()->DoLabel(&Hint, Localize("Esc to quit"), 11.0f, TEXTALIGN_MC, HintProperties);
-	if(Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+	else if(DoButton(s_QuitButton, Localize("Quit"), Quit) ||
+		Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || (Hotkeys && Input()->KeyPress(KEY_Q)))
 		Menus.PopupConfirm(Localize("Quit"), Localize("Are you sure that you want to quit?"), Localize("Yes"), Localize("No"), &CMenus::ConfirmQuit);
 }

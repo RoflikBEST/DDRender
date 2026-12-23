@@ -823,7 +823,7 @@ void CMenus::RenderDemoPlayerSliceSavePopup(CUIRect MainView)
 	Box.HMargin(std::max(12.0f, (Box.h - 300.0f) * 0.5f), &Box);
 
 	// background
-	Box.Draw(ColorRGBA(0.035f, 0.055f, 0.08f, 0.96f), IGraphics::CORNER_ALL, 15.0f);
+	Box.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 15.0f);
 	Box.Margin(24.0f, &Box);
 
 	// title

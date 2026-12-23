@@ -92,7 +92,7 @@ int CMenus::DoButton_CheckBox_Common(const void *pId, const char *pText, const c
 	}
 
 	TextRender()->SetRenderFlags(0);
-	Ui()->DoLabel(&Label, pText, Box.h * CUi::ms_FontmodHeight, TEXTALIGN_ML);
+	Ui()->DoLabel(&Label, pText, Box.h * CUi::ms_FontmodHeight, TEXTALIGN_ML, {.m_MaxWidth = Label.w});
 
 	return Ui()->DoButtonLogic(pId, 0, pRect, Flags);
 }
@@ -223,6 +223,7 @@ void CMenus::OnInit()
 	Console()->Chain("demo_speed", ConchainDemoSpeed, this);
 
 	m_TextureBlob = Graphics()->LoadTexture("blob.png", IStorage::TYPE_ALL);
+	m_MenusStart.LoadButtonImages();
 
 	m_LoadingState.m_Total = g_pData->m_NumImages + GameClient()->ComponentCount();
 	if(!g_Config.m_ClThreadsoundloading)
@@ -384,23 +385,21 @@ void CMenus::Render()
 		return;
 	}
 
-	CUIRect Header, Body, Back, Title;
-	Screen.HSplitTop(32.0f, &Header, &Body);
-	Header.Draw(ColorRGBA(0.035f, 0.055f, 0.08f, 0.94f), IGraphics::CORNER_T, 10.0f);
-	Header.Margin(4.0f, &Header);
-	Header.VSplitLeft(100.0f, &Back, &Title);
-	Title.VSplitLeft(12.0f, nullptr, &Title);
-	static CButtonContainer s_HomeButton;
-	if(DoButton_Menu(&s_HomeButton, Localize("Home"), 0, &Back, 0.15f, ColorRGBA(0.22f, 0.31f, 0.40f, 0.95f)))
-	{
-		SetMenuPage(PAGE_HOME);
-		return;
-	}
-	Ui()->DoLabel(&Title, m_MenuPage == PAGE_DEMOS ? Localize("Demos") : Localize("Settings"), 18.0f, TEXTALIGN_ML);
 	if(m_MenuPage == PAGE_DEMOS)
+	{
+		CUIRect Header, Body, Back;
+		Screen.HSplitTop(28.0f, &Header, &Body);
+		Header.VSplitRight(90.0f, nullptr, &Back);
+		static CButtonContainer s_BackButton;
+		if(DoButton_Menu(&s_BackButton, Localize("Back"), 0, &Back))
+		{
+			SetMenuPage(PAGE_HOME);
+			return;
+		}
 		RenderDemoBrowser(Body);
+	}
 	else
-		RenderSettings(Body);
+		RenderSettings(Screen);
 
 	Ui()->RenderPopupMenus();
 	if(!Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
@@ -416,7 +415,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	const char *pTitle = "";
 	const char *pExtraText = "";
 	const char *pButtonText = "";
-	ColorRGBA BgColor = ColorRGBA(0.035f, 0.055f, 0.08f, 0.96f);
+	ColorRGBA BgColor = ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f);
 
 	switch(m_Popup)
 	{
@@ -438,7 +437,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		break;
 #endif
 	case POPUP_WARNING:
-		BgColor = ColorRGBA(0.30f, 0.10f, 0.12f, 0.97f);
+		BgColor = ColorRGBA(0.5f, 0.0f, 0.0f, 0.7f);
 		pTitle = m_aMessageTopic;
 		pExtraText = m_aMessageBody;
 		pButtonText = m_aMessageButton;

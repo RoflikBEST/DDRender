@@ -2796,3 +2796,15 @@ Camera selector: %s
 
 Zoom in / out / reset: %s / %s / %s
 == Приблизить / отдалить / сбросить: %s / %s / %s
+
+Back
+== Назад
+
+(none)
+== (без фона)
+
+(seasons)
+== (по сезону)
+
+(random)
+== (случайная)
