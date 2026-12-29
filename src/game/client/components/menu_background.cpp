@@ -110,6 +110,8 @@ void CMenuBackground::LoadThemeIcon(CTheme &Theme)
 {
 	char aIconPath[IO_MAX_PATH_LENGTH];
 	str_format(aIconPath, sizeof(aIconPath), "themes/%s.png", Theme.m_Name.empty() ? "none" : Theme.m_Name.c_str());
+	if(!Storage()->FileExists(aIconPath, IStorage::TYPE_ALL))
+		return;
 	Theme.m_IconTexture = Graphics()->LoadTexture(aIconPath, IStorage::TYPE_ALL);
 	if(Theme.m_IconTexture.IsNullTexture())
 	{

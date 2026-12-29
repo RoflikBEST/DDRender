@@ -88,26 +88,6 @@ CMenus::CMenus()
 	m_DemoPlayerState = DEMOPLAYER_NONE;
 	m_Dummy = false;
 
-	for(SUIAnimator &Animator : m_aAnimatorsSettingsTab)
-	{
-		Animator.m_YOffset = -2.5f;
-		Animator.m_HOffset = 5.0f;
-		Animator.m_WOffset = 5.0f;
-		Animator.m_RepositionLabel = true;
-	}
-
-	for(SUIAnimator &Animator : m_aAnimatorsBigPage)
-	{
-		Animator.m_YOffset = -5.0f;
-		Animator.m_HOffset = 5.0f;
-	}
-
-	for(SUIAnimator &Animator : m_aAnimatorsSmallPage)
-	{
-		Animator.m_YOffset = -2.5f;
-		Animator.m_HOffset = 2.5f;
-	}
-
 	m_PasswordInput.SetBuffer(g_Config.m_Password, sizeof(g_Config.m_Password));
 	m_PasswordInput.SetHidden(true);
 }
@@ -578,7 +558,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 	Box.VSplitRight(33.0f, &Box, &Button);
 	static CButtonContainer s_QuitButton;
 	ColorRGBA QuitColor(1, 0, 0, 0.5f);
-	if(DoButton_MenuTab(&s_QuitButton, FontIcon::POWER_OFF, 0, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_QUIT], nullptr, nullptr, &QuitColor, 10.0f))
+	if(DoButton_MenuTab(&s_QuitButton, FontIcon::POWER_OFF, 0, &Button, IGraphics::CORNER_T, nullptr, nullptr, nullptr, &QuitColor, 10.0f))
 	{
 		// bestclient
 		if(g_Config.m_BcConfirmQuit)
@@ -596,7 +576,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 	Box.VSplitRight(10.0f, &Box, nullptr);
 	Box.VSplitRight(33.0f, &Box, &Button);
 	static CButtonContainer s_SettingsButton;
-	if(DoButton_MenuTab(&s_SettingsButton, FontIcon::GEAR, ActivePage == PAGE_SETTINGS, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_SETTINGS]))
+	if(DoButton_MenuTab(&s_SettingsButton, FontIcon::GEAR, ActivePage == PAGE_SETTINGS, &Button, IGraphics::CORNER_T))
 	{
 		NewPage = PAGE_SETTINGS;
 	}
@@ -606,7 +586,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 	{
 		Box.VSplitLeft(33.0f, &Button, &Box);
 		static CButtonContainer s_DemoButton;
-		if(DoButton_MenuTab(&s_DemoButton, FontIcon::CLAPPERBOARD, ActivePage == PAGE_DEMOS, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_DEMOBUTTON]))
+		if(DoButton_MenuTab(&s_DemoButton, FontIcon::CLAPPERBOARD, ActivePage == PAGE_DEMOS, &Button, IGraphics::CORNER_T))
 		{
 			NewPage = PAGE_DEMOS;
 		}

@@ -7,7 +7,7 @@
 
 struct CScrollRegionParams
 {
-	float m_ScrollbarThickness;
+	float m_ScrollbarThickness; // Zero hides the scrollbar while preserving wheel and keyboard scrolling.
 	float m_ScrollbarMargin;
 	bool m_ScrollbarNoOuterMargin;
 	float m_SliderMinSize;

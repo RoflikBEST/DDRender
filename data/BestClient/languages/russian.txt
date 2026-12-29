@@ -1075,8 +1075,8 @@ Performance
 == Производительность
 
 [BestClient]
-High DDNet Process Priority
-== Высокий приоритет процесса DDNet
+High DDRender Process Priority
+== Высокий приоритет DDRender
 
 [BestClient]
 Lower Discords Process Priority

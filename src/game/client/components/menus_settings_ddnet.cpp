@@ -22,82 +22,50 @@
 
 #include <algorithm>
 
-void CMenus::RenderSettingsDDNet(CUIRect MainView)
+void CMenus::RenderDemoOptions(CUIRect View, float RowHeight)
 {
-	CUIRect Button, Left, Background, LeftLeft, Label;
-	MainView.VSplitMid(&Left, &Background, 20.0f);
-	Left.HSplitTop(30.0f, &Label, &Left);
-	Ui()->DoLabel(&Label, Localize("Demos"), 20.0f, TEXTALIGN_ML);
-	Left.HSplitTop(5.0f, nullptr, &Left);
+	CUIRect Button;
+	View.HSplitTop(RowHeight, &Button, &View);
+	Ui()->DoScrollbarOption(&g_Config.m_ClOverlayEntities, &g_Config.m_ClOverlayEntities, &Button, Localize("Overlay entities"), 0, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
 
-	Left.HSplitTop(20.0f, &Button, &Left);
-	Ui()->DoScrollbarOption(&g_Config.m_ClOverlayEntities, &g_Config.m_ClOverlayEntities, &Button, Localize("Overlay entities"), 0, 100);
+	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_ClTextEntities, Localize("Show tile text"), &g_Config.m_ClTextEntities, &View, RowHeight);
+	View.HSplitTop(RowHeight, &Button, &View);
+	if(Ui()->DoScrollbarOption(&g_Config.m_ClTextEntitiesSize, &g_Config.m_ClTextEntitiesSize, &Button, Localize("Tile text size"), 20, 100, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_DELAYUPDATE, "%"))
+		GameClient()->m_MapImages.SetTextureScale(g_Config.m_ClTextEntitiesSize);
 
-	Left.HSplitTop(20.0f, &Button, &Left);
-	Button.VSplitMid(&LeftLeft, &Button);
-
-	if(DoButton_CheckBox(&g_Config.m_ClTextEntities, Localize("Show text entities"), g_Config.m_ClTextEntities, &LeftLeft))
-		g_Config.m_ClTextEntities ^= 1;
-
-	if(g_Config.m_ClTextEntities)
-	{
-		if(Ui()->DoScrollbarOption(&g_Config.m_ClTextEntitiesSize, &g_Config.m_ClTextEntitiesSize, &Button, Localize("Size"), 20, 100, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_DELAYUPDATE))
-			GameClient()->m_MapImages.SetTextureScale(g_Config.m_ClTextEntitiesSize);
-	}
-
-	Left.HSplitTop(20.0f, &Button, &Left);
-	Button.VSplitMid(&LeftLeft, &Button);
-
-	if(DoButton_CheckBox(&g_Config.m_ClShowOthers, Localize("Show others"), g_Config.m_ClShowOthers == SHOW_OTHERS_ON, &LeftLeft))
+	View.HSplitTop(RowHeight, &Button, &View);
+	if(DoButton_CheckBox(&g_Config.m_ClShowOthers, Localize("Show other players"), g_Config.m_ClShowOthers == SHOW_OTHERS_ON, &Button))
 		g_Config.m_ClShowOthers = g_Config.m_ClShowOthers != SHOW_OTHERS_ON ? SHOW_OTHERS_ON : SHOW_OTHERS_OFF;
 
-	Ui()->DoScrollbarOption(&g_Config.m_ClShowOthersAlpha, &g_Config.m_ClShowOthersAlpha, &Button, Localize("Opacity"), 0, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
-
+	View.HSplitTop(RowHeight, &Button, &View);
+	Ui()->DoScrollbarOption(&g_Config.m_ClShowOthersAlpha, &g_Config.m_ClShowOthersAlpha, &Button, Localize("Player opacity"), 0, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
 	Ui()->DoToolTip(&g_Config.m_ClShowOthersAlpha, &Button, Localize("Adjust the opacity of entities belonging to other teams, such as tees and name plates"));
 
-	Left.HSplitTop(20.0f, &Button, &Left);
+	View.HSplitTop(RowHeight, &Button, &View);
 	static int s_ShowOwnTeamId = 0;
-	if(DoButton_CheckBox(&s_ShowOwnTeamId, Localize("Show others (own team only)"), g_Config.m_ClShowOthers == SHOW_OTHERS_ONLY_TEAM, &Button))
-	{
+	if(DoButton_CheckBox(&s_ShowOwnTeamId, Localize("Only my team"), g_Config.m_ClShowOthers == SHOW_OTHERS_ONLY_TEAM, &Button))
 		g_Config.m_ClShowOthers = g_Config.m_ClShowOthers != SHOW_OTHERS_ONLY_TEAM ? SHOW_OTHERS_ONLY_TEAM : SHOW_OTHERS_OFF;
-	}
 
-	Left.HSplitTop(20.0f, &Button, &Left);
+	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_ClDemoKeyboardShortcuts, Localize("Demo shortcuts"), &g_Config.m_ClDemoKeyboardShortcuts, &View, RowHeight);
+}
+
+void CMenus::RenderBackgroundOptions(CUIRect Background, float RowHeight)
+{
+	CUIRect Label, Button;
+	Background.HSplitTop(RowHeight, &Button, &Background);
 	if(DoButton_CheckBox(&g_Config.m_ClShowQuads, Localize("Show background quads"), g_Config.m_ClShowQuads, &Button))
-	{
 		g_Config.m_ClShowQuads ^= 1;
-	}
 	Ui()->DoToolTip(&g_Config.m_ClShowQuads, &Button, Localize("Quads are used for background decoration"));
 
-	Left.HSplitTop(20.0f, &Button, &Left);
-	if(Ui()->DoScrollbarOption(&g_Config.m_ClDefaultZoom, &g_Config.m_ClDefaultZoom, &Button, Localize("Default zoom"), -13, 34))
-		GameClient()->m_Camera.SetZoom(CCamera::ZoomStepsToValue(g_Config.m_ClDefaultZoom - 10), g_Config.m_ClSmoothZoomTime, true);
-	Left.HSplitTop(20.0f, &Button, &Left);
-	Ui()->DoScrollbarOption(&g_Config.m_ClSmoothZoomTime, &g_Config.m_ClSmoothZoomTime, &Button, Localize("Smooth zoom"), 0, 5000, &CUi::ms_LinearScrollbarScale, 0u, " ms");
-
-	Left.HSplitTop(20.0f, &Button, &Left); // bestclient
-	Ui()->DoScrollbarOption(&g_Config.m_ClMouseMaxDistance, &g_Config.m_ClMouseMaxDistance, &Button, Localize("Mouse max distance"), 1, 1000); // bestclient
-
-	Left.HSplitTop(8.0f, nullptr, &Left);
-	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_ClDemoKeyboardShortcuts, Localize("Toggle keyboard shortcuts"), &g_Config.m_ClDemoKeyboardShortcuts, &Left, 20.0f);
-
-	// background
-	Background.HSplitTop(30.0f, &Label, &Background);
-	Background.HSplitTop(5.0f, nullptr, &Background);
-	Ui()->DoLabel(&Label, Localize("Background"), 20.0f, TEXTALIGN_ML);
-
-	ColorRGBA GreyDefault(0.5f, 0.5f, 0.5f, 1);
-
-	static CButtonContainer s_ResetId1;
-	DoLine_ColorPicker(&s_ResetId1, 25.0f, 13.0f, 5.0f, &Background, Localize("Regular background color"), &g_Config.m_ClBackgroundColor, GreyDefault, false);
-
-	static CButtonContainer s_ResetId2;
-	DoLine_ColorPicker(&s_ResetId2, 25.0f, 13.0f, 5.0f, &Background, Localize("Entities background color"), &g_Config.m_ClBackgroundEntitiesColor, GreyDefault, false);
+	const ColorRGBA GreyDefault(0.5f, 0.5f, 0.5f, 1);
+	static CButtonContainer s_ResetRegular, s_ResetEntities;
+	DoLine_ColorPicker(&s_ResetRegular, RowHeight - 2.0f, 12.0f, 2.0f, &Background, Localize("Regular background color"), &g_Config.m_ClBackgroundColor, GreyDefault, false);
+	DoLine_ColorPicker(&s_ResetEntities, RowHeight - 2.0f, 12.0f, 2.0f, &Background, Localize("Entities background color"), &g_Config.m_ClBackgroundEntitiesColor, GreyDefault, false);
 
 	CUIRect EditBox, ReloadButton;
-	Background.HSplitTop(20.0f, &Label, &Background);
-	Background.HSplitTop(2.0f, nullptr, &Background);
-	Label.VSplitLeft(100.0f, &Label, &EditBox);
+	Background.HSplitTop(RowHeight, &Label, &Background);
+	Label.HMargin(1.0f, &Label);
+	Label.VSplitLeft(60.0f, &Label, &EditBox);
 	EditBox.VSplitRight(60.0f, &EditBox, &Button);
 	Button.VSplitMid(&ReloadButton, &Button, 5.0f);
 	EditBox.VSplitRight(5.0f, &EditBox, nullptr);
@@ -123,10 +91,10 @@ void CMenus::RenderSettingsDDNet(CUIRect MainView)
 		Ui()->DoPopupMenu(&s_PopupMapPickerId, Ui()->MouseX(), Ui()->MouseY(), 300.0f, 250.0f, &s_PopupMapPickerContext, PopupMapPicker);
 	}
 
-	Background.HSplitTop(20.0f, &Button, &Background);
+	Background.HSplitTop(RowHeight, &Button, &Background);
 	const bool UseCurrentMap = str_comp(g_Config.m_ClBackgroundEntities, CURRENT_MAP) == 0;
 	static int s_UseCurrentMapId = 0;
-	if(DoButton_CheckBox(&s_UseCurrentMapId, Localize("Use current map as background"), UseCurrentMap, &Button))
+	if(DoButton_CheckBox(&s_UseCurrentMapId, Localize("Current map as background"), UseCurrentMap, &Button))
 	{
 		if(UseCurrentMap)
 			g_Config.m_ClBackgroundEntities[0] = '\0';
@@ -135,8 +103,8 @@ void CMenus::RenderSettingsDDNet(CUIRect MainView)
 		GameClient()->m_Background.LoadBackground();
 	}
 
-	Background.HSplitTop(20.0f, &Button, &Background);
-	if(DoButton_CheckBox(&g_Config.m_ClBackgroundShowTilesLayers, Localize("Show tiles layers from BG map"), g_Config.m_ClBackgroundShowTilesLayers, &Button))
+	Background.HSplitTop(RowHeight, &Button, &Background);
+	if(DoButton_CheckBox(&g_Config.m_ClBackgroundShowTilesLayers, Localize("Background tiles"), g_Config.m_ClBackgroundShowTilesLayers, &Button))
 		g_Config.m_ClBackgroundShowTilesLayers ^= 1;
 
 }

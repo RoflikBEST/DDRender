@@ -113,7 +113,7 @@ namespace BestClientUiTheme
 			Target.m_SettingsPage = CMenus::SETTINGS_SOUND;
 			break;
 		case SETTINGS_NAV_LEAF_DDNET:
-			Target.m_SettingsPage = CMenus::SETTINGS_DDNET;
+			Target.m_SettingsPage = CMenus::SETTINGS_GENERAL;
 			break;
 		case SETTINGS_NAV_LEAF_ASSETS:
 			Target.m_SettingsPage = CMenus::SETTINGS_ASSETS;
@@ -217,7 +217,7 @@ namespace BestClientUiTheme
 		case CMenus::SETTINGS_CONTROLS: return SETTINGS_NAV_LEAF_CONTROLS;
 		case CMenus::SETTINGS_GRAPHICS: return SETTINGS_NAV_LEAF_GRAPHICS;
 		case CMenus::SETTINGS_SOUND: return SETTINGS_NAV_LEAF_SOUND;
-		case CMenus::SETTINGS_DDNET: return SETTINGS_NAV_LEAF_DDNET;
+		case CMenus::SETTINGS_DDNET: return SETTINGS_NAV_LEAF_GENERAL;
 		case CMenus::SETTINGS_ASSETS: return SETTINGS_NAV_LEAF_ASSETS;
 		case CMenus::SETTINGS_CREDITS: return SETTINGS_NAV_LEAF_CREDITS;
 		case CMenus::SETTINGS_PROFILES: return SETTINGS_NAV_LEAF_TC_PROFILE;
@@ -348,11 +348,6 @@ void CMenus::RenderSettingsPage(CUIRect MainView)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_SOUND);
 		RenderSettingsSound(MainView);
-	}
-	else if(g_Config.m_UiSettingsPage == SETTINGS_DDNET)
-	{
-		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_DDNET);
-		RenderSettingsDDNet(MainView);
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_ASSETS)
 	{

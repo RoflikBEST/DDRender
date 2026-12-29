@@ -124,6 +124,69 @@ Could not save DDRender settings.
 Camera tilt
 == Наклон камеры
 
+Next player
+== Следующий
+
+Previous player
+== Предыдущий
+
+Mark the beginning of a cut
+== Начало отрезка
+
+Mark the end of a cut
+== Конец отрезка
+
+Local console
+== Консоль
+
+Reset zoom
+== Сброс зума
+
+Show hook collision
+== Линия хука
+
+Only my team
+== Только моя команда
+
+Demo shortcuts
+== Горячие клавиши
+
+Show tile text
+== Текст на тайлах
+
+Show other players
+== Другие игроки
+
+Player opacity
+== Видимость
+
+Zoom level
+== Масштаб
+
+Seasons
+== По сезону
+
+Random theme
+== Случайная тема
+
+No theme
+== Без темы
+
+Tile text size
+== Размер текста
+
+Zoom duration
+== Время зума
+
+Cursor range
+== Радиус мыши
+
+Current map as background
+== Текущая карта как фон
+
+Background tiles
+== Тайлы фона
+
 Emote wheel
 == Колесо эмоций
 

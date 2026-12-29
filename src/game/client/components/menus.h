@@ -547,7 +547,8 @@ protected:
 	// found in menus_settings_credits.cpp
 
 	// found in menus_settings_ddnet.cpp
-	void RenderSettingsDDNet(CUIRect MainView);
+	void RenderDemoOptions(CUIRect View, float RowHeight);
+	void RenderBackgroundOptions(CUIRect View, float RowHeight);
 
 	// found in menus_settings_general.cpp
 	void RenderSettingsGeneral(CUIRect MainView);
@@ -726,44 +727,6 @@ public:
 		// bestclient
 		SETTINGS_LENGTH,
 	};
-
-	enum
-	{
-		BIG_TAB_NEWS = 0,
-		BIG_TAB_INTERNET,
-		BIG_TAB_LAN,
-		BIG_TAB_FAVORITES,
-		BIT_TAB_FAVORITE_COMMUNITY_1,
-		BIT_TAB_FAVORITE_COMMUNITY_2,
-		BIT_TAB_FAVORITE_COMMUNITY_3,
-		BIT_TAB_FAVORITE_COMMUNITY_4,
-		BIT_TAB_FAVORITE_COMMUNITY_5,
-		BIG_TAB_DEMOS,
-
-		BIG_TAB_LENGTH,
-	};
-
-	enum
-	{
-		SMALL_TAB_HOME = 0,
-		SMALL_TAB_QUIT,
-		SMALL_TAB_SETTINGS,
-		SMALL_TAB_EDITOR,
-		SMALL_TAB_DEMOBUTTON,
-		SMALL_TAB_SERVER,
-		SMALL_TAB_BROWSER_FILTER,
-		SMALL_TAB_BROWSER_INFO,
-		// bestclient
-		SMALL_TAB_BROWSER_BESTCLIENT,
-		// bestclient
-		SMALL_TAB_BROWSER_FRIENDS,
-
-		SMALL_TAB_LENGTH,
-	};
-
-	SUIAnimator m_aAnimatorsBigPage[BIG_TAB_LENGTH];
-	SUIAnimator m_aAnimatorsSmallPage[SMALL_TAB_LENGTH];
-	SUIAnimator m_aAnimatorsSettingsTab[SETTINGS_LENGTH];
 
 	// DDRace
 	int DoButton_CheckBox_Tristate(const void *pId, const char *pText, TRISTATE Checked, const CUIRect *pRect);

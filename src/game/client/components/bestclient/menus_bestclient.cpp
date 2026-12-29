@@ -1428,8 +1428,6 @@ void CMenus::RenderSettingsBestClientVisuals(CUIRect MainView)
 		Ui()->ClipDisable();
 	}
 
-	const float LeftColumnEndY = Column.y;
-
 	CUIRect RightColumn = RightView;
 	RightColumn.HSplitTop(10.0f, nullptr, &RightColumn);
 
@@ -2121,7 +2119,7 @@ void CMenus::RenderSettingsBestClientVisuals(CUIRect MainView)
 		Ui()->ClipDisable();
 	}
 
-	RightColumn.HSplitTop(MarginBetweenViews, nullptr, &RightColumn);
+	Column.HSplitTop(MarginBetweenViews, nullptr, &Column);
 
 	const bool AspectBlocked = GameClient()->m_AspectRatio.IsAspectBlocked();
 	const int AspectMode = g_Config.m_BcCustomAspectRatioMode >= 0 ? g_Config.m_BcCustomAspectRatioMode : (g_Config.m_BcCustomAspectRatio > 0 ? 1 : 0);
@@ -2132,7 +2130,7 @@ void CMenus::RenderSettingsBestClientVisuals(CUIRect MainView)
 	const float AspectBlockHeight = AspectHeaderHeight + AspectExpandedHeight + AspectBlockedHintHeight;
 
 	CUIRect AspectBlock;
-	RightColumn.HSplitTop(AspectBlockHeight, &AspectBlock, &RightColumn);
+	Column.HSplitTop(AspectBlockHeight, &AspectBlock, &Column);
 
 	CUIRect AspectBlockBg = AspectBlock;
 	AspectBlockBg.w += BlockPadding;
@@ -2321,7 +2319,7 @@ void CMenus::RenderSettingsBestClientVisuals(CUIRect MainView)
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 
-	RightColumn.HSplitTop(MarginBetweenViews, nullptr, &RightColumn);
+	Column.HSplitTop(MarginBetweenViews, nullptr, &Column);
 
 	const bool OptimizerExpanded = g_Config.m_BcOptimizer != 0;
 	const bool OptimizerFpsFogExpanded = OptimizerExpanded && g_Config.m_BcOptimizerFpsFog != 0;
@@ -2333,7 +2331,7 @@ void CMenus::RenderSettingsBestClientVisuals(CUIRect MainView)
 	const float OptimizerBlockHeight = OptimizerHeaderHeight + OptimizerExpandedHeight;
 
 	CUIRect OptimizerBlock;
-	RightColumn.HSplitTop(OptimizerBlockHeight, &OptimizerBlock, &RightColumn);
+	Column.HSplitTop(OptimizerBlockHeight, &OptimizerBlock, &Column);
 
 	CUIRect OptimizerBlockBg = OptimizerBlock;
 	OptimizerBlockBg.w += BlockPadding;
@@ -2415,11 +2413,11 @@ void CMenus::RenderSettingsBestClientVisuals(CUIRect MainView)
 	}
 
 #if defined(CONF_FAMILY_WINDOWS)
-	RightColumn.HSplitTop(MarginBetweenViews, nullptr, &RightColumn);
+	Column.HSplitTop(MarginBetweenViews, nullptr, &Column);
 
 	const float PerformanceBlockHeight = LineSize + MarginSmall + LineSize;
 	CUIRect PerformanceBlock;
-	RightColumn.HSplitTop(PerformanceBlockHeight, &PerformanceBlock, &RightColumn);
+	Column.HSplitTop(PerformanceBlockHeight, &PerformanceBlock, &Column);
 
 	CUIRect PerformanceBlockBg = PerformanceBlock;
 	PerformanceBlockBg.w += BlockPadding;
@@ -2439,6 +2437,7 @@ void CMenus::RenderSettingsBestClientVisuals(CUIRect MainView)
 		GameClient()->m_ProcessPriority.SetDDNetProcessPriority(g_Config.m_BcHighProcessPriority);
 #endif
 
+	const float LeftColumnEndY = Column.y;
 	const float RightColumnEndY = RightColumn.y;
 	CUIRect VisualsScrollContentRect;
 	VisualsScrollContentRect.x = VisualsScrollContentX;

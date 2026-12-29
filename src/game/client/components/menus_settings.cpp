@@ -100,14 +100,14 @@ void CMenus::RenderSettings(CUIRect MainView)
 	// render background
 	CUIRect Button, TabBar, RestartBar;
 	// bestclient
+	BestClientUiTheme::DrawUiMainPanel(&MainView, ms_ColorTabbarActive, false, IGraphics::CORNER_B, 10.0f);
 	const float TabBarWidth = 120.0f;
 	const bool NavOnLeft = BestClientUiTheme::IsSettingsNavOnLeft();
 	if(NavOnLeft)
 		MainView.VSplitLeft(TabBarWidth, &TabBar, &MainView);
 	else
 		MainView.VSplitRight(TabBarWidth, &MainView, &TabBar);
-	BestClientUiTheme::DrawUiMainPanel(&MainView, ms_ColorTabbarActive, false, IGraphics::CORNER_B, 10.0f);
-	// bestclient
+	TabBar.Margin(5.0f, &TabBar);
 	MainView.Margin(20.0f, &MainView);
 
 	const bool NeedRestart = m_NeedRestartGraphics || m_NeedRestartSound || m_NeedRestartUpdate; // bestclient
@@ -128,20 +128,19 @@ void CMenus::RenderSettings(CUIRect MainView)
 		{SETTINGS_CONTROLS, Localize("Controls")},
 		{SETTINGS_GRAPHICS, Localize("Graphics")},
 		{SETTINGS_SOUND, Localize("Sound")},
-		{SETTINGS_DDNET, Localize("DDNet")},
 		{SETTINGS_ASSETS, Localize("Assets")},
 		{SETTINGS_BESTCLIENT, Localize("Effects")},
 	};
 	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
-	const int TabCorners = NavOnLeft ? IGraphics::CORNER_L : IGraphics::CORNER_R;
+	const ColorRGBA ActiveTab(1.0f, 1.0f, 1.0f, 0.26f);
 	const float TabHeight = std::min(36.0f, TabBar.h / std::size(aTabs));
 	bool ValidPage = false;
 	for(const auto &Tab : aTabs)
 	{
 		const int i = Tab.m_Page;
-		TabBar.HSplitTop(TabHeight * 0.25f, nullptr, &TabBar);
-		TabBar.HSplitTop(TabHeight * 0.75f, &Button, &TabBar);
-		if(DoButton_MenuTab(&s_aTabButtons[i], Tab.m_pName, g_Config.m_UiSettingsPage == i, &Button, TabCorners, &m_aAnimatorsSettingsTab[i]))
+		TabBar.HSplitTop(TabHeight * 0.70f, &Button, &TabBar);
+		TabBar.HSplitTop(TabHeight * 0.30f, nullptr, &TabBar);
+		if(DoButton_MenuTab(&s_aTabButtons[i], Tab.m_pName, g_Config.m_UiSettingsPage == i, &Button, IGraphics::CORNER_ALL, nullptr, nullptr, &ActiveTab, nullptr, 6.0f))
 			g_Config.m_UiSettingsPage = i;
 		ValidPage |= g_Config.m_UiSettingsPage == i;
 	}

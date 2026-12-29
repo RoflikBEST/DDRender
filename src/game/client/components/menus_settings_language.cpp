@@ -15,6 +15,8 @@
 #include <game/client/ui_scrollregion.h>
 #include <game/localization.h>
 
+#include <algorithm>
+
 void CMenus::RenderLanguageSettings(CUIRect MainView)
 {
 	const float CreditsFontSize = 14.0f;
@@ -78,7 +80,8 @@ bool CMenus::RenderLanguageSelection(CUIRect MainView)
 	}
 
 	const int OldSelected = SelectedLanguage; // bestclient
-	s_ListBox.DoStart(24.0f, vLanguages.size(), 1, 3, SelectedLanguage, &MainView); // bestclient
+	const float RowHeight = MainView.h / std::max(1, round_to_int(MainView.h / 20.0f));
+	s_ListBox.DoStart(RowHeight, vLanguages.size(), 1, 3, SelectedLanguage, &MainView);
 
 	for(size_t i = 0; i < vLanguages.size(); i++) // bestclient
 	{
@@ -94,7 +97,7 @@ bool CMenus::RenderLanguageSelection(CUIRect MainView)
 		FlagRect.HMargin(3.0f, &FlagRect);
 		GameClient()->m_CountryFlags.Render(Language.m_CountryCode, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), FlagRect.x, FlagRect.y, FlagRect.w, FlagRect.h);
 
-		Ui()->DoLabel(&Label, Language.m_Name.c_str(), 16.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Label, Language.m_Name.c_str(), 14.0f, TEXTALIGN_ML);
 	}
 
 	const int NewSelectedLanguage = s_ListBox.DoEnd(); // bestclient

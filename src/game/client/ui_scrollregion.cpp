@@ -78,7 +78,9 @@ void CScrollRegion::End()
 	DoScrollInput();
 	UpdateHotScrollRegion();
 	AdvanceAnimation();
-	DoSlider();
+	if(ScrollbarShown())
+		DoSlider();
+	m_ContentScrollOffset = -std::clamp(m_ScrollPos, 0.0f, MaxScroll());
 }
 
 bool CScrollRegion::AddRect(const CUIRect &Rect, bool ShouldScrollHere)
@@ -181,7 +183,7 @@ bool CScrollRegion::ContentOverflows() const
 
 bool CScrollRegion::ScrollbarShown() const
 {
-	return ContentOverflows() || m_Params.m_ForceShowScrollbar;
+	return m_Params.m_ScrollbarThickness > 0.0f && (ContentOverflows() || m_Params.m_ForceShowScrollbar);
 }
 
 bool CScrollRegion::Animating() const
@@ -386,7 +388,6 @@ void CScrollRegion::DoSlider()
 	// bestclient
 	m_ScrollPos = std::clamp(m_ScrollPos, 0.0f, std::max(0.0f, MaxScroll()));
 	// bestclient
-	m_ContentScrollOffset = -m_ScrollPos;
 
 	const float Rounding = m_Params.m_ScrollHorizontal ? Slider.h / 2.0f : Slider.w / 2.0f;
 	// bestclient

@@ -65,8 +65,8 @@ void CMenusSettingsControls::OnInterfacesInit(CGameClient *pClient)
 
 	m_vBindOptions = {
 		{EBindOptionGroup::MOVEMENT, Localizable("Spectate"), "+spectate"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Spectate next"), "spectate_next"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Spectate previous"), "spectate_previous"},
+		{EBindOptionGroup::MOVEMENT, Localizable("Next player"), "spectate_next"},
+		{EBindOptionGroup::MOVEMENT, Localizable("Previous player"), "spectate_previous"},
 		{EBindOptionGroup::MOVEMENT, Localizable("Zoom in"), "zoom+"},
 		{EBindOptionGroup::MOVEMENT, Localizable("Zoom out"), "zoom-"},
 		{EBindOptionGroup::MOVEMENT, Localizable("Reset zoom"), "zoom"},
@@ -96,51 +96,15 @@ void CMenusSettingsControls::Render(CUIRect MainView)
 {
 	UpdateBindOptions();
 
-	CUIRect QuickSearch, SearchMatches, ResetToDefault;
+	CUIRect QuickSearch, SearchMatches{}, ResetToDefault;
 	MainView.HSplitBottom(BUTTON_HEIGHT, &MainView, &QuickSearch);
-	// bestclient
-	CUIRect KeybindMapButton;
-	const bool ShowSearchMatches = !m_KeybindMap && !m_FilterInput.IsEmpty();
-	float ResetW = 200.0f;
-	float MapW = 120.0f;
-	float MatchW = ShowSearchMatches ? 140.0f : 0.0f;
-	const float Gaps = MARGIN * (ShowSearchMatches ? 3.0f : 2.0f);
-	float SearchW = QuickSearch.w - ResetW - MapW - MatchW - Gaps;
-	const float SearchFloor = QuickSearch.w * 0.46f < 260.0f ? QuickSearch.w * 0.46f : 260.0f;
-	if(SearchW < SearchFloor)
-	{
-		float Debt = SearchFloor - SearchW;
-		const float ResetGive = Debt < ResetW - 140.0f ? Debt : ResetW - 140.0f;
-		if(ResetGive > 0.0f)
-		{
-			ResetW -= ResetGive;
-			Debt -= ResetGive;
-		}
-		const float MatchGive = Debt < MatchW - 96.0f ? Debt : MatchW - 96.0f;
-		if(MatchGive > 0.0f)
-		{
-			MatchW -= MatchGive;
-			Debt -= MatchGive;
-		}
-		const float MapGive = Debt < MapW - 96.0f ? Debt : MapW - 96.0f;
-		if(MapGive > 0.0f)
-			MapW -= MapGive;
-	}
-	QuickSearch.VSplitRight(ResetW, &QuickSearch, &ResetToDefault);
+	QuickSearch.VSplitRight(std::min(200.0f, QuickSearch.w * 0.35f), &QuickSearch, &ResetToDefault);
 	QuickSearch.VSplitRight(MARGIN, &QuickSearch, nullptr);
-	QuickSearch.VSplitRight(MapW, &QuickSearch, &KeybindMapButton);
-	QuickSearch.VSplitRight(MARGIN, &QuickSearch, nullptr);
-	if(ShowSearchMatches)
+	if(!m_FilterInput.IsEmpty())
 	{
-		QuickSearch.VSplitRight(MatchW, &QuickSearch, &SearchMatches);
+		QuickSearch.VSplitRight(std::min(140.0f, QuickSearch.w * 0.4f), &QuickSearch, &SearchMatches);
 		QuickSearch.VSplitRight(MARGIN, &QuickSearch, nullptr);
 	}
-	else
-		SearchMatches = {};
-	const char *pKeybindMapLabel = m_KeybindMap ? BcLocalize("Bind list") : BcLocalize("Keybind map");
-	if(GameClient()->m_Menus.DoButton_Menu(&m_KeybindMapButton, pKeybindMapLabel, m_KeybindMap ? 1 : 0, &KeybindMapButton))
-		m_KeybindMap ^= true;
-	// bestclient
 	MainView.HSplitBottom(MARGIN, &MainView, nullptr);
 
 	// Quick search
@@ -150,7 +114,7 @@ void CMenusSettingsControls::Render(CUIRect MainView)
 		UpdateSearchMatches();
 		m_SearchMatchReveal = true;
 	}
-	else if(!m_KeybindMap && !m_vSearchMatches.empty() && (Ui()->ConsumeHotkey(CUi::EHotkey::HOTKEY_ENTER) || Ui()->ConsumeHotkey(CUi::EHotkey::HOTKEY_TAB))) // bestclient
+	else if(!m_vSearchMatches.empty() && (Ui()->ConsumeHotkey(CUi::EHotkey::HOTKEY_ENTER) || Ui()->ConsumeHotkey(CUi::EHotkey::HOTKEY_TAB))) // bestclient
 	{
 		UpdateSearchMatches();
 		m_CurrentSearchMatch += Input()->ShiftIsPressed() ? -1 : 1;
@@ -165,7 +129,7 @@ void CMenusSettingsControls::Render(CUIRect MainView)
 		m_SearchMatchReveal = true;
 	}
 
-	if(!m_KeybindMap && !m_FilterInput.IsEmpty()) // bestclient
+	if(SearchMatches.w > 0.0f && !m_FilterInput.IsEmpty())
 	{
 		if(!m_vSearchMatches.empty())
 		{
@@ -186,23 +150,10 @@ void CMenusSettingsControls::Render(CUIRect MainView)
 			Localize("Reset"), Localize("Cancel"), &CMenus::ResetSettingsControls);
 	}
 
-	// bestclient
-	if(m_KeybindMap)
-	{
-		m_KeybindMapUi.m_vActions.clear();
-		m_KeybindMapUi.m_vActions.reserve(m_vBindOptions.size());
-		for(const CBindOption &Option : m_vBindOptions)
-		{
-			const char *pLabel = Option.m_pLabel == nullptr ? Option.m_Command.c_str() : Localize(Option.m_pLabel);
-			m_KeybindMapUi.m_vActions.push_back({pLabel, Option.m_Command.c_str()});
-		}
-		RenderBestClientKeybindMap(GameClient(), Ui(), MainView, m_KeybindMapUi, m_KeybindMapUi.m_vActions.data(), (int)m_KeybindMapUi.m_vActions.size(), m_FilterInput.GetString());
-		return;
-	}
-	// bestclient
 	CScrollRegionParams ScrollParams;
 	ScrollParams.m_ScrollUnit = 6.0f * BUTTON_HEIGHT;
-	ScrollParams.m_ForceShowScrollbar = true;
+	ScrollParams.m_ScrollbarThickness = 0.0f;
+	ScrollParams.m_ScrollbarMargin = 0.0f;
 	m_SettingsScrollRegion.Begin(&MainView, &ScrollParams);
 
 	CUIRect LeftColumn, RightColumn;
@@ -500,7 +451,7 @@ void CMenusSettingsControls::RenderSettingsBinds(EBindOptionGroup Group, CUIRect
 		KeyReaders.Margin(2.0f, &KeyReaders);
 
 		CUIRect Label, AddButton;
-		KeyReaders.VSplitLeft(KeyReaders.w / 3.0f, &Label, &KeyReaders);
+		KeyReaders.VSplitLeft(KeyReaders.w * 0.46f, &Label, &KeyReaders);
 		KeyReaders.VSplitLeft(5.0f, nullptr, &KeyReaders);
 		KeyReaders.VSplitLeft(BUTTON_HEIGHT, &AddButton, &KeyReaders);
 		AddButton.HSplitTop(BUTTON_HEIGHT, &AddButton, nullptr);
@@ -517,7 +468,7 @@ void CMenusSettingsControls::RenderSettingsBinds(EBindOptionGroup Group, CUIRect
 			Label.HMargin(-MARGIN, &ScrollTarget);
 			m_SettingsScrollRegion.AddRect(ScrollTarget, true);
 		}
-		SLabelProperties LabelProps = {.m_MaxWidth = Label.w, .m_EllipsisAtEnd = BindOption.m_Group == EBindOptionGroup::CUSTOM, .m_MinimumFontSize = 9.0f};
+		SLabelProperties LabelProps = {.m_MaxWidth = Label.w, .m_EllipsisAtEnd = true, .m_MinimumFontSize = 9.0f};
 		if(SearchMatchSelected)
 		{
 			LabelProps.SetColor(ColorRGBA(0.1f, 0.1f, 1.0f, 1.0f));

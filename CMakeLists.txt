@@ -3007,9 +3007,6 @@ if(CLIENT)
     components/bestclient/inputs.h
     components/bestclient/jelly_tee.cpp
     components/bestclient/jelly_tee.h
-    components/bestclient/keybind_map.cpp
-    components/bestclient/keybind_map.h
-    components/bestclient/keybind_map_ui.h
     components/bestclient/laser_glow.cpp
     components/bestclient/media_decoder.cpp
     components/bestclient/media_decoder.h
