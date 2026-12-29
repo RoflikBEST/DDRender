@@ -14,7 +14,6 @@
 
 #include <game/client/bc_ui_animations.h>
 #include <game/client/components/chat.h>
-#include <game/client/components/voting.h>
 #include <game/client/gameclient.h>
 #include <game/localization.h>
 
@@ -115,8 +114,7 @@ namespace
 	bool UsesDynamicBottomRightAnchor(HudLayout::EModule Module)
 	{
 		return Module == HudLayout::MODULE_MOVEMENT_INFO ||
-		       Module == HudLayout::MODULE_SPECTATOR_COUNT ||
-		       Module == HudLayout::MODULE_DUMMY_ACTIONS;
+		       Module == HudLayout::MODULE_SPECTATOR_COUNT;
 	}
 } // namespace
 
@@ -124,6 +122,14 @@ void CHudEditor::OnConsoleInit()
 {
 	Storage()->CreateFolder("BestClient", IStorage::TYPE_SAVE);
 	HudLayout::OnConsoleInit(Console(), ConfigManager());
+	Console()->Register("demo_hud_editor", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *pUserData) {
+		auto *pEditor = static_cast<CHudEditor *>(pUserData);
+		if(pEditor->Client()->State() == IClient::STATE_DEMOPLAYBACK)
+		{
+			pEditor->GameClient()->m_Menus.SetActive(false);
+			pEditor->Activate();
+		}
+	}, this, "Edit the HUD during demo playback");
 }
 
 void CHudEditor::Activate()
@@ -151,7 +157,6 @@ void CHudEditor::Activate()
 	const HudLayout::EModule aDynamicModules[] = {
 		HudLayout::MODULE_MOVEMENT_INFO,
 		HudLayout::MODULE_SPECTATOR_COUNT,
-		HudLayout::MODULE_DUMMY_ACTIONS,
 	};
 	for(const HudLayout::EModule Module : aDynamicModules)
 	{
@@ -311,17 +316,11 @@ CHudEditor::SModuleVisual CHudEditor::GetModuleVisual(HudLayout::EModule Module)
 		Visual.m_Rect = GameClient()->m_Chat.GetHudRect(Width, Height, true);
 		Visual.m_UsesBottomAnchor = true;
 		break;
-	case HudLayout::MODULE_VOTES:
-		Visual.m_Rect = GameClient()->m_Voting.GetHudRect(Width, Height, true);
-		break;
 	case HudLayout::MODULE_SCORE:
 		Visual.m_Rect = GameClient()->m_Hud.GetScoreHudEditorRect();
 		break;
 	case HudLayout::MODULE_SPECTATOR_COUNT:
 		Visual.m_Rect = GameClient()->m_Hud.GetSpectatorCountHudEditorRect();
-		break;
-	case HudLayout::MODULE_DUMMY_ACTIONS:
-		Visual.m_Rect = GameClient()->m_Hud.GetDummyActionsHudEditorRect();
 		break;
 	case HudLayout::MODULE_MOVEMENT_INFO:
 		Visual.m_Rect = GameClient()->m_Hud.GetMovementInformationHudEditorRect();
@@ -334,29 +333,6 @@ CHudEditor::SModuleVisual CHudEditor::GetModuleVisual(HudLayout::EModule Module)
 		break;
 	case HudLayout::MODULE_NOTIFY_LAST:
 		Visual.m_Rect = GameClient()->m_Hud.GetNotifyLastHudEditorRect();
-		break;
-	case HudLayout::MODULE_VOICE_TALKERS:
-		Visual.m_Rect = GameClient()->m_VoiceChat.GetHudTalkingIndicatorRect(Width, Height, true);
-		break;
-	case HudLayout::MODULE_VOICE_STATUS:
-		Visual.m_Rect = GameClient()->m_VoiceChat.GetHudMuteStatusIndicatorRect(Width, Height, true);
-		break;
-	case HudLayout::MODULE_MUSIC_PLAYER:
-		Visual.m_Rect = GameClient()->m_MusicPlayer.GetHudEditorRect(false);
-		if(Visual.m_Rect.w <= 0.0f || Visual.m_Rect.h <= 0.0f)
-			Visual.m_Rect = GameClient()->m_MusicPlayer.GetHudEditorRect(true);
-		break;
-	case HudLayout::MODULE_EDGE_INFO:
-		Visual.m_Rect = GameClient()->m_EdgeHelper.GetHudEditorRect();
-		break;
-	case HudLayout::MODULE_FINISH_PREDICTION:
-		Visual.m_Rect = GameClient()->m_FinishPrediction.GetHudEditorRect();
-		break;
-	case HudLayout::MODULE_KEYSTROKES_KEYBOARD:
-		Visual.m_Rect = GameClient()->m_Keystrokes.GetKeyboardHudEditorRect();
-		break;
-	case HudLayout::MODULE_KEYSTROKES_MOUSE:
-		Visual.m_Rect = GameClient()->m_Keystrokes.GetMouseHudEditorRect();
 		break;
 	default:
 		Visual.m_Rect = GetFallbackModuleRect(Module);
@@ -388,26 +364,16 @@ void CHudEditor::CollectModuleVisuals(SModuleVisual *pOut, int &Count) const
 	AddModule(HudLayout::MODULE_PLAYER_STATE);
 	AddModule(HudLayout::MODULE_SCORE);
 	AddModule(HudLayout::MODULE_SPECTATOR_COUNT);
-	AddModule(HudLayout::MODULE_DUMMY_ACTIONS);
 	AddModule(HudLayout::MODULE_MOVEMENT_INFO);
-	AddModule(HudLayout::MODULE_VOTES);
 	if(!g_Config.m_BcWatermark || !g_Config.m_BcWatermarkShowTime)
 		AddModule(HudLayout::MODULE_LOCAL_TIME);
 	AddModule(HudLayout::MODULE_FROZEN_HUD);
 	AddModule(HudLayout::MODULE_NOTIFY_LAST);
-	AddModule(HudLayout::MODULE_MUSIC_PLAYER);
 	AddModule(HudLayout::MODULE_WATERMARK);
 	if(!CHudModules::WatermarkReplacesCounter(true))
 		AddModule(HudLayout::MODULE_FPS);
 	if(!CHudModules::WatermarkReplacesCounter(false))
 		AddModule(HudLayout::MODULE_PING);
-	AddModule(HudLayout::MODULE_VOICE_TALKERS);
-	AddModule(HudLayout::MODULE_VOICE_STATUS);
-	AddModule(HudLayout::MODULE_EDGE_INFO);
-	AddModule(HudLayout::MODULE_FINISH_PREDICTION);
-	AddModule(HudLayout::MODULE_KEYSTROKES_KEYBOARD);
-	if(g_Config.m_BcKeystrokesStyle != 1)
-		AddModule(HudLayout::MODULE_KEYSTROKES_MOUSE);
 }
 
 HudLayout::EModule CHudEditor::HitTestModule(vec2 MousePos) const
@@ -498,14 +464,6 @@ void CHudEditor::ApplyDraggedPosition(HudLayout::EModule Module, const CUIRect &
 		else if(g_Config.m_TcFrozenHudExpandDir == 2)
 			AnchorX = Rect.x + Rect.w * 0.5f;
 		HudLayout::SetPosition(Module, AnchorX * CanvasScale, Rect.y);
-	}
-	else if(Module == HudLayout::MODULE_MUSIC_PLAYER)
-	{
-		const auto Layout = HudLayout::Get(HudLayout::MODULE_MUSIC_PLAYER, HudWidth(), HudHeight());
-		const CUIRect CurrentRect = GameClient()->m_MusicPlayer.GetHudEditorRect(true);
-		const float AnchorOffsetX = CurrentRect.w > 0.0f ? (CurrentRect.x - Layout.m_X) : 0.0f;
-		const float BaseX = Rect.x - AnchorOffsetX;
-		HudLayout::SetPosition(Module, BaseX * CanvasScale, Rect.y);
 	}
 	else if(Module == HudLayout::MODULE_WATERMARK)
 		CHudModules::SetWatermarkPosition(Rect, HudWidth());
@@ -683,9 +641,7 @@ void CHudEditor::StartResetAnimation(HudLayout::EModule Module, int Kind)
 	else
 		HudLayout::ResetSettings(Module);
 
-	pAnim->m_TargetRect = Module == HudLayout::MODULE_MUSIC_PLAYER ?
-				      ClampToBounds(GameClient()->m_MusicPlayer.GetHudEditorRect(true), HudWidth(), HudHeight()) :
-				      GetModuleVisual(Module).m_Rect;
+	pAnim->m_TargetRect = GetModuleVisual(Module).m_Rect;
 	pAnim->m_TargetScale = HudLayout::Get(Module, HudWidth(), HudHeight()).m_Scale;
 
 	HudLayout::SetScale(Module, pAnim->m_StartScale);
@@ -992,20 +948,10 @@ void CHudEditor::RenderOverlay(vec2 MousePos)
 
 	GameClient()->m_Hud.RenderScoreHudPreview();
 	GameClient()->m_Hud.RenderSpectatorCountPreview();
-	GameClient()->m_Hud.RenderDummyActionsPreview();
 	GameClient()->m_Hud.RenderMovementInformationPreview();
-	GameClient()->m_Voting.Render(true);
 	GameClient()->m_Hud.RenderLocalTimePreview();
 	GameClient()->m_Hud.RenderFrozenHudPreview();
 	GameClient()->m_Hud.RenderNotifyLastPreview();
-	const bool MusicPlayerHasLiveRect = g_Config.m_BcMusicPlayer != 0 && GameClient()->m_MusicPlayer.HudReservation().m_Visible;
-	GameClient()->m_MusicPlayer.RenderHudEditor(!MusicPlayerHasLiveRect);
-	GameClient()->m_VoiceChat.RenderHudTalkingIndicator(Width, Height, true);
-	GameClient()->m_VoiceChat.RenderHudMuteStatusIndicator(Width, Height, true);
-	GameClient()->m_EdgeHelper.RenderPreview();
-	GameClient()->m_FinishPrediction.RenderPreview();
-	GameClient()->m_Keystrokes.RenderKeyboardPreview();
-	GameClient()->m_Keystrokes.RenderMousePreview();
 
 	Graphics()->MapScreenToSize(Width, Height);
 

@@ -5,7 +5,6 @@
 
 #include "demoedit.h"
 #include "friends.h"
-#include "serverbrowser.h"
 
 #include <base/bytes.h>
 #include <base/crashdump.h>
@@ -67,6 +66,7 @@
 #include <generated/protocol7.h>
 #include <generated/protocolglue.h>
 
+#include <game/client/components/bestclient/motion_blur.h>
 #include <game/client/components/bestclient/profiler.h> // bestclient
 #include <game/localization.h>
 #include <game/version.h>
@@ -506,31 +506,6 @@ void CClient::SetState(EClientState State)
 	m_StateStartTime = time_get();
 	GameClient()->OnStateChange(m_State, OldState);
 
-	if(State == IClient::STATE_OFFLINE && m_ReconnectTime == 0)
-	{
-		if(g_Config.m_ClReconnectFull > 0 && (str_find_nocase(ErrorString(), "full") || str_find_nocase(ErrorString(), "reserved")))
-			m_ReconnectTime = time_get() + time_freq() * g_Config.m_ClReconnectFull;
-		else if(g_Config.m_ClReconnectTimeout > 0 && (str_find_nocase(ErrorString(), "Timeout") || str_find_nocase(ErrorString(), "Too weak connection")))
-			m_ReconnectTime = time_get() + time_freq() * g_Config.m_ClReconnectTimeout;
-	}
-
-	if(State == IClient::STATE_ONLINE)
-	{
-		const bool Registered = m_ServerBrowser.IsRegistered(ServerAddress());
-		// bestclient
-		const char *pMapName = GameClient()->Map()->BaseName();
-		const char *pSkinName = GameClient()->LocalPlayerSkinName();
-		if(pSkinName == nullptr || pSkinName[0] == '\0')
-			pSkinName = g_Config.m_ClPlayerSkin;
-		Discord()->SetGameInfo(m_CurrentServerInfo, pMapName, PlayerName(), pSkinName, true, Registered);
-		// bestclient
-		Steam()->SetGameInfo(ServerAddress(), GameClient()->Map()->BaseName(), Registered);
-	}
-	else if(OldState == IClient::STATE_ONLINE)
-	{
-		Discord()->ClearGameInfo();
-		Steam()->ClearGameInfo();
-	}
 }
 
 // called when the map is loaded and we should init for a new round
@@ -686,136 +661,9 @@ void CClient::GenerateTimeoutCodes(const NETADDR *pAddrs, int NumAddrs)
 	}
 }
 
-void CClient::Connect(const char *pAddress, const char *pPassword)
+void CClient::Connect(const char *, const char *)
 {
-	if(pAddress)
-	{
-		log_info("ddrender", "Online play is disabled in DDRender.");
-		return;
-	}
-	// Disconnect will not change the state if we are already quitting/restarting
-	if(m_State == IClient::STATE_QUITTING || m_State == IClient::STATE_RESTARTING)
-		return;
-	Disconnect();
-	dbg_assert(m_State == IClient::STATE_OFFLINE, "Disconnect must ensure that client is offline");
-
-	const NETADDR LastAddr = ServerAddress();
-
-	if(pAddress != m_aConnectAddressStr)
-		str_copy(m_aConnectAddressStr, pAddress);
-
-	char aMsg[512];
-	str_format(aMsg, sizeof(aMsg), "connecting to '%s'", m_aConnectAddressStr);
-	m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "client", aMsg, CLIENT_NETWORK_PRINT_COLOR);
-
-	int NumConnectAddrs = 0;
-	NETADDR aConnectAddrs[MAX_SERVER_ADDRESSES];
-	mem_zero(aConnectAddrs, sizeof(aConnectAddrs));
-	const char *pNextAddr = pAddress;
-	char aBuffer[128];
-	bool OnlySixup = true;
-	while((pNextAddr = str_next_token(pNextAddr, ",", aBuffer, sizeof(aBuffer))))
-	{
-		NETADDR NextAddr;
-		char aHost[128];
-		const int UrlParseResult = net_addr_from_url(&NextAddr, aBuffer, aHost, sizeof(aHost));
-		bool Sixup = NextAddr.type & NETTYPE_TW7;
-		if(UrlParseResult > 0)
-			str_copy(aHost, aBuffer);
-
-		if(net_host_lookup(aHost, &NextAddr, m_aNetClient[CONN_MAIN].NetType()) != 0)
-		{
-			log_error("client", "could not find address of %s", aHost);
-			continue;
-		}
-		if(NumConnectAddrs == (int)std::size(aConnectAddrs))
-		{
-			log_warn("client", "too many connect addresses, ignoring %s", aHost);
-			continue;
-		}
-		if(NextAddr.port == 0)
-		{
-			NextAddr.port = 8303;
-		}
-		if(Sixup)
-			NextAddr.type |= NETTYPE_TW7;
-		else
-			OnlySixup = false;
-
-		char aNextAddr[NETADDR_MAXSTRSIZE];
-		net_addr_str(&NextAddr, aNextAddr, sizeof(aNextAddr), true);
-		log_debug("client", "resolved connect address '%s' to %s", aBuffer, aNextAddr);
-
-		if(NextAddr == LastAddr)
-		{
-			m_SendPassword = true;
-		}
-
-		aConnectAddrs[NumConnectAddrs] = NextAddr;
-		NumConnectAddrs += 1;
-	}
-
-	if(NumConnectAddrs == 0)
-	{
-		log_error("client", "could not find any connect address");
-		char aWarning[256];
-		str_format(aWarning, sizeof(aWarning), Localize("Could not resolve connect address '%s'. See local console for details."), m_aConnectAddressStr);
-		SWarning Warning(Localize("Connect address error"), aWarning);
-		Warning.m_AutoHide = false;
-		AddWarning(Warning);
-		return;
-	}
-
-	m_ConnectionId = RandomUuid();
-	ServerInfoRequest();
-
-	// TClient
-	// If user has manually specified password don't run autoexec
-	// bestclient
-	const bool Training = m_ServerBrowser.m_TrainingPort != 0 && aConnectAddrs[0].port == m_ServerBrowser.m_TrainingPort && net_addr_is_local(&aConnectAddrs[0]);
-	if(Training)
-		m_SendPassword = false;
-	if(!m_SendPassword && !Training)
-	// bestclient
-	{
-		m_pGameClient->SetConnectInfo(&aConnectAddrs[0]);
-		m_pConsole->ExecuteLine(g_Config.m_TcExecuteOnConnect, IConsole::CLIENT_ID_UNSPECIFIED);
-	}
-	m_pGameClient->SetConnectInfo(nullptr);
-
-	if(m_SendPassword)
-	{
-		str_copy(m_aPassword, g_Config.m_Password);
-		m_SendPassword = false;
-	}
-	else if(!pPassword)
-	{
-		m_aPassword[0] = 0;
-	}
-	else
-	{
-		str_copy(m_aPassword, pPassword);
-	}
-
-	m_CanReceiveServerCapabilities = true;
-
-	m_Sixup = OnlySixup;
-	if(m_Sixup)
-	{
-		m_aNetClient[CONN_MAIN].Connect7(aConnectAddrs, NumConnectAddrs);
-	}
-	else
-	{
-		m_aNetClient[CONN_MAIN].Connect(aConnectAddrs, NumConnectAddrs);
-	}
-
-	m_aNetClient[CONN_MAIN].RefreshStun();
-	SetState(IClient::STATE_CONNECTING);
-
-	m_aInputtimeMarginGraphs[CONN_MAIN].Init(-150.0f, 150.0f);
-	m_aGametimeMarginGraphs[CONN_MAIN].Init(-150.0f, 150.0f);
-
-	GenerateTimeoutCodes(aConnectAddrs, NumConnectAddrs);
+	log_info("ddrender", "Online play is disabled in DDRender.");
 }
 
 void CClient::DisconnectWithReason(const char *pReason)
@@ -850,7 +698,6 @@ void CClient::DisconnectWithReason(const char *pReason)
 	m_ExpectedMaplistEntries = -1;
 	m_vMaplistEntries.clear();
 	GameClient()->ForceUpdateConsoleRemoteCompletionSuggestions();
-	m_aNetClient[CONN_MAIN].Disconnect(pReason);
 	SetState(IClient::STATE_OFFLINE);
 	GameClient()->Map()->Unload();
 	m_CurrentServerPingInfoType = -1;
@@ -1249,8 +1096,6 @@ void CClient::RecreateBrokenSockets()
 
 	Disconnect();
 	ResetSocket();
-	// The recreated sockets do not know the stun servers of the old ones yet.
-	LoadDDNetInfo();
 
 	if(Reconnect)
 	{
@@ -1330,8 +1175,33 @@ static void ImportDemoPreferences()
 #undef SET_CONFIG_DOMAIN
 	};
 	int Imported = 0;
-	for(const char *pFile : {"settings_ddnet.cfg", "settings_tclient.cfg", "settings_BestClient.cfg"})
+	const char *apFiles[] = {"settings_ddnet.cfg", "settings_tclient.cfg", "settings_BestClient.cfg"};
+	const char *apNames[] = {"DDNet", "TClient", "BestClient"};
+	SDL_MessageBoxButtonData aButtons[5] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, -1, "Пропустить"}};
+	int Count = 1;
+	for(int i = 0; i < 3; ++i)
 	{
+		char aPath[IO_MAX_PATH_LENGTH];
+		str_format(aPath, sizeof(aPath), "%s/%s", aDir, apFiles[i]);
+		if(fs_is_file(aPath))
+			aButtons[Count++] = {0, i, apNames[i]};
+	}
+	if(Count == 1)
+		return;
+	if(Count > 2)
+		aButtons[Count++] = {0, 3, "Все"};
+	const SDL_MessageBoxData Dialog = {SDL_MESSAGEBOX_INFORMATION, nullptr, "DDRender",
+		"Откуда перенести оформление, эффекты и звук?\nИсходные настройки останутся без изменений.\nПри выборе всех приоритет у BestClient, затем у TClient.",
+		Count, aButtons, nullptr};
+	int Source = -1;
+	if(SDL_ShowMessageBox(&Dialog, &Source) != 0 || Source < 0)
+		return;
+
+	for(int i = 0; i < 3; ++i)
+	{
+		if(Source != 3 && Source != i)
+			continue;
+		const char *pFile = apFiles[i];
 		char aPath[IO_MAX_PATH_LENGTH];
 		str_format(aPath, sizeof(aPath), "%s/%s", aDir, pFile);
 		CLineReader Reader;
@@ -1371,7 +1241,7 @@ static void ImportDemoPreferences()
 				continue;
 			}
 			bool Visual = false;
-			for(const char *pPrefix : {"cl_nameplates", "cl_show", "cl_chat", "cl_message", "cl_laser", "cl_hook", "cl_text_entities", "cl_background", "cl_overlay", "cl_dyncam", "cl_smooth", "cl_default_zoom", "cl_freeze", "cl_fat_skins", "cl_airjump", "cl_direction", "cl_spec", "tc_tee", "tc_rainbow", "tc_color", "tc_frozen", "tc_render", "bc_nameplate", "bc_laser", "bc_rocket", "bc_frozen", "bc_hook", "bc_tee", "bc_weapon", "bc_trail", "bc_particle", "bc_camera", "snd_game", "snd_volume", "snd_map_volume", "ui_color", "player_color", "player_use_custom_color"})
+			for(const char *pPrefix : {"cl_nameplates", "cl_show", "cl_chat", "cl_message", "cl_laser", "cl_hook", "cl_text_entities", "cl_background", "cl_overlay", "cl_dyncam", "cl_smooth", "cl_default_zoom", "cl_freeze", "cl_fat_skins", "cl_airjump", "cl_direction", "cl_spec", "tc_tee", "tc_rainbow", "tc_color", "tc_frozen", "tc_render", "bc_jelly", "bc_fgf", "bc_enchant", "bc_weather", "bc_glow", "bc_motion_blur", "bc_gradient", "bc_chat_bubble", "bc_cursor_trail", "bc_3d", "bc_lightning", "bc_animated_skin", "bc_nameplate", "bc_laser", "bc_rocket", "bc_frozen", "bc_hook", "bc_tee", "bc_weapon", "bc_trail", "bc_particle", "bc_camera", "snd_game", "snd_volume", "snd_map_volume", "ui_color", "player_color", "player_use_custom_color"})
 				if(str_startswith(Key.c_str(), pPrefix))
 					Visual = true;
 			if(!Visual || Key == "cl_smooth_zoom_time")
@@ -1408,14 +1278,7 @@ void CClient::Render()
 		Graphics()->LayerPass(IGraphics::ELayerPass::BEGIN_FRAME, pExport);
 	}
 #endif
-	if(m_EditorActive)
-	{
-		m_pEditor->OnRender();
-	}
-	else
-	{
-		GameClient()->OnRender();
-	}
+	GameClient()->OnRender();
 
 	RenderDebug();
 	RenderGraphs();
@@ -1537,24 +1400,25 @@ const char *CClient::LoadMapSearch(const char *pMapName, const std::optional<SHA
 	str_format(aBuf, sizeof(aBuf), "loading map, map=%s wanted %scrc=%08x", pMapName, aWanted, WantedCrc);
 	m_pConsole->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "client", aBuf);
 
+	const auto TryMap = [&]() {
+		return Storage()->FileExists(aBuf, IStorage::TYPE_ALL) && !LoadMap(pMapName, aBuf, WantedSha256, WantedCrc);
+	};
+
 	// try the normal maps folder
 	str_format(aBuf, sizeof(aBuf), "maps/%s.map", pMapName);
-	const char *pError = LoadMap(pMapName, aBuf, WantedSha256, WantedCrc);
-	if(!pError)
+	if(TryMap())
 		return nullptr;
 
 	// try the downloaded maps
 	FormatMapDownloadFilename(pMapName, WantedSha256, WantedCrc, false, aBuf, sizeof(aBuf));
-	pError = LoadMap(pMapName, aBuf, WantedSha256, WantedCrc);
-	if(!pError)
+	if(TryMap())
 		return nullptr;
 
 	// backward compatibility with old names
 	if(WantedSha256.has_value())
 	{
 		FormatMapDownloadFilename(pMapName, std::nullopt, WantedCrc, false, aBuf, sizeof(aBuf));
-		pError = LoadMap(pMapName, aBuf, WantedSha256, WantedCrc);
-		if(!pError)
+		if(TryMap())
 			return nullptr;
 	}
 
@@ -1563,1125 +1427,13 @@ const char *CClient::LoadMapSearch(const char *pMapName, const std::optional<SHA
 	str_format(aFilename, sizeof(aFilename), "%s.map", pMapName);
 	if(Storage()->FindFile(aFilename, "maps", IStorage::TYPE_ALL, aBuf, sizeof(aBuf)))
 	{
-		pError = LoadMap(pMapName, aBuf, WantedSha256, WantedCrc);
-		if(!pError)
+		if(TryMap())
 			return nullptr;
 	}
 
 	static char s_aErrorMsg[256];
 	str_format(s_aErrorMsg, sizeof(s_aErrorMsg), "Could not find map '%s'", pMapName);
 	return s_aErrorMsg;
-}
-
-void CClient::ProcessConnlessPacket(CNetChunk *pPacket)
-{
-	// server info
-	if(pPacket->m_DataSize >= (int)sizeof(SERVERBROWSE_INFO))
-	{
-		int Type = -1;
-		if(mem_comp(pPacket->m_pData, SERVERBROWSE_INFO, sizeof(SERVERBROWSE_INFO)) == 0)
-			Type = SERVERINFO_VANILLA;
-		else if(mem_comp(pPacket->m_pData, SERVERBROWSE_INFO_EXTENDED, sizeof(SERVERBROWSE_INFO_EXTENDED)) == 0)
-			Type = SERVERINFO_EXTENDED;
-		else if(mem_comp(pPacket->m_pData, SERVERBROWSE_INFO_EXTENDED_MORE, sizeof(SERVERBROWSE_INFO_EXTENDED_MORE)) == 0)
-			Type = SERVERINFO_EXTENDED_MORE;
-
-		if(Type != -1)
-		{
-			void *pData = (unsigned char *)pPacket->m_pData + sizeof(SERVERBROWSE_INFO);
-			int DataSize = pPacket->m_DataSize - sizeof(SERVERBROWSE_INFO);
-			ProcessServerInfo(Type, &pPacket->m_Address, pData, DataSize);
-		}
-	}
-}
-
-static int SavedServerInfoType(int Type)
-{
-	if(Type == SERVERINFO_EXTENDED_MORE)
-		return SERVERINFO_EXTENDED;
-
-	return Type;
-}
-
-void CClient::ProcessServerInfo(int RawType, NETADDR *pFrom, const void *pData, int DataSize)
-{
-	CServerBrowser::CServerEntry *pEntry = m_ServerBrowser.Find(*pFrom);
-
-	CServerInfo Info = {0};
-	int SavedType = SavedServerInfoType(RawType);
-	if(SavedType == SERVERINFO_EXTENDED && pEntry && pEntry->m_GotInfo && SavedType == pEntry->m_Info.m_Type)
-	{
-		Info = pEntry->m_Info;
-	}
-	else
-	{
-		Info.m_NumAddresses = 1;
-		Info.m_aAddresses[0] = *pFrom;
-	}
-
-	Info.m_Type = SavedType;
-
-	net_addr_str(pFrom, Info.m_aAddress, sizeof(Info.m_aAddress), true);
-
-	CUnpacker Up;
-	Up.Reset(pData, DataSize);
-
-#define GET_STRING(array) str_copy(array, Up.GetString(CUnpacker::SANITIZE_CC | CUnpacker::SKIP_START_WHITESPACES))
-#define GET_INT(integer) (integer) = str_toint(Up.GetString())
-
-	int Token;
-	int PacketNo = 0; // Only used if SavedType == SERVERINFO_EXTENDED
-
-	GET_INT(Token);
-	if(RawType != SERVERINFO_EXTENDED_MORE)
-	{
-		GET_STRING(Info.m_aVersion);
-		GET_STRING(Info.m_aName);
-		GET_STRING(Info.m_aMap);
-
-		if(SavedType == SERVERINFO_EXTENDED)
-		{
-			GET_INT(Info.m_MapCrc);
-			GET_INT(Info.m_MapSize);
-		}
-
-		GET_STRING(Info.m_aGameType);
-		GET_INT(Info.m_Flags);
-		GET_INT(Info.m_NumPlayers);
-		GET_INT(Info.m_MaxPlayers);
-		GET_INT(Info.m_NumClients);
-		GET_INT(Info.m_MaxClients);
-
-		// don't add invalid info to the server browser list
-		if(Info.m_NumClients < 0 || Info.m_MaxClients < 0 ||
-			Info.m_NumPlayers < 0 || Info.m_MaxPlayers < 0 ||
-			Info.m_NumPlayers > Info.m_NumClients || Info.m_MaxPlayers > Info.m_MaxClients)
-		{
-			return;
-		}
-
-		m_ServerBrowser.UpdateServerCommunity(&Info);
-		m_ServerBrowser.UpdateServerRank(&Info);
-
-		switch(SavedType)
-		{
-		case SERVERINFO_VANILLA:
-			if(Info.m_MaxPlayers > VANILLA_MAX_CLIENTS ||
-				Info.m_MaxClients > VANILLA_MAX_CLIENTS)
-			{
-				return;
-			}
-			break;
-		case SERVERINFO_64_LEGACY:
-			if(Info.m_MaxPlayers > MAX_CLIENTS ||
-				Info.m_MaxClients > MAX_CLIENTS)
-			{
-				return;
-			}
-			break;
-		case SERVERINFO_EXTENDED:
-			if(Info.m_NumPlayers > Info.m_NumClients)
-				return;
-			break;
-		default:
-			dbg_assert_failed("unknown serverinfo type");
-		}
-
-		if(SavedType == SERVERINFO_EXTENDED)
-			PacketNo = 0;
-	}
-	else
-	{
-		GET_INT(PacketNo);
-		// 0 needs to be excluded because that's reserved for the main packet.
-		if(PacketNo <= 0 || PacketNo >= 64)
-			return;
-	}
-
-	bool DuplicatedPacket = false;
-	if(SavedType == SERVERINFO_EXTENDED)
-	{
-		Up.GetString(); // extra info, reserved
-
-		uint64_t Flag = (uint64_t)1 << PacketNo;
-		DuplicatedPacket = Info.m_ReceivedPackets & Flag;
-		Info.m_ReceivedPackets |= Flag;
-	}
-
-	bool IgnoreError = false;
-	for(int i = 0; i < MAX_CLIENTS && (int)Info.m_vClients.size() < MAX_CLIENTS && !Up.Error(); i++)
-	{
-		CServerInfo::CClient Client = {};
-		GET_STRING(Client.m_aName);
-		if(Up.Error())
-		{
-			// Packet end, no problem unless it happens during one
-			// player info, so ignore the error.
-			IgnoreError = true;
-			break;
-		}
-		GET_STRING(Client.m_aClan);
-		GET_INT(Client.m_Country);
-		if(!in_range(Client.m_Country, CountryCode::MINIMUM, CountryCode::MAXIMUM))
-		{
-			Client.m_Country = CountryCode::DEFAULT;
-		}
-		GET_INT(Client.m_Score);
-		GET_INT(Client.m_Player);
-		if(SavedType == SERVERINFO_EXTENDED)
-		{
-			Up.GetString(); // extra info, reserved
-		}
-		if(!Up.Error())
-		{
-			if(SavedType == SERVERINFO_64_LEGACY)
-			{
-				uint64_t Flag = (uint64_t)1 << i;
-				if(!(Info.m_ReceivedPackets & Flag))
-				{
-					Info.m_ReceivedPackets |= Flag;
-					Info.m_vClients.push_back(Client);
-				}
-			}
-			else
-			{
-				Info.m_vClients.push_back(Client);
-			}
-		}
-	}
-
-	str_clean_whitespaces(Info.m_aName);
-
-	if(!Up.Error() || IgnoreError)
-	{
-		if(!DuplicatedPacket && (!pEntry || !pEntry->m_GotInfo || SavedType >= pEntry->m_Info.m_Type))
-		{
-			m_ServerBrowser.OnServerInfoUpdate(*pFrom, Token, &Info);
-		}
-
-		// Player info is irrelevant for the client (while connected),
-		// it gets its info from elsewhere.
-		//
-		// SERVERINFO_EXTENDED_MORE doesn't carry any server
-		// information, so just skip it.
-		if(m_aNetClient[CONN_MAIN].State() == NETSTATE_ONLINE &&
-			ServerAddress() == *pFrom &&
-			RawType != SERVERINFO_EXTENDED_MORE)
-		{
-			// Only accept server info that has a type that is
-			// newer or equal to something the server already sent
-			// us.
-			if(SavedType >= m_CurrentServerInfo.m_Type &&
-				GameClient()->Map()->IsLoaded())
-			{
-				SetCurrentServerInfo(Info);
-				// bestclient
-				const char *pSkinName = GameClient()->LocalPlayerSkinName();
-				if(pSkinName == nullptr || pSkinName[0] == '\0')
-					pSkinName = g_Config.m_ClPlayerSkin;
-				Discord()->UpdateServerInfo(m_CurrentServerInfo, GameClient()->Map()->BaseName(), PlayerName(), pSkinName);
-				// bestclient
-			}
-
-			bool ValidPong = false;
-			if(!m_ServerCapabilities.m_PingEx && m_CurrentServerCurrentPingTime >= 0 && SavedType >= m_CurrentServerPingInfoType)
-			{
-				if(RawType == SERVERINFO_VANILLA)
-				{
-					ValidPong = Token == m_CurrentServerPingBasicToken;
-				}
-				else if(RawType == SERVERINFO_EXTENDED)
-				{
-					ValidPong = Token == m_CurrentServerPingToken;
-				}
-			}
-			if(ValidPong)
-			{
-				int LatencyMs = (time_get() - m_CurrentServerCurrentPingTime) * 1000 / time_freq();
-				m_ServerBrowser.SetCurrentServerPing(ServerAddress(), LatencyMs);
-				m_CurrentServerPingInfoType = SavedType;
-				m_CurrentServerCurrentPingTime = -1;
-
-				char aBuf[64];
-				str_format(aBuf, sizeof(aBuf), "got pong from current server, latency=%dms", LatencyMs);
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "client", aBuf);
-			}
-		}
-	}
-
-#undef GET_STRING
-#undef GET_INT
-}
-
-static CServerCapabilities GetServerCapabilities(int Version, int Flags, bool Sixup)
-{
-	CServerCapabilities Result;
-	bool DDNet = false;
-	if(Version >= 1)
-	{
-		DDNet = Flags & SERVERCAPFLAG_DDNET;
-	}
-	Result.m_ChatTimeoutCode = DDNet;
-	Result.m_AnyPlayerFlag = !Sixup;
-	Result.m_PingEx = false;
-	Result.m_AllowDummy = true;
-	Result.m_SyncWeaponInput = false;
-	if(Version >= 1)
-	{
-		Result.m_ChatTimeoutCode = Flags & SERVERCAPFLAG_CHATTIMEOUTCODE;
-	}
-	if(Version >= 2)
-	{
-		Result.m_AnyPlayerFlag = Flags & SERVERCAPFLAG_ANYPLAYERFLAG;
-	}
-	if(Version >= 3)
-	{
-		Result.m_PingEx = Flags & SERVERCAPFLAG_PINGEX;
-	}
-	if(Version >= 4)
-	{
-		Result.m_AllowDummy = Flags & SERVERCAPFLAG_ALLOWDUMMY;
-	}
-	if(Version >= 5)
-	{
-		Result.m_SyncWeaponInput = Flags & SERVERCAPFLAG_SYNCWEAPONINPUT;
-	}
-	return Result;
-}
-
-void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
-{
-	CUnpacker Unpacker;
-	Unpacker.Reset(pPacket->m_pData, pPacket->m_DataSize);
-	CMsgPacker Packer(NETMSG_EX, true);
-
-	// unpack msgid and system flag
-	int Msg;
-	bool Sys;
-	CUuid Uuid;
-
-	int Result = UnpackMessageId(&Msg, &Sys, &Uuid, &Unpacker, &Packer);
-	if(Result == UNPACKMESSAGE_ERROR)
-	{
-		return;
-	}
-	else if(Result == UNPACKMESSAGE_ANSWER)
-	{
-		SendMsg(Conn, &Packer, MSGFLAG_VITAL);
-	}
-
-	// allocates the memory for the translated data
-	CPacker Packer6;
-	if(IsSixup())
-	{
-		bool IsExMsg = false;
-		int Success = !TranslateSysMsg(&Msg, Sys, &Unpacker, &Packer6, pPacket, &IsExMsg);
-		if(Msg < 0)
-			return;
-		if(Success && !IsExMsg)
-		{
-			Unpacker.Reset(Packer6.Data(), Packer6.Size());
-		}
-	}
-
-	if(Sys)
-	{
-		// system message
-		if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_MAP_DETAILS)
-		{
-			const char *pMap = Unpacker.GetString(CUnpacker::SANITIZE_CC | CUnpacker::SKIP_START_WHITESPACES);
-			SHA256_DIGEST *pMapSha256 = (SHA256_DIGEST *)Unpacker.GetRaw(sizeof(*pMapSha256));
-			int MapCrc = Unpacker.GetInt();
-			int MapSize = Unpacker.GetInt();
-			if(Unpacker.Error())
-			{
-				return;
-			}
-
-			const char *pMapUrl = Unpacker.GetString(CUnpacker::SANITIZE_CC);
-			if(Unpacker.Error())
-			{
-				pMapUrl = "";
-			}
-
-			m_MapDetails = std::make_optional<CMapDetails>();
-			CMapDetails &MapDetails = m_MapDetails.value();
-			str_copy(MapDetails.m_aName, pMap);
-			MapDetails.m_Size = MapSize;
-			MapDetails.m_Crc = MapCrc;
-			MapDetails.m_Sha256 = *pMapSha256;
-			str_copy(MapDetails.m_aUrl, pMapUrl);
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_CAPABILITIES)
-		{
-			if(!m_CanReceiveServerCapabilities)
-			{
-				return;
-			}
-			int Version = Unpacker.GetInt();
-			int Flags = Unpacker.GetInt();
-			if(Unpacker.Error() || Version <= 0)
-			{
-				return;
-			}
-			m_ServerCapabilities = GetServerCapabilities(Version, Flags, IsSixup());
-			m_CanReceiveServerCapabilities = false;
-			m_ServerSentCapabilities = true;
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_MAP_CHANGE)
-		{
-			if(m_CanReceiveServerCapabilities)
-			{
-				m_ServerCapabilities = GetServerCapabilities(0, 0, IsSixup());
-				m_CanReceiveServerCapabilities = false;
-			}
-			std::optional<CMapDetails> MapDetails = std::nullopt;
-			std::swap(MapDetails, m_MapDetails);
-
-			const char *pMap = Unpacker.GetString(CUnpacker::SANITIZE_CC | CUnpacker::SKIP_START_WHITESPACES);
-			int MapCrc = Unpacker.GetInt();
-			int MapSize = Unpacker.GetInt();
-			if(Unpacker.Error())
-			{
-				return;
-			}
-			if(MapSize < 0 || MapSize > 1024 * 1024 * 1024) // 1 GiB
-			{
-				DisconnectWithReason("invalid map size");
-				return;
-			}
-
-			if(!str_valid_filename(pMap))
-			{
-				DisconnectWithReason("map name is not a valid filename");
-				return;
-			}
-
-			if(m_DummyConnected && !m_DummyReconnectOnReload)
-			{
-				DummyDisconnect(nullptr);
-			}
-
-			ResetMapDownload(true);
-
-			std::optional<SHA256_DIGEST> MapSha256;
-			const char *pMapUrl = nullptr;
-			if(MapDetails.has_value() &&
-				str_comp(MapDetails->m_aName, pMap) == 0 &&
-				MapDetails->m_Size == MapSize &&
-				MapDetails->m_Crc == MapCrc)
-			{
-				MapSha256 = MapDetails->m_Sha256;
-				pMapUrl = MapDetails->m_aUrl[0] ? MapDetails->m_aUrl : nullptr;
-			}
-
-			if(LoadMapSearch(pMap, MapSha256, MapCrc) == nullptr)
-			{
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "client/network", "loading done");
-				SendReady(CONN_MAIN); // bestclient
-			}
-			else
-			{
-				// start map download
-				FormatMapDownloadFilename(pMap, MapSha256, MapCrc, false, m_aMapdownloadFilename, sizeof(m_aMapdownloadFilename));
-				FormatMapDownloadFilename(pMap, MapSha256, MapCrc, true, m_aMapdownloadFilenameTemp, sizeof(m_aMapdownloadFilenameTemp));
-
-				char aBuf[256];
-				str_format(aBuf, sizeof(aBuf), "starting to download map to '%s'", m_aMapdownloadFilenameTemp);
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "client/network", aBuf);
-
-				str_copy(m_aMapdownloadName, pMap);
-				m_MapdownloadSha256 = MapSha256;
-				m_MapdownloadCrc = MapCrc;
-				m_MapdownloadTotalsize = MapSize;
-
-				if(MapSha256.has_value())
-				{
-					char aUrl[256];
-					char aEscaped[256];
-					EscapeUrl(aEscaped, str_startswith(m_aMapdownloadFilename, "downloadedmaps/"));
-					bool UseConfigUrl = str_comp(g_Config.m_ClMapDownloadUrl, "https://maps.ddnet.org") != 0 || m_aMapDownloadUrl[0] == '\0';
-					str_format(aUrl, sizeof(aUrl), "%s/%s", UseConfigUrl ? g_Config.m_ClMapDownloadUrl : m_aMapDownloadUrl, aEscaped);
-
-					m_pMapdownloadTask = HttpGetFile(pMapUrl ? pMapUrl : aUrl, Storage(), m_aMapdownloadFilenameTemp, IStorage::TYPE_SAVE);
-					m_pMapdownloadTask->Timeout(CTimeout{g_Config.m_ClMapDownloadConnectTimeoutMs, 0, g_Config.m_ClMapDownloadLowSpeedLimit, g_Config.m_ClMapDownloadLowSpeedTime});
-					m_pMapdownloadTask->MaxResponseSize(MapSize);
-					m_pMapdownloadTask->ExpectSha256(MapSha256.value());
-					Http()->Run(m_pMapdownloadTask);
-				}
-				else
-				{
-					SendMapRequest();
-				}
-			}
-		}
-		else if(Conn == CONN_MAIN && Msg == NETMSG_MAP_DATA)
-		{
-			if(!m_MapdownloadFileTemp)
-			{
-				return;
-			}
-			int Last = -1;
-			int MapCRC = -1;
-			int Chunk = -1;
-			int Size = -1;
-
-			if(IsSixup())
-			{
-				if(m_TranslationContext.m_MapdownloadTotalsize <= 0 ||
-					m_TranslationContext.m_MapDownloadChunkSize <= 0 ||
-					m_TranslationContext.m_MapDownloadChunksPerRequest <= 0)
-				{
-					return;
-				}
-				MapCRC = m_MapdownloadCrc;
-				Chunk = m_MapdownloadChunk;
-				Size = std::min(m_TranslationContext.m_MapDownloadChunkSize, m_TranslationContext.m_MapdownloadTotalsize - m_MapdownloadAmount);
-			}
-			else
-			{
-				Last = Unpacker.GetInt();
-				MapCRC = Unpacker.GetInt();
-				Chunk = Unpacker.GetInt();
-				Size = Unpacker.GetInt();
-			}
-
-			const unsigned char *pData = Unpacker.GetRaw(Size);
-			if(Unpacker.Error() || Size <= 0 || MapCRC != m_MapdownloadCrc || Chunk != m_MapdownloadChunk)
-			{
-				return;
-			}
-
-			io_write(m_MapdownloadFileTemp, pData, Size);
-
-			m_MapdownloadAmount += Size;
-
-			if(IsSixup())
-				Last = m_MapdownloadAmount == m_TranslationContext.m_MapdownloadTotalsize;
-
-			if(Last)
-			{
-				if(m_MapdownloadFileTemp)
-				{
-					io_close(m_MapdownloadFileTemp);
-					m_MapdownloadFileTemp = nullptr;
-				}
-				FinishMapDownload();
-			}
-			else
-			{
-				// request new chunk
-				m_MapdownloadChunk++;
-
-				if(IsSixup() && (m_MapdownloadChunk % m_TranslationContext.m_MapDownloadChunksPerRequest == 0))
-				{
-					CMsgPacker MsgP(protocol7::NETMSG_REQUEST_MAP_DATA, true, true);
-					SendMsg(CONN_MAIN, &MsgP, MSGFLAG_VITAL | MSGFLAG_FLUSH);
-				}
-				else
-				{
-					CMsgPacker MsgP(NETMSG_REQUEST_MAP_DATA, true);
-					MsgP.AddInt(m_MapdownloadChunk);
-					SendMsg(CONN_MAIN, &MsgP, MSGFLAG_VITAL | MSGFLAG_FLUSH);
-				}
-
-				if(g_Config.m_Debug)
-				{
-					char aBuf[256];
-					str_format(aBuf, sizeof(aBuf), "requested chunk %d", m_MapdownloadChunk);
-					m_pConsole->Print(IConsole::OUTPUT_LEVEL_DEBUG, "client/network", aBuf);
-				}
-			}
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_MAP_RELOAD)
-		{
-			if(m_DummyConnected)
-			{
-				m_DummyReconnectOnReload = true;
-				m_DummyDeactivateOnReconnect = g_Config.m_ClDummy == 0;
-				g_Config.m_ClDummy = 0;
-			}
-			else
-			{
-				m_DummyDeactivateOnReconnect = false;
-			}
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_CON_READY)
-		{
-			if(!GameClient()->Map()->IsLoaded())
-			{
-				return;
-			}
-			GameClient()->OnConnected();
-			if(m_DummyReconnectOnReload)
-			{
-				m_DummySendConnInfo = true;
-				m_DummyReconnectOnReload = false;
-			}
-#if defined(CONF_PLATFORM_IOS)
-			else if(m_DummyReconnectOnResume)
-			{
-				m_DummyReconnectOnResume = false;
-				DummyConnect();
-			}
-#endif
-		}
-		else if(Conn == CONN_DUMMY && Msg == NETMSG_CON_READY)
-		{
-			m_DummyConnected = true;
-			m_DummyConnecting = false;
-			// bestclient
-			g_Config.m_ClDummy = m_ServerBrowser.m_TrainingPort != 0 && ServerAddress().port == m_ServerBrowser.m_TrainingPort && net_addr_is_local(&ServerAddress()) ? 0 : 1;
-			// bestclient
-			Rcon("crashmeplx");
-			if(m_aRconAuthed[0] && !m_aRconAuthed[1])
-				RconAuth(m_aRconUsername, m_aRconPassword);
-		}
-		else if(Msg == NETMSG_PING)
-		{
-			CMsgPacker MsgP(NETMSG_PING_REPLY, true);
-			int Vital = (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 ? MSGFLAG_VITAL : 0;
-			SendMsg(Conn, &MsgP, MSGFLAG_FLUSH | Vital);
-		}
-		else if(Msg == NETMSG_PINGEX)
-		{
-			CUuid *pId = (CUuid *)Unpacker.GetRaw(sizeof(*pId));
-			if(Unpacker.Error())
-			{
-				return;
-			}
-			CMsgPacker MsgP(NETMSG_PONGEX, true);
-			MsgP.AddRaw(pId, sizeof(*pId));
-			int Vital = (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 ? MSGFLAG_VITAL : 0;
-			SendMsg(Conn, &MsgP, MSGFLAG_FLUSH | Vital);
-		}
-		else if(Conn == CONN_MAIN && Msg == NETMSG_PONGEX)
-		{
-			CUuid *pId = (CUuid *)Unpacker.GetRaw(sizeof(*pId));
-			if(Unpacker.Error())
-			{
-				return;
-			}
-			if(m_ServerCapabilities.m_PingEx && m_CurrentServerCurrentPingTime >= 0 && *pId == m_CurrentServerPingUuid)
-			{
-				int LatencyMs = (time_get() - m_CurrentServerCurrentPingTime) * 1000 / time_freq();
-				m_ServerBrowser.SetCurrentServerPing(ServerAddress(), LatencyMs);
-				m_CurrentServerCurrentPingTime = -1;
-
-				char aBuf[64];
-				str_format(aBuf, sizeof(aBuf), "got pong from current server, latency=%dms", LatencyMs);
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "client", aBuf);
-			}
-		}
-		else if(Msg == NETMSG_CHECKSUM_REQUEST)
-		{
-			CUuid *pUuid = (CUuid *)Unpacker.GetRaw(sizeof(*pUuid));
-			if(Unpacker.Error())
-			{
-				return;
-			}
-			int ResultCheck = HandleChecksum(Conn, *pUuid, &Unpacker);
-			if(ResultCheck)
-			{
-				CMsgPacker MsgP(NETMSG_CHECKSUM_ERROR, true);
-				MsgP.AddRaw(pUuid, sizeof(*pUuid));
-				MsgP.AddInt(ResultCheck);
-				SendMsg(Conn, &MsgP, MSGFLAG_VITAL);
-			}
-		}
-		else if(Msg == NETMSG_TATER_CHECKSUM_REQUEST)
-		{
-#ifndef TCLIENT_CHECKSUM_SALT
-// salt@sjrc6.github.io: 26e65800-d8d9-3e8f-8d53-acdd1461f0a9
-#define TCLIENT_CHECKSUM_SALT \
-	{ \
-		{ \
-			0x26, 0xe6, 0x58, 0x00, 0xd8, 0xd9, 0x3e, 0x8f, \
-				0x8d, 0x53, 0xac, 0xdd, 0x14, 0x61, 0xf0, 0xa9, \
-		} \
-	}
-#endif
-			CUuid *pUuid = (CUuid *)Unpacker.GetRaw(sizeof(*pUuid));
-			if(Unpacker.Error())
-			{
-				return;
-			}
-			SHA256_CTX Sha256Ctxt;
-			sha256_init(&Sha256Ctxt);
-			CUuid Salt = TCLIENT_CHECKSUM_SALT;
-			sha256_update(&Sha256Ctxt, &Salt, sizeof(Salt));
-			sha256_update(&Sha256Ctxt, pUuid, sizeof(*pUuid));
-			SHA256_DIGEST Sha256 = sha256_finish(&Sha256Ctxt);
-
-			CMsgPacker CSMsg(NETMSG_TATER_CHECKSUM_RESPONSE, true);
-			CSMsg.AddRaw(pUuid, sizeof(*pUuid));
-			CSMsg.AddRaw(&Sha256, sizeof(Sha256));
-			SendMsg(Conn, &CSMsg, MSGFLAG_VITAL);
-		}
-		else if(Msg == NETMSG_RECONNECT)
-		{
-			if(Conn == CONN_MAIN)
-			{
-				Connect(m_aConnectAddressStr);
-			}
-			else
-			{
-				DummyDisconnect("reconnect");
-				// Reset dummy connect time to allow immediate reconnect
-				m_LastDummyConnectTime = 0.0f;
-				DummyConnect();
-			}
-		}
-		else if(Msg == NETMSG_REDIRECT)
-		{
-			int RedirectPort = Unpacker.GetInt();
-			if(Unpacker.Error())
-			{
-				return;
-			}
-			if(Conn == CONN_MAIN)
-			{
-				NETADDR ServerAddr = ServerAddress();
-				ServerAddr.port = RedirectPort;
-				char aAddr[NETADDR_MAXSTRSIZE];
-				net_addr_str(&ServerAddr, aAddr, sizeof(aAddr), true);
-				Connect(aAddr);
-			}
-			else
-			{
-				DummyDisconnect("redirect");
-				if(ServerAddress().port != RedirectPort)
-				{
-					// Only allow redirecting to the same port to reconnect. The dummy
-					// should not be connected to a different server than the main, as
-					// the client assumes that main and dummy use the same map.
-					return;
-				}
-				// Reset dummy connect time to allow immediate reconnect
-				m_LastDummyConnectTime = 0.0f;
-				DummyConnect();
-			}
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_RCON_CMD_ADD)
-		{
-			const char *pName = Unpacker.GetString(CUnpacker::SANITIZE_CC);
-			const char *pHelp = Unpacker.GetString(CUnpacker::SANITIZE_CC);
-			const char *pParams = Unpacker.GetString(CUnpacker::SANITIZE_CC);
-			if(!Unpacker.Error())
-			{
-				m_pConsole->RegisterTemp(pName, pParams, CFGFLAG_SERVER, pHelp);
-				GameClient()->ForceUpdateConsoleRemoteCompletionSuggestions();
-			}
-			m_GotRconCommands++;
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_RCON_CMD_REM)
-		{
-			const char *pName = Unpacker.GetString(CUnpacker::SANITIZE_CC);
-			if(!Unpacker.Error())
-			{
-				m_pConsole->DeregisterTemp(pName);
-				GameClient()->ForceUpdateConsoleRemoteCompletionSuggestions();
-			}
-		}
-		else if((pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_RCON_AUTH_STATUS)
-		{
-			int ResultInt = Unpacker.GetInt();
-			if(!Unpacker.Error())
-			{
-				m_aRconAuthed[Conn] = ResultInt;
-
-				if(m_aRconAuthed[Conn])
-					RconAuth(m_aRconUsername, m_aRconPassword, g_Config.m_ClDummy ^ 1);
-			}
-			if(Conn == CONN_MAIN)
-			{
-				int Old = m_UseTempRconCommands;
-				m_UseTempRconCommands = Unpacker.GetInt();
-				if(Unpacker.Error())
-				{
-					m_UseTempRconCommands = 0;
-				}
-				if(Old != 0 && m_UseTempRconCommands == 0)
-				{
-					m_pConsole->DeregisterTempAll();
-					m_ExpectedRconCommands = -1;
-					m_vMaplistEntries.clear();
-					GameClient()->ForceUpdateConsoleRemoteCompletionSuggestions();
-					m_ExpectedMaplistEntries = -1;
-				}
-			}
-		}
-		else if(!Dummy && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_RCON_LINE)
-		{
-			const char *pLine = Unpacker.GetString();
-			if(!Unpacker.Error())
-			{
-				GameClient()->OnRconLine(pLine);
-			}
-		}
-		else if(Conn == CONN_MAIN && Msg == NETMSG_PING_REPLY)
-		{
-			char aBuf[256];
-			str_format(aBuf, sizeof(aBuf), "latency %.2f", (time_get() - m_PingStartTime) * 1000 / (float)time_freq());
-			m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "client/network", aBuf);
-		}
-		else if(Msg == NETMSG_INPUTTIMING)
-		{
-			int InputPredTick = Unpacker.GetInt();
-			int TimeLeft = Unpacker.GetInt();
-			if(Unpacker.Error())
-			{
-				return;
-			}
-
-			int64_t Now = time_get();
-
-			// adjust our prediction time
-			int64_t Target = 0;
-			for(int k = 0; k < 200; k++)
-			{
-				if(m_aInputs[Conn][k].m_Tick == InputPredTick)
-				{
-					Target = m_aInputs[Conn][k].m_PredictedTime + (Now - m_aInputs[Conn][k].m_Time);
-					if(g_Config.m_TcSmoothPredictionMargin)
-						Target = Target - (int64_t)((TimeLeft / 1000.0f) * time_freq()) + m_aInputs[Conn][k].m_PredictionMargin;
-					else
-						Target = Target - (int64_t)((TimeLeft / 1000.0f) * time_freq());
-					break;
-				}
-			}
-
-			if(Target)
-				m_PredictedTime.Update(&m_aInputtimeMarginGraphs[Conn], Target, TimeLeft, CSmoothTime::ADJUSTDIRECTION_UP);
-		}
-		else if(Msg == NETMSG_SNAP || Msg == NETMSG_SNAPSINGLE || Msg == NETMSG_SNAPEMPTY)
-		{
-			// bestclient
-			const bool WaitingForSnapshots = State() == IClient::STATE_LOADING && LoadingStateDetail() == ELoadingStateDetail::GETTING_READY;
-			if((State() != IClient::STATE_ONLINE && !WaitingForSnapshots) || !GameClient()->Map()->IsLoaded() || !GameClient()->IsSnapshotMapReady())
-				return;
-			// bestclient
-
-			int GameTick = Unpacker.GetInt();
-			int DeltaTick = GameTick - Unpacker.GetInt();
-
-			int NumParts = 1;
-			int Part = 0;
-			if(Msg == NETMSG_SNAP)
-			{
-				NumParts = Unpacker.GetInt();
-				Part = Unpacker.GetInt();
-			}
-
-			unsigned int Crc = 0;
-			int PartSize = 0;
-			if(Msg != NETMSG_SNAPEMPTY)
-			{
-				Crc = Unpacker.GetInt();
-				PartSize = Unpacker.GetInt();
-			}
-
-			const char *pData = (const char *)Unpacker.GetRaw(PartSize);
-			if(Unpacker.Error() || NumParts < 1 || NumParts > CSnapshot::MAX_PARTS || Part < 0 || Part >= NumParts || PartSize < 0 || PartSize > MAX_SNAPSHOT_PACKSIZE)
-			{
-				return;
-			}
-
-			// Check m_aAckGameTick to see if we already got a snapshot for that tick
-			if(GameTick >= m_aCurrentRecvTick[Conn] && GameTick > m_aAckGameTick[Conn])
-			{
-				if(GameTick != m_aCurrentRecvTick[Conn])
-				{
-					m_aSnapshotParts[Conn] = 0;
-					m_aCurrentRecvTick[Conn] = GameTick;
-					m_aSnapshotIncomingDataSize[Conn] = 0;
-				}
-
-				mem_copy((char *)m_aaSnapshotIncomingData[Conn] + Part * MAX_SNAPSHOT_PACKSIZE, pData, std::clamp(PartSize, 0, (int)sizeof(m_aaSnapshotIncomingData[Conn]) - Part * MAX_SNAPSHOT_PACKSIZE));
-				m_aSnapshotParts[Conn] |= (uint64_t)(1) << Part;
-
-				if(Part == NumParts - 1)
-				{
-					m_aSnapshotIncomingDataSize[Conn] = (NumParts - 1) * MAX_SNAPSHOT_PACKSIZE + PartSize;
-				}
-
-				if((NumParts < CSnapshot::MAX_PARTS && m_aSnapshotParts[Conn] == (((uint64_t)(1) << NumParts) - 1)) ||
-					(NumParts == CSnapshot::MAX_PARTS && m_aSnapshotParts[Conn] == std::numeric_limits<uint64_t>::max()))
-				{
-					CSnapshotDeltaBuffer TmpBuffer2;
-					CSnapshotBuffer TmpBuffer3;
-
-					// reset snapshotting
-					m_aSnapshotParts[Conn] = 0;
-
-					// find snapshot that we should use as delta
-					const CSnapshot *pDeltaShot = CSnapshot::EmptySnapshot();
-					if(DeltaTick >= 0)
-					{
-						int DeltashotSize = m_aSnapshotStorage[Conn].Get(DeltaTick, nullptr, &pDeltaShot, nullptr);
-
-						if(DeltashotSize < 0)
-						{
-							// couldn't find the delta snapshots that the server used
-							// to compress this snapshot. force the server to resync
-							if(g_Config.m_Debug)
-							{
-								m_pConsole->Print(IConsole::OUTPUT_LEVEL_DEBUG, "client", "error, couldn't find the delta snapshot");
-							}
-
-							// ack snapshot
-							m_aAckGameTick[Conn] = -1;
-							SendInput();
-							return;
-						}
-					}
-
-					// decompress snapshot
-					const void *pDeltaData = SnapshotDelta()->EmptyDelta();
-					int DeltaSize = sizeof(int) * 3;
-
-					if(m_aSnapshotIncomingDataSize[Conn])
-					{
-						int IntSize = CVariableInt::Decompress(m_aaSnapshotIncomingData[Conn], m_aSnapshotIncomingDataSize[Conn], TmpBuffer2.m_aData, sizeof(TmpBuffer2.m_aData));
-
-						if(IntSize < 0) // failure during decompression
-							return;
-
-						pDeltaData = TmpBuffer2.m_aData;
-						DeltaSize = IntSize;
-					}
-
-					// unpack delta
-					const int SnapSize = SnapshotDelta()->UnpackDelta(pDeltaShot, &TmpBuffer3, pDeltaData, DeltaSize);
-					if(SnapSize < 0)
-					{
-						dbg_msg("client", "delta unpack failed. error=%d", SnapSize);
-						return;
-					}
-					if(!TmpBuffer3.AsSnapshot()->IsValid(SnapSize))
-					{
-						dbg_msg("client", "snapshot invalid. SnapSize=%d, DeltaSize=%d", SnapSize, DeltaSize);
-						return;
-					}
-
-					if(Msg != NETMSG_SNAPEMPTY && TmpBuffer3.AsSnapshot()->Crc() != Crc)
-					{
-						log_error("client", "snapshot crc error #%d - tick=%d wantedcrc=%d gotcrc=%d compressed_size=%d delta_tick=%d",
-							m_SnapCrcErrors, GameTick, Crc, TmpBuffer3.AsSnapshot()->Crc(), m_aSnapshotIncomingDataSize[Conn], DeltaTick);
-
-						m_SnapCrcErrors++;
-						if(m_SnapCrcErrors > 10)
-						{
-							// to many errors, send reset
-							m_aAckGameTick[Conn] = -1;
-							SendInput();
-							m_SnapCrcErrors = 0;
-						}
-						return;
-					}
-					else
-					{
-						if(m_SnapCrcErrors)
-							m_SnapCrcErrors--;
-					}
-
-					// purge old snapshots
-					int PurgeTick = DeltaTick;
-					if(m_aapSnapshots[Conn][SNAP_PREV] && m_aapSnapshots[Conn][SNAP_PREV]->m_Tick < PurgeTick)
-						PurgeTick = m_aapSnapshots[Conn][SNAP_PREV]->m_Tick;
-					if(m_aapSnapshots[Conn][SNAP_CURRENT] && m_aapSnapshots[Conn][SNAP_CURRENT]->m_Tick < PurgeTick)
-						PurgeTick = m_aapSnapshots[Conn][SNAP_CURRENT]->m_Tick;
-					m_aSnapshotStorage[Conn].PurgeUntil(PurgeTick);
-
-					// create a verified and unpacked snapshot
-					int AltSnapSize = -1;
-					CSnapshotBuffer AltSnapBuffer;
-
-					if(IsSixup())
-					{
-						CSnapshotBuffer TmpTransSnapBuffer;
-						mem_copy(&TmpTransSnapBuffer, &TmpBuffer3, sizeof(TmpTransSnapBuffer));
-						AltSnapSize = GameClient()->TranslateSnap(&AltSnapBuffer, TmpTransSnapBuffer.AsSnapshot(), Conn, Dummy);
-					}
-					else
-					{
-						AltSnapSize = UnpackAndValidateSnapshot(TmpBuffer3.AsSnapshot(), &AltSnapBuffer);
-					}
-
-					if(AltSnapSize < 0)
-					{
-						dbg_msg("client", "unpack snapshot and validate failed. error=%d", AltSnapSize);
-						return;
-					}
-
-					// add new
-					m_aSnapshotStorage[Conn].Add(GameTick, time_get(), SnapSize, TmpBuffer3.AsSnapshot(), AltSnapSize, AltSnapBuffer.AsSnapshot());
-
-					if(!Dummy)
-					{
-						GameClient()->ProcessDemoSnapshot(TmpBuffer3.AsSnapshot());
-
-						CSnapshotBuffer SnapSeven;
-						int DemoSnapSize = SnapSize;
-						if(IsSixup())
-						{
-							DemoSnapSize = GameClient()->OnDemoRecSnap7(TmpBuffer3.AsSnapshot(), &SnapSeven, Conn);
-							if(DemoSnapSize < 0)
-							{
-								dbg_msg("sixup", "demo snapshot failed. error=%d", DemoSnapSize);
-							}
-						}
-
-						if(DemoSnapSize >= 0)
-						{
-							// add snapshot to demo
-							for(auto &DemoRecorder : DemoRecorders())
-							{
-								if(DemoRecorder.IsRecording())
-								{
-									// write snapshot
-									DemoRecorder.RecordSnapshot(GameTick, IsSixup() ? SnapSeven.AsSnapshot() : TmpBuffer3.AsSnapshot(), DemoSnapSize);
-								}
-							}
-						}
-					}
-
-					// apply snapshot, cycle pointers
-					m_aReceivedSnapshots[Conn]++;
-
-					// TClient
-					if(!m_aExecuteOnJoinDone[Conn] && m_aReceivedSnapshots[Conn] > g_Config.m_TcExecuteOnJoinDelay)
-					{
-						m_aExecuteOnJoinDone[Conn] = true;
-						if(g_Config.m_TcExecuteOnJoin[0] != '\0')
-							m_pConsole->ExecuteLine(g_Config.m_TcExecuteOnJoin, IConsole::CLIENT_ID_UNSPECIFIED);
-					}
-
-					// we got two snapshots until we see us self as connected
-					if(m_aReceivedSnapshots[Conn] == 2)
-					{
-						// start at 200ms and work from there
-						if(!Dummy)
-						{
-							m_PredictedTime.Init(GameTick * time_freq() / GameTickSpeed());
-							m_PredictedTime.SetAdjustSpeed(CSmoothTime::ADJUSTDIRECTION_UP, 1000.0f);
-							m_PredictedTime.UpdateMargin(PredictionMargin() * time_freq() / 1000);
-						}
-						m_aGameTime[Conn].Init((GameTick - 1) * time_freq() / GameTickSpeed());
-						m_aapSnapshots[Conn][SNAP_PREV] = m_aSnapshotStorage[Conn].m_pFirst;
-						m_aapSnapshots[Conn][SNAP_CURRENT] = m_aSnapshotStorage[Conn].m_pLast;
-						m_aPrevGameTick[Conn] = m_aapSnapshots[Conn][SNAP_PREV]->m_Tick;
-						m_aCurGameTick[Conn] = m_aapSnapshots[Conn][SNAP_CURRENT]->m_Tick;
-						if(Conn == CONN_MAIN)
-						{
-							m_LocalStartTime = time_get();
-#if defined(CONF_VIDEORECORDER)
-							if(IVideo::Current())
-							{
-								IVideo::Current()->SetLocalStartTime(m_LocalStartTime);
-							}
-#endif
-						}
-						if(!Dummy)
-						{
-							GameClient()->OnNewSnapshot(false);
-						}
-						SetState(IClient::STATE_ONLINE);
-						if(Conn == CONN_MAIN)
-						{
-							DemoRecorder_HandleAutoStart();
-						}
-					}
-
-					// adjust game time
-					if(m_aReceivedSnapshots[Conn] > 2)
-					{
-						int64_t Now = m_aGameTime[Conn].Get(time_get());
-						int64_t TickStart = GameTick * time_freq() / GameTickSpeed();
-						int64_t TimeLeft = (TickStart - Now) * 1000 / time_freq();
-						m_aGameTime[Conn].Update(&m_aGametimeMarginGraphs[Conn], (GameTick - 1) * time_freq() / GameTickSpeed(), TimeLeft, CSmoothTime::ADJUSTDIRECTION_DOWN);
-					}
-
-					if(m_aReceivedSnapshots[Conn] > GameTickSpeed() && !m_aDidPostConnect[Conn])
-					{
-						OnPostConnect(Conn);
-						m_aDidPostConnect[Conn] = true;
-					}
-
-					// ack snapshot
-					m_aAckGameTick[Conn] = GameTick;
-				}
-			}
-		}
-		else if(Conn == CONN_MAIN && Msg == NETMSG_RCONTYPE)
-		{
-			bool UsernameReq = Unpacker.GetInt() & 1;
-			if(!Unpacker.Error())
-			{
-				GameClient()->OnRconType(UsernameReq);
-			}
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_RCON_CMD_GROUP_START)
-		{
-			const int ExpectedRconCommands = Unpacker.GetInt();
-			if(Unpacker.Error() || ExpectedRconCommands < 0)
-				return;
-
-			m_ExpectedRconCommands = ExpectedRconCommands;
-			m_GotRconCommands = 0;
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_RCON_CMD_GROUP_END)
-		{
-			m_ExpectedRconCommands = -1;
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_MAPLIST_ADD)
-		{
-			while(true)
-			{
-				const char *pMapName = Unpacker.GetString(CUnpacker::SANITIZE_CC | CUnpacker::SKIP_START_WHITESPACES);
-				if(Unpacker.Error())
-				{
-					return;
-				}
-				if(pMapName[0] != '\0')
-				{
-					m_vMaplistEntries.emplace_back(pMapName);
-					GameClient()->ForceUpdateConsoleRemoteCompletionSuggestions();
-				}
-			}
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_MAPLIST_GROUP_START)
-		{
-			const int ExpectedMaplistEntries = Unpacker.GetInt();
-			if(Unpacker.Error() || ExpectedMaplistEntries < 0)
-				return;
-
-			m_vMaplistEntries.clear();
-			GameClient()->ForceUpdateConsoleRemoteCompletionSuggestions();
-			m_ExpectedMaplistEntries = ExpectedMaplistEntries;
-		}
-		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_MAPLIST_GROUP_END)
-		{
-			m_ExpectedMaplistEntries = -1;
-		}
-	}
-	// the client handles only vital messages https://github.com/ddnet/ddnet/issues/11178
-	else if((pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 || Msg == NETMSGTYPE_SV_PREINPUT)
-	{
-		// game message
-		if(!Dummy)
-		{
-			for(auto &DemoRecorder : DemoRecorders())
-			{
-				if(DemoRecorder.IsRecording())
-				{
-					DemoRecorder.RecordMessage(pPacket->m_pData, pPacket->m_DataSize);
-				}
-			}
-		}
-
-		GameClient()->OnMessage(Msg, &Unpacker, Conn, Dummy);
-	}
 }
 
 int CClient::UnpackAndValidateSnapshot(CSnapshot *pFrom, CSnapshotBuffer *pTo)
@@ -2793,123 +1545,6 @@ void CClient::FinishMapDownload()
 	}
 }
 
-void CClient::ResetDDNetInfoTask()
-{
-	if(m_pDDNetInfoTask)
-	{
-		m_pDDNetInfoTask->Abort();
-		m_pDDNetInfoTask = nullptr;
-	}
-}
-
-typedef std::tuple<int, int, int> TVersion;
-static const TVersion gs_InvalidVersion = std::make_tuple(-1, -1, -1);
-
-static TVersion ToVersion(char *pStr)
-{
-	int aVersion[3] = {0, 0, 0};
-	const char *p = strtok(pStr, ".");
-
-	for(int i = 0; i < 3 && p; ++i)
-	{
-		if(!str_isallnum(p))
-			return gs_InvalidVersion;
-
-		aVersion[i] = str_toint(p);
-		p = strtok(nullptr, ".");
-	}
-
-	if(p)
-		return gs_InvalidVersion;
-
-	return std::make_tuple(aVersion[0], aVersion[1], aVersion[2]);
-}
-
-void CClient::LoadDDNetInfo()
-{
-	const json_value *pDDNetInfo = m_ServerBrowser.LoadDDNetInfo();
-
-	if(!pDDNetInfo)
-	{
-		m_InfoState = EInfoState::ERROR;
-		return;
-	}
-
-	const json_value &DDNetInfo = *pDDNetInfo;
-	const json_value &CurrentVersion = DDNetInfo["version"];
-	if(CurrentVersion.type == json_string)
-	{
-		char aNewVersionStr[64];
-		str_copy(aNewVersionStr, CurrentVersion);
-		char aCurVersionStr[64];
-		str_copy(aCurVersionStr, GAME_RELEASE_VERSION);
-		if(ToVersion(aNewVersionStr) > ToVersion(aCurVersionStr))
-		{
-			str_copy(m_aVersionStr, CurrentVersion);
-		}
-		else
-		{
-			m_aVersionStr[0] = '0';
-			m_aVersionStr[1] = '\0';
-		}
-	}
-
-	const json_value &News = DDNetInfo["news"];
-	if(News.type == json_string)
-	{
-		// Only mark news button if something new was added to the news
-		if(m_aNews[0] && str_find(m_aNews, News) == nullptr)
-			g_Config.m_UiUnreadNews = true;
-
-		str_copy(m_aNews, News);
-	}
-
-	const json_value &MapDownloadUrl = DDNetInfo["map-download-url"];
-	if(MapDownloadUrl.type == json_string)
-	{
-		str_copy(m_aMapDownloadUrl, MapDownloadUrl);
-	}
-
-	const json_value &Points = DDNetInfo["points"];
-	if(Points.type == json_integer)
-	{
-		m_Points = Points.u.integer;
-	}
-
-	const json_value &StunServersIpv6 = DDNetInfo["stun-servers-ipv6"];
-	if(StunServersIpv6.type == json_array && StunServersIpv6[0].type == json_string)
-	{
-		NETADDR Addr;
-		if(!net_addr_from_str(&Addr, StunServersIpv6[0]))
-		{
-			m_aNetClient[CONN_MAIN].FeedStunServer(Addr);
-		}
-	}
-	const json_value &StunServersIpv4 = DDNetInfo["stun-servers-ipv4"];
-	if(StunServersIpv4.type == json_array && StunServersIpv4[0].type == json_string)
-	{
-		NETADDR Addr;
-		if(!net_addr_from_str(&Addr, StunServersIpv4[0]))
-		{
-			m_aNetClient[CONN_MAIN].FeedStunServer(Addr);
-		}
-	}
-	const json_value &ConnectingIp = DDNetInfo["connecting-ip"];
-	if(ConnectingIp.type == json_string)
-	{
-		NETADDR Addr;
-		if(!net_addr_from_str(&Addr, ConnectingIp))
-		{
-			m_HaveGlobalTcpAddr = true;
-			m_GlobalTcpAddr = Addr;
-			log_debug("info", "got global tcp ip address: %s", (const char *)ConnectingIp);
-		}
-	}
-	const json_value &WarnPngliteIncompatibleImages = DDNetInfo["warn-pnglite-incompatible-images"];
-	Graphics()->WarnPngliteIncompatibleImages(WarnPngliteIncompatibleImages.type == json_boolean && (bool)WarnPngliteIncompatibleImages);
-	m_InfoState = EInfoState::SUCCESS;
-}
-
 int CClient::ConnectNetTypes() const
 {
 	const NETADDR *pConnectAddrs;
@@ -2921,90 +1556,6 @@ int CClient::ConnectNetTypes() const
 		NetType |= pConnectAddrs[i].type;
 	}
 	return NetType;
-}
-
-void CClient::PumpNetwork()
-{
-#if defined(CONF_PLATFORM_IOS)
-	RecreateBrokenSockets();
-#endif
-
-	for(auto &NetClient : m_aNetClient)
-	{
-		NetClient.Update();
-	}
-
-	if(State() != IClient::STATE_DEMOPLAYBACK)
-	{
-		// check for errors of main and dummy
-		if(State() != IClient::STATE_OFFLINE && State() < IClient::STATE_QUITTING)
-		{
-			if(m_aNetClient[CONN_MAIN].State() == NETSTATE_OFFLINE)
-			{
-				// This will also disconnect the dummy, so the branch below is an `else if`
-				Disconnect();
-				char aBuf[256];
-				str_format(aBuf, sizeof(aBuf), "offline error='%s'", m_aNetClient[CONN_MAIN].ErrorString());
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "client", aBuf, CLIENT_NETWORK_PRINT_ERROR_COLOR);
-			}
-			else if((DummyConnecting() || DummyConnected()) && m_aNetClient[CONN_DUMMY].State() == NETSTATE_OFFLINE)
-			{
-				const bool WasConnecting = DummyConnecting();
-				DummyDisconnect(nullptr);
-				char aBuf[256];
-				str_format(aBuf, sizeof(aBuf), "offline dummy error='%s'", m_aNetClient[CONN_DUMMY].ErrorString());
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "client", aBuf, CLIENT_NETWORK_PRINT_ERROR_COLOR);
-				if(WasConnecting)
-				{
-					str_format(aBuf, sizeof(aBuf), "%s: %s", Localize("Could not connect dummy"), m_aNetClient[CONN_DUMMY].ErrorString());
-					GameClient()->Echo(aBuf);
-				}
-			}
-		}
-
-		// check if main was connected
-		if(State() == IClient::STATE_CONNECTING && m_aNetClient[CONN_MAIN].State() == NETSTATE_ONLINE)
-		{
-			// we switched to online
-			m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "client", "connected, sending info", CLIENT_NETWORK_PRINT_COLOR);
-			SetState(IClient::STATE_LOADING);
-			SetLoadingStateDetail(IClient::ELoadingStateDetail::INITIAL);
-			SendInfo(CONN_MAIN);
-		}
-
-		// progress on dummy connect when the connection is online
-		if(m_DummySendConnInfo && m_aNetClient[CONN_DUMMY].State() == NETSTATE_ONLINE)
-		{
-			m_DummySendConnInfo = false;
-			SendInfo(CONN_DUMMY);
-			m_aNetClient[CONN_DUMMY].Update();
-			SendReady(CONN_DUMMY);
-			GameClient()->SendDummyInfo(true);
-			SendEnterGame(CONN_DUMMY);
-		}
-	}
-
-	// process packets
-	CNetChunk Packet;
-	SECURITY_TOKEN ResponseToken;
-	for(int Conn = 0; Conn < NUM_CONNS; Conn++)
-	{
-		while(m_aNetClient[Conn].Recv(&Packet, &ResponseToken, IsSixup()))
-		{
-			if(Packet.m_ClientId == -1)
-			{
-				if(ResponseToken != NET_SECURITY_TOKEN_UNKNOWN && !PreprocessConnlessPacket7(&Packet))
-					continue;
-
-				ProcessConnlessPacket(&Packet);
-				continue;
-			}
-			if(Conn == CONN_MAIN || Conn == CONN_DUMMY)
-			{
-				ProcessServerPacket(&Packet, Conn, g_Config.m_ClDummy ^ Conn);
-			}
-		}
-	}
 }
 
 void CClient::OnDemoPlayerSnapshot(void *pData, int Size)
@@ -3079,15 +1630,8 @@ void CClient::UpdateDemoIntraTimers()
 
 void CClient::Update()
 {
-	PumpNetwork();
 
-	m_pEditor->OnBackgroundUpdate(); // bestclient
-
-	// update editor/gameclient, before input snapping
-	if(m_EditorActive)
-		m_pEditor->OnUpdate();
-	else
-		GameClient()->OnUpdate();
+	GameClient()->OnUpdate();
 
 	if(State() == IClient::STATE_DEMOPLAYBACK)
 	{
@@ -3130,282 +1674,6 @@ void CClient::Update()
 			}
 		}
 	}
-	else if(State() == IClient::STATE_ONLINE)
-	{
-		if(m_LastDummy != (bool)g_Config.m_ClDummy)
-		{
-			// Invalidate references to !m_ClDummy snapshots
-			GameClient()->InvalidateSnapshot();
-			GameClient()->OnDummySwap();
-		}
-
-		if(m_aapSnapshots[!g_Config.m_ClDummy][SNAP_CURRENT])
-		{
-			// switch dummy snapshot
-			int64_t Now = m_aGameTime[!g_Config.m_ClDummy].Get(time_get());
-			while(true)
-			{
-				if(!m_aapSnapshots[!g_Config.m_ClDummy][SNAP_CURRENT]->m_pNext)
-					break;
-				int64_t TickStart = m_aapSnapshots[!g_Config.m_ClDummy][SNAP_CURRENT]->m_Tick * time_freq() / GameTickSpeed();
-				if(TickStart >= Now)
-					break;
-
-				m_aapSnapshots[!g_Config.m_ClDummy][SNAP_PREV] = m_aapSnapshots[!g_Config.m_ClDummy][SNAP_CURRENT];
-				m_aapSnapshots[!g_Config.m_ClDummy][SNAP_CURRENT] = m_aapSnapshots[!g_Config.m_ClDummy][SNAP_CURRENT]->m_pNext;
-
-				// set ticks
-				m_aCurGameTick[!g_Config.m_ClDummy] = m_aapSnapshots[!g_Config.m_ClDummy][SNAP_CURRENT]->m_Tick;
-				m_aPrevGameTick[!g_Config.m_ClDummy] = m_aapSnapshots[!g_Config.m_ClDummy][SNAP_PREV]->m_Tick;
-			}
-		}
-
-		if(m_aapSnapshots[g_Config.m_ClDummy][SNAP_CURRENT])
-		{
-			// switch snapshot
-			bool Repredict = false;
-			int64_t Now = m_aGameTime[g_Config.m_ClDummy].Get(time_get());
-			int64_t PredNow = m_PredictedTime.Get(time_get());
-
-			if(m_LastDummy != (bool)g_Config.m_ClDummy && m_aapSnapshots[g_Config.m_ClDummy][SNAP_PREV])
-			{
-				// Load snapshot for m_ClDummy
-				GameClient()->OnNewSnapshot(true);
-				Repredict = true;
-			}
-
-			while(true)
-			{
-				if(!m_aapSnapshots[g_Config.m_ClDummy][SNAP_CURRENT]->m_pNext)
-					break;
-				int64_t TickStart = m_aapSnapshots[g_Config.m_ClDummy][SNAP_CURRENT]->m_Tick * time_freq() / GameTickSpeed();
-				if(TickStart >= Now)
-					break;
-
-				m_aapSnapshots[g_Config.m_ClDummy][SNAP_PREV] = m_aapSnapshots[g_Config.m_ClDummy][SNAP_CURRENT];
-				m_aapSnapshots[g_Config.m_ClDummy][SNAP_CURRENT] = m_aapSnapshots[g_Config.m_ClDummy][SNAP_CURRENT]->m_pNext;
-
-				// set ticks
-				m_aCurGameTick[g_Config.m_ClDummy] = m_aapSnapshots[g_Config.m_ClDummy][SNAP_CURRENT]->m_Tick;
-				m_aPrevGameTick[g_Config.m_ClDummy] = m_aapSnapshots[g_Config.m_ClDummy][SNAP_PREV]->m_Tick;
-
-				GameClient()->OnNewSnapshot(false);
-				Repredict = true;
-			}
-
-			if(m_aapSnapshots[g_Config.m_ClDummy][SNAP_PREV])
-			{
-				int64_t CurTickStart = m_aapSnapshots[g_Config.m_ClDummy][SNAP_CURRENT]->m_Tick * time_freq() / GameTickSpeed();
-				int64_t PrevTickStart = m_aapSnapshots[g_Config.m_ClDummy][SNAP_PREV]->m_Tick * time_freq() / GameTickSpeed();
-				int PrevPredTick = (int)(PredNow * GameTickSpeed() / time_freq());
-				int NewPredTick = PrevPredTick + 1;
-
-				m_aGameIntraTick[g_Config.m_ClDummy] = (Now - PrevTickStart) / (float)(CurTickStart - PrevTickStart);
-				m_aGameTickTime[g_Config.m_ClDummy] = (Now - PrevTickStart) / (float)time_freq();
-				m_aGameIntraTickSincePrev[g_Config.m_ClDummy] = (Now - PrevTickStart) / (float)(time_freq() / GameTickSpeed());
-
-				int64_t CurPredTickStart = NewPredTick * time_freq() / GameTickSpeed();
-				int64_t PrevPredTickStart = PrevPredTick * time_freq() / GameTickSpeed();
-				m_aPredIntraTick[g_Config.m_ClDummy] = (PredNow - PrevPredTickStart) / (float)(CurPredTickStart - PrevPredTickStart);
-
-				if(absolute(NewPredTick - m_aapSnapshots[g_Config.m_ClDummy][SNAP_PREV]->m_Tick) > MaxLatencyTicks())
-				{
-					m_pConsole->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "client", "prediction time reset!");
-					m_PredictedTime.Init(CurTickStart + 2 * time_freq() / GameTickSpeed());
-				}
-
-				if(NewPredTick > m_aPredTick[g_Config.m_ClDummy])
-				{
-					m_aPredTick[g_Config.m_ClDummy] = NewPredTick;
-					Repredict = true;
-
-					// send input
-					SendInput();
-				}
-
-				// bestclient
-				const bool HasFastInput =
-					(g_Config.m_BcInputs == BC_INPUTS_FAST && g_Config.m_TcFastInputAmount > 0) ||
-					(g_Config.m_BcInputs == BC_INPUTS_BEST && g_Config.m_BcBestInputAmount > 0) ||
-					(g_Config.m_BcInputs == BC_INPUTS_SAIKO && g_Config.m_BcSaikoInputAmount > 0) ||
-					(g_Config.m_BcInputs == BC_INPUTS_DELTA && g_Config.m_BcDeltaInputAmount > 0) ||
-					(g_Config.m_BcInputs == BC_INPUTS_F && g_Config.m_BcFInputAmount > 0) ||
-					(g_Config.m_BcInputs == BC_INPUTS_CLOUD && g_Config.m_BcCloudInputAmount > 0) || // bestclient
-					(g_Config.m_BcInputs == BC_INPUTS_MEOW && g_Config.m_BcMeowInputAmount > 0) ||
-					(g_Config.m_BcInputs == BC_INPUTS_SNOW && g_Config.m_BcSnowInputAmount > 0) ||
-					(g_Config.m_BcInputs == BC_INPUTS_NEXT && g_Config.m_BcNextInputAmount > 0); // bestclient
-				if(HasFastInput && GameClient()->CheckNewInput())
-				{
-					Repredict = true;
-				}
-				// bestclient
-			}
-
-			// only do sane predictions
-			if(Repredict)
-			{
-				if(m_aPredTick[g_Config.m_ClDummy] > m_aCurGameTick[g_Config.m_ClDummy] && m_aPredTick[g_Config.m_ClDummy] < m_aCurGameTick[g_Config.m_ClDummy] + MaxLatencyTicks())
-					GameClient()->OnPredict();
-			}
-
-			// fetch server info if we don't have it
-			if(m_CurrentServerInfoRequestTime >= 0 &&
-				time_get() > m_CurrentServerInfoRequestTime)
-			{
-				m_ServerBrowser.RequestCurrentServer(ServerAddress());
-				m_CurrentServerInfoRequestTime = time_get() + time_freq() * 2;
-			}
-
-			// periodically ping server
-			if(m_CurrentServerNextPingTime >= 0 &&
-				time_get() > m_CurrentServerNextPingTime)
-			{
-				int64_t NowPing = time_get();
-				int64_t Freq = time_freq();
-
-				char aBuf[64];
-				str_format(aBuf, sizeof(aBuf), "pinging current server%s", !m_ServerCapabilities.m_PingEx ? ", using fallback via server info" : "");
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "client", aBuf);
-
-				m_CurrentServerPingUuid = RandomUuid();
-				if(!m_ServerCapabilities.m_PingEx)
-				{
-					m_ServerBrowser.RequestCurrentServerWithRandomToken(ServerAddress(), &m_CurrentServerPingBasicToken, &m_CurrentServerPingToken);
-				}
-				else
-				{
-					CMsgPacker Msg(NETMSG_PINGEX, true);
-					Msg.AddRaw(&m_CurrentServerPingUuid, sizeof(m_CurrentServerPingUuid));
-					SendMsg(CONN_MAIN, &Msg, MSGFLAG_FLUSH);
-				}
-				m_CurrentServerCurrentPingTime = NowPing;
-				m_CurrentServerNextPingTime = NowPing + 600 * Freq; // ping every 10 minutes
-			}
-		}
-
-		if(m_DummyDeactivateOnReconnect && g_Config.m_ClDummy == 1)
-		{
-			m_DummyDeactivateOnReconnect = false;
-			g_Config.m_ClDummy = 0;
-		}
-		else if(!m_DummyConnected && !m_DummyConnecting && m_DummyDeactivateOnReconnect)
-		{
-			m_DummyDeactivateOnReconnect = false;
-		}
-
-		m_LastDummy = (bool)g_Config.m_ClDummy;
-	}
-
-	// STRESS TEST: join the server again
-	if(g_Config.m_DbgStress)
-	{
-		static int64_t s_ActionTaken = 0;
-		int64_t Now = time_get();
-		if(State() == IClient::STATE_OFFLINE)
-		{
-			if(Now > s_ActionTaken + time_freq() * 2)
-			{
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_DEBUG, "stress", "reconnecting!");
-				Connect(g_Config.m_DbgStressServer);
-				s_ActionTaken = Now;
-			}
-		}
-		else
-		{
-			if(Now > s_ActionTaken + time_freq() * (10 + g_Config.m_DbgStress))
-			{
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_DEBUG, "stress", "disconnecting!");
-				Disconnect();
-				s_ActionTaken = Now;
-			}
-		}
-	}
-
-	if(m_pMapdownloadTask)
-	{
-		if(m_pMapdownloadTask->State() == EHttpState::DONE)
-		{
-			FinishMapDownload();
-		}
-		else if(m_pMapdownloadTask->State() == EHttpState::ERROR || m_pMapdownloadTask->State() == EHttpState::ABORTED)
-		{
-			dbg_msg("webdl", "http failed, falling back to gameserver");
-			ResetMapDownload(false);
-			SendMapRequest();
-		}
-	}
-
-	if(m_pDDNetInfoTask)
-	{
-		if(m_pDDNetInfoTask->State() == EHttpState::DONE)
-		{
-			if(m_ServerBrowser.DDNetInfoSha256() == m_pDDNetInfoTask->ResultSha256())
-			{
-				log_debug("client/info", "DDNet info already up-to-date");
-				m_InfoState = EInfoState::SUCCESS;
-			}
-			else
-			{
-				log_debug("client/info", "Loading new DDNet info");
-				LoadDDNetInfo();
-			}
-
-			ResetDDNetInfoTask();
-		}
-		else if(m_pDDNetInfoTask->State() == EHttpState::ERROR || m_pDDNetInfoTask->State() == EHttpState::ABORTED)
-		{
-			ResetDDNetInfoTask();
-			m_InfoState = EInfoState::ERROR;
-		}
-	}
-
-	if(State() == IClient::STATE_ONLINE)
-	{
-		if(!m_EditJobs.empty())
-		{
-			std::shared_ptr<CDemoEdit> pJob = m_EditJobs.front();
-			if(pJob->State() == IJob::STATE_DONE)
-			{
-				char aBuf[IO_MAX_PATH_LENGTH + 64];
-				if(pJob->Success())
-				{
-					str_format(aBuf, sizeof(aBuf), "Successfully saved the replay to '%s'!", pJob->Destination());
-					m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "replay", aBuf);
-
-					GameClient()->Echo(Localize("Successfully saved the replay!"));
-				}
-				else
-				{
-					str_format(aBuf, sizeof(aBuf), "Failed saving the replay to '%s'...", pJob->Destination());
-					m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "replay", aBuf);
-
-					GameClient()->Echo(Localize("Failed saving the replay!"));
-				}
-				m_EditJobs.pop_front();
-			}
-		}
-	}
-
-	// update the server browser
-	m_ServerBrowser.Update();
-
-	// bestclient
-	Discord()->Update(g_Config.m_BcDiscordRPC);
-	// bestclient
-	Steam()->Update();
-	if(Steam()->GetConnectAddress())
-	{
-		HandleConnectAddress(Steam()->GetConnectAddress());
-		Steam()->ClearConnectAddress();
-	}
-
-	if(m_ReconnectTime > 0 && time_get() > m_ReconnectTime)
-	{
-		if(State() != STATE_ONLINE)
-			Connect(m_aConnectAddressStr);
-		m_ReconnectTime = 0;
-	}
-
 	m_PredictedTime.UpdateMargin(PredictionMargin() * time_freq() / 1000);
 }
 
@@ -3414,7 +1682,6 @@ void CClient::RegisterInterfaces()
 	Kernel()->RegisterInterface(static_cast<IDemoPlayer *>(&m_DemoPlayer), false);
 	Kernel()->RegisterInterface(static_cast<IGhostRecorder *>(&m_GhostRecorder), false);
 	Kernel()->RegisterInterface(static_cast<IGhostLoader *>(&m_GhostLoader), false);
-	Kernel()->RegisterInterface(static_cast<IServerBrowser *>(&m_ServerBrowser), false);
 #if defined(CONF_AUTOUPDATE)
 	Kernel()->RegisterInterface(static_cast<IUpdater *>(&m_Updater), false);
 #endif
@@ -3426,8 +1693,6 @@ void CClient::InitInterfaces()
 {
 	// fetch interfaces
 	m_pEngine = Kernel()->RequestInterface<IEngine>();
-	m_pEditor = Kernel()->RequestInterface<IEditor>();
-	m_pFavorites = Kernel()->RequestInterface<IFavorites>();
 	m_pSound = Kernel()->RequestInterface<IEngineSound>();
 	m_pGameClient = Kernel()->RequestInterface<IGameClient>();
 	m_pHttp = Kernel()->RequestInterface<IEngineHttp>();
@@ -3444,13 +1709,11 @@ void CClient::InitInterfaces()
 
 	m_DemoEditor.Init(&m_SnapshotDelta, &m_SnapshotDeltaSixup, m_pStorage);
 
-	m_ServerBrowser.SetBaseInfo(&m_aNetClient[CONN_CONTACT], m_pGameClient->NetVersion());
 
 #if defined(CONF_AUTOUPDATE)
 	m_Updater.Init();
 #endif
 
-	m_pConfigManager->RegisterCallback(IFavorites::ConfigSaveCallback, m_pFavorites);
 	m_Friends.Init();
 	m_Foes.Init(true);
 
@@ -3464,10 +1727,6 @@ void CClient::Run()
 	m_aSnapshotParts[0] = 0;
 	m_aSnapshotParts[1] = 0;
 
-	if(m_GenerateTimeoutSeed)
-	{
-		GenerateTimeoutSeed();
-	}
 
 	unsigned int Seed;
 	secure_random_fill(&Seed, sizeof(Seed));
@@ -3476,14 +1735,6 @@ void CClient::Run()
 	if(g_Config.m_Debug)
 	{
 		g_UuidManager.DebugDump();
-	}
-
-	char aNetworkError[256];
-	if(!InitNetworkClient(aNetworkError, sizeof(aNetworkError)))
-	{
-		log_error("client", "%s", aNetworkError);
-		ShowMessageBox({.m_pTitle = "Network Error", .m_pMessage = aNetworkError});
-		return;
 	}
 
 	if(!m_pHttp->Init(std::chrono::seconds{1}))
@@ -3495,13 +1746,6 @@ void CClient::Run()
 	}
 
 	// init graphics
-	str_copy(g_Config.m_GfxBackend, "OpenGL");
-	if(g_Config.m_GfxGLMajor < 2)
-	{
-		g_Config.m_GfxGLMajor = 2;
-		g_Config.m_GfxGLMinor = 0;
-		g_Config.m_GfxGLPatch = 0;
-	}
 	g_Config.m_BcShowStylePicker = 0;
 	g_Config.m_BcAutoUpdate = 0;
 	g_Config.m_BcAbsoluteCursor = 0;
@@ -3512,7 +1756,6 @@ void CClient::Run()
 		if(!g_Config.m_ClRefreshRate)
 			g_Config.m_ClRefreshRate = 120;
 	}
-	g_Config.m_ClSkipStartMenu = 0;
 	g_Config.m_ClShowWelcome = 0;
 	m_pGraphics = CreateEngineGraphicsThreaded();
 	Kernel()->RegisterInterface(m_pGraphics); // IEngineGraphics
@@ -3568,13 +1811,6 @@ void CClient::Run()
 	// init the input
 	Input()->Init();
 
-	// init the editor
-	m_pEditor->Init();
-
-	m_ServerBrowser.OnInit();
-	// loads the existing ddnet info file if it exists
-	LoadDDNetInfo();
-
 	LoadDebugFont();
 
 	if(Steam()->GetPlayerName())
@@ -3607,12 +1843,6 @@ void CClient::Run()
 
 	InitChecksum();
 	m_pConsole->InitChecksum(ChecksumData());
-
-	// request the new ddnet info from server if already past the welcome dialog
-	if(g_Config.m_ClShowWelcome)
-		g_Config.m_ClShowWelcome = 0;
-	else
-		RequestDDNetInfo();
 
 	if(SoundInitFailed)
 	{
@@ -3712,21 +1942,6 @@ void CClient::Run()
 
 		// render
 		{
-			if(g_Config.m_ClEditor)
-			{
-				if(!m_EditorActive)
-				{
-					Input()->MouseModeRelative();
-					GameClient()->OnActivateEditor();
-					m_pEditor->OnActivate();
-					m_EditorActive = true;
-				}
-			}
-			else if(m_EditorActive)
-			{
-				m_EditorActive = false;
-			}
-
 			if(!g_Config.m_Debug && m_ClientPerfFrames > 0)
 			{
 				m_AccUpdateNs = 0;
@@ -3883,21 +2098,7 @@ void CClient::Run()
 		// beNice
 		if(WakeTime != std::numeric_limits<int64_t>::max())
 		{
-			const std::chrono::nanoseconds Deadline(WakeTime);
-			std::chrono::nanoseconds WaitTime = Deadline - time_get_nanoseconds();
-			if(Inactive)
-			{
-				// Without focus, save power by not waking up for packets.
-				std::this_thread::sleep_for(WaitTime);
-			}
-			else
-			{
-				// Packets end the wait early. The wait can overshoot by a fraction of its duration, so approach the deadline in halving steps.
-				while(WaitTime > 0ns && net_socket_read_wait(m_aNetClient[CONN_MAIN].m_Socket, WaitTime > 1000us ? WaitTime / 2 : 0ns) == 0)
-				{
-					WaitTime = Deadline - time_get_nanoseconds();
-				}
-			}
+			std::this_thread::sleep_for(std::chrono::nanoseconds(WakeTime) - time_get_nanoseconds());
 		}
 
 		// update local and global time
@@ -3925,18 +2126,12 @@ void CClient::Run()
 		m_vQuittingWarnings.emplace_back(Localize("Error saving settings"));
 	}
 
-	m_ServerBrowser.Shutdown();
 	m_Fifo.Shutdown();
 	m_pHttp->Shutdown();
 	Engine()->ShutdownJobs();
 
 	GameClient()->RenderShutdownMessage();
 	GameClient()->OnShutdown();
-	delete m_pEditor;
-
-	// close sockets
-	for(unsigned int i = 0; i < std::size(m_aNetClient); i++)
-		m_aNetClient[i].Close();
 
 	// shutdown text render while graphics are still available
 	m_pTextRender->Shutdown();
@@ -4226,9 +2421,9 @@ void CClient::StartVideo(const char *pFilename, bool WithTimestamp)
 		str_format(aFilename, sizeof(aFilename), "%s/%s", aDirectory, pFilename);
 	}
 
-	if((g_Config.m_ClVideoTeeLayer || g_Config.m_ClVideoResolution) && str_comp_nocase(g_Config.m_GfxBackend, "OpenGL") != 0)
+	if(g_Config.m_ClVideoTeeLayer && str_comp_nocase(g_Config.m_GfxBackend, "OpenGL") != 0)
 	{
-		m_DemoPlayer.Stop("Custom output sizes and layers require OpenGL with framebuffer support. Change the graphics backend and restart.");
+		m_DemoPlayer.Stop("Separate layers require OpenGL with framebuffer support. Change the graphics backend and restart.");
 		return;
 	}
 	if(m_aBatchVideo[0])
@@ -4248,12 +2443,12 @@ void CClient::StartVideo(const char *pFilename, bool WithTimestamp)
 
 	// wait for idle, so there is no data race
 	Graphics()->WaitForIdle();
+	g_ResetMotionBlurHistory.store(true);
 	// pause the sound device while creating the video instance
 	Sound()->PauseAudioDevice();
 	int Width = Graphics()->ScreenWidth();
 	int Height = Graphics()->ScreenHeight();
-	if(str_comp_nocase(g_Config.m_GfxBackend, "OpenGL") == 0)
-		VideoDimensions(g_Config.m_ClVideoResolution, Width, Height);
+	VideoDimensions(g_Config.m_ClVideoResolution, Width, Height);
 	new CVideo(Graphics(), Sound(), Storage(), Width, Height, m_LocalStartTime, aFilename);
 	Sound()->UnpauseAudioDevice();
 	if(!IVideo::Current()->Start())
@@ -4299,87 +2494,6 @@ void CClient::Con_RconLogin(IConsole::IResult *pResult, void *pUserData)
 {
 	CClient *pSelf = (CClient *)pUserData;
 	pSelf->RconAuth(pResult->GetString(0), pResult->GetString(1));
-}
-
-void CClient::Con_BeginFavoriteGroup(IConsole::IResult *pResult, void *pUserData)
-{
-	CClient *pSelf = (CClient *)pUserData;
-	if(pSelf->m_FavoritesGroup)
-	{
-		log_error("client", "opening favorites group while there is already one, discarding old one");
-		for(int i = 0; i < pSelf->m_FavoritesGroupNum; i++)
-		{
-			char aAddr[NETADDR_MAXSTRSIZE];
-			net_addr_str(&pSelf->m_aFavoritesGroupAddresses[i], aAddr, sizeof(aAddr), true);
-			log_warn("client", "discarding %s", aAddr);
-		}
-	}
-	pSelf->m_FavoritesGroup = true;
-	pSelf->m_FavoritesGroupAllowPing = false;
-	pSelf->m_FavoritesGroupNum = 0;
-}
-
-void CClient::Con_EndFavoriteGroup(IConsole::IResult *pResult, void *pUserData)
-{
-	CClient *pSelf = (CClient *)pUserData;
-	if(!pSelf->m_FavoritesGroup)
-	{
-		log_error("client", "closing favorites group while there is none, ignoring");
-		return;
-	}
-	log_info("client", "adding group of %d favorites", pSelf->m_FavoritesGroupNum);
-	pSelf->m_pFavorites->Add(pSelf->m_aFavoritesGroupAddresses, pSelf->m_FavoritesGroupNum);
-	if(pSelf->m_FavoritesGroupAllowPing)
-	{
-		pSelf->m_pFavorites->AllowPing(pSelf->m_aFavoritesGroupAddresses, pSelf->m_FavoritesGroupNum, true);
-	}
-	pSelf->m_FavoritesGroup = false;
-}
-
-void CClient::Con_AddFavorite(IConsole::IResult *pResult, void *pUserData)
-{
-	CClient *pSelf = (CClient *)pUserData;
-	NETADDR Addr;
-
-	if(net_addr_from_url(&Addr, pResult->GetString(0), nullptr, 0) != 0 && net_addr_from_str(&Addr, pResult->GetString(0)) != 0)
-	{
-		char aBuf[128];
-		str_format(aBuf, sizeof(aBuf), "invalid address '%s'", pResult->GetString(0));
-		pSelf->m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "client", aBuf);
-		return;
-	}
-	bool AllowPing = pResult->NumArguments() > 1 && str_find(pResult->GetString(1), "allow_ping");
-	char aAddr[NETADDR_MAXSTRSIZE];
-	net_addr_str(&Addr, aAddr, sizeof(aAddr), true);
-	if(pSelf->m_FavoritesGroup)
-	{
-		if(pSelf->m_FavoritesGroupNum == (int)std::size(pSelf->m_aFavoritesGroupAddresses))
-		{
-			log_error("client", "discarding %s because groups can have at most a size of %d", aAddr, pSelf->m_FavoritesGroupNum);
-			return;
-		}
-		log_info("client", "adding %s to favorites group", aAddr);
-		pSelf->m_aFavoritesGroupAddresses[pSelf->m_FavoritesGroupNum] = Addr;
-		pSelf->m_FavoritesGroupAllowPing = pSelf->m_FavoritesGroupAllowPing || AllowPing;
-		pSelf->m_FavoritesGroupNum += 1;
-	}
-	else
-	{
-		log_info("client", "adding %s to favorites", aAddr);
-		pSelf->m_pFavorites->Add(&Addr, 1);
-		if(AllowPing)
-		{
-			pSelf->m_pFavorites->AllowPing(&Addr, 1, true);
-		}
-	}
-}
-
-void CClient::Con_RemoveFavorite(IConsole::IResult *pResult, void *pUserData)
-{
-	CClient *pSelf = (CClient *)pUserData;
-	NETADDR Addr;
-	if(net_addr_from_str(&Addr, pResult->GetString(0)) == 0)
-		pSelf->m_pFavorites->Remove(&Addr, 1);
 }
 
 void CClient::DemoSliceBegin()
@@ -4553,6 +2667,8 @@ const char *CClient::DemoPlayer_Play(const char *pFilename, int StorageType)
 	m_CurrentServerInfo.m_MapSize = pMapInfo->m_Size;
 
 	// enter demo playback state
+	Graphics()->WaitForIdle();
+	g_ResetMotionBlurHistory.store(true);
 	SetState(IClient::STATE_DEMOPLAYBACK);
 
 	GameClient()->OnMapLoaded(); // bestclient
@@ -4792,14 +2908,6 @@ void CClient::UpdateAndSwap()
 
 void CClient::ServerBrowserUpdate()
 {
-	m_ServerBrowser.RequestResort();
-}
-
-void CClient::ConchainServerBrowserUpdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData)
-{
-	pfnCallback(pResult, pCallbackUserData);
-	if(pResult->NumArguments())
-		((CClient *)pUserData)->ServerBrowserUpdate();
 }
 
 void CClient::InitChecksum()
@@ -4980,7 +3088,6 @@ void CClient::OnWindowResize()
 {
 	TextRender()->OnPreWindowResize();
 	GameClient()->OnWindowResize();
-	m_pEditor->OnWindowResize();
 	TextRender()->OnWindowResize();
 }
 
@@ -5076,38 +3183,22 @@ void CClient::ConchainStdoutOutputLevel(IConsole::IResult *pResult, void *pUserD
 void CClient::RegisterCommands()
 {
 	m_pConsole = Kernel()->RequestInterface<IConsole>();
-
-	m_pConsole->Register("dummy_connect", "", CFGFLAG_CLIENT, Con_DummyConnect, this, "Connect dummy");
-	m_pConsole->Register("dummy_disconnect", "", CFGFLAG_CLIENT, Con_DummyDisconnect, this, "Disconnect dummy");
 	m_pConsole->Register("dummy_reset", "", CFGFLAG_CLIENT, Con_DummyResetInput, this, "Reset dummy");
 
 	m_pConsole->Register("quit", "", CFGFLAG_CLIENT | CFGFLAG_STORE, Con_Quit, this, "Quit the client");
 	m_pConsole->Register("exit", "", CFGFLAG_CLIENT | CFGFLAG_STORE, Con_Quit, this, "Quit the client");
 	m_pConsole->Register("restart", "", CFGFLAG_CLIENT | CFGFLAG_STORE, Con_Restart, this, "Restart the client");
 	m_pConsole->Register("minimize", "", CFGFLAG_CLIENT | CFGFLAG_STORE, Con_Minimize, this, "Minimize the client");
-	m_pConsole->Register("connect", "r[host|ip]", CFGFLAG_CLIENT, Con_Connect, this, "Connect to the specified host/ip");
 	m_pConsole->Register("disconnect", "", CFGFLAG_CLIENT, Con_Disconnect, this, "Disconnect from the server");
-	m_pConsole->Register("ping", "", CFGFLAG_CLIENT, Con_Ping, this, "Ping the current server");
 	m_pConsole->Register("screenshot", "", CFGFLAG_CLIENT | CFGFLAG_STORE, Con_Screenshot, this, "Take a screenshot");
-	m_pConsole->Register("net_reset", "", CFGFLAG_CLIENT, ConNetReset, this, "Rebinds the client's listening address and port");
 
 #if defined(CONF_VIDEORECORDER)
 	m_pConsole->Register("render_demo", "s[demo] s[output] ?i[frames]", CFGFLAG_CLIENT | CFGFLAG_STORE, Con_RenderDemo, this, "Render demo to a new file, optionally limiting frames, then quit");
 	m_pConsole->Register("start_video", "?r[file]", CFGFLAG_CLIENT, Con_StartVideo, this, "Start recording a video");
 	m_pConsole->Register("stop_video", "", CFGFLAG_CLIENT, Con_StopVideo, this, "Stop recording a video");
 #endif
-
-	m_pConsole->Register("rcon", "r[rcon-command]", CFGFLAG_CLIENT, Con_Rcon, this, "Send specified command to rcon");
-	m_pConsole->Register("rcon_auth", "r[password]", CFGFLAG_CLIENT, Con_RconAuth, this, "Authenticate to rcon");
-	m_pConsole->Register("rcon_login", "s[username] r[password]", CFGFLAG_CLIENT, Con_RconLogin, this, "Authenticate to rcon with a username");
 	m_pConsole->Register("play", "r[file]", CFGFLAG_CLIENT | CFGFLAG_STORE, Con_Play, this, "Play back a demo");
-	m_pConsole->Register("record", "?r[file]", CFGFLAG_CLIENT, Con_Record, this, "Start recording a demo");
-	m_pConsole->Register("stoprecord", "", CFGFLAG_CLIENT, Con_StopRecord, this, "Stop recording a demo");
 	m_pConsole->Register("add_demomarker", "", CFGFLAG_CLIENT, Con_AddDemoMarker, this, "Add demo timeline marker");
-	m_pConsole->Register("begin_favorite_group", "", CFGFLAG_CLIENT, Con_BeginFavoriteGroup, this, "Use this before `add_favorite` to group favorites. End with `end_favorite_group`");
-	m_pConsole->Register("end_favorite_group", "", CFGFLAG_CLIENT, Con_EndFavoriteGroup, this, "Use this after `add_favorite` to group favorites. Start with `begin_favorite_group`");
-	m_pConsole->Register("add_favorite", "s[host|ip] ?s['allow_ping']", CFGFLAG_CLIENT, Con_AddFavorite, this, "Add a server as a favorite");
-	m_pConsole->Register("remove_favorite", "r[host|ip]", CFGFLAG_CLIENT, Con_RemoveFavorite, this, "Remove a server from favorites");
 	m_pConsole->Register("demo_slice_start", "", CFGFLAG_CLIENT, Con_DemoSliceBegin, this, "Mark the beginning of a demo cut");
 	m_pConsole->Register("demo_slice_end", "", CFGFLAG_CLIENT, Con_DemoSliceEnd, this, "Mark the end of a demo cut");
 	m_pConsole->Register("demo_play", "", CFGFLAG_CLIENT, Con_DemoPlay, this, "Play/pause the current demo");
@@ -5129,24 +3220,6 @@ void CClient::RegisterCommands()
 	m_pConsole->Chain("password", ConchainPassword, this);
 
 	// used for server browser update
-	m_pConsole->Chain("br_filter_string", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_exclude_string", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_full", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_empty", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_spectators", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_friends", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_country", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_country_index", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_pw", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_gametype", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_gametype_strict", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_connecting_players", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_serveraddress", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_unfinished_map", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("br_filter_login", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("add_favorite", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("remove_favorite", ConchainServerBrowserUpdate, this);
-	m_pConsole->Chain("end_favorite_group", ConchainServerBrowserUpdate, this);
 
 	m_pConsole->Chain("gfx_screen", ConchainWindowScreen, this);
 	m_pConsole->Chain("gfx_screen_width", ConchainWindowResize, this);
@@ -5596,7 +3669,6 @@ int main(int argc, const char **argv)
 	INotifications *pNotifications = CreateNotifications();
 	pKernel->RegisterInterface(pNotifications);
 
-	pKernel->RegisterInterface(CreateEditor(), false);
 	pKernel->RegisterInterface(CreateFavorites().release());
 	pKernel->RegisterInterface(CreateGameClient());
 
@@ -5613,38 +3685,37 @@ int main(int argc, const char **argv)
 	// init client's interfaces
 	pClient->InitInterfaces();
 
-	// execute config file
-	// Seed a separate profile once. Do not execute binds, autoexec or commands from DDNet.
-	if(!pStorage->FileExists("settings_ddnet.cfg", IStorage::TYPE_SAVE))
+	// Only the DDRender profile may execute local commands.
+	const char *pProfile = s_aConfigDomains[ConfigDomain::DDNET].m_aConfigPath;
+	if(!pStorage->FileExists(pProfile, IStorage::TYPE_SAVE))
 	{
-		ImportDemoPreferences();
 		g_Config.m_ClSkinMaxWidth = 4096;
+#if defined(CONF_FAMILY_WINDOWS)
+		// The separate-layer exporter needs a framebuffer-capable GL context.
+		str_copy(g_Config.m_GfxBackend, "OpenGL");
+		g_Config.m_GfxGLMajor = 3;
+		g_Config.m_GfxGLMinor = 3;
+		g_Config.m_GfxGLPatch = 0;
+#endif
 		str_copy(g_Config.m_ClLanguagefile, "languages/russian.txt");
+		pConsole->ExecuteLine("add_bindwheel \"Zoom +\" \"zoom+\"", IConsole::CLIENT_ID_UNSPECIFIED);
+		pConsole->ExecuteLine("add_bindwheel \"HUD\" \"toggle cl_showhud 0 1\"", IConsole::CLIENT_ID_UNSPECIFIED);
+		pConsole->ExecuteLine("add_bindwheel \"Zoom -\" \"zoom-\"", IConsole::CLIENT_ID_UNSPECIFIED);
+		pConsole->ExecuteLine("add_bindwheel \"Play / Pause\" \"demo_play\"", IConsole::CLIENT_ID_UNSPECIFIED);
+		if(!SDL_getenv("DDRENDER_HEADLESS"))
+			ImportDemoPreferences();
 	}
-	pConsole->SetUnknownCommandCallback(SaveUnknownCommandCallback, pClient);
-	for(ConfigDomain ConfigDomain = ConfigDomain::START; ConfigDomain < ConfigDomain::NUM; ++ConfigDomain)
+	else
 	{
-		if(!pStorage->FileExists(s_aConfigDomains[ConfigDomain].m_aConfigPath, IStorage::TYPE_ALL))
-			continue;
-		if(!pConsole->ExecuteFile(s_aConfigDomains[ConfigDomain].m_aConfigPath, IConsole::CLIENT_ID_UNSPECIFIED))
+		pConsole->SetUnknownCommandCallback(SaveUnknownCommandCallback, pClient);
+		const bool Loaded = pConsole->ExecuteFile(pProfile, IConsole::CLIENT_ID_UNSPECIFIED, true, IStorage::TYPE_SAVE);
+		pConsole->SetUnknownCommandCallback(IConsole::EmptyUnknownCommandCallback, nullptr);
+		if(!Loaded)
 		{
-			char aError[2048];
-			str_format(aError, sizeof(aError), "Failed to load config from '%s'.", s_aConfigDomains[ConfigDomain].m_aConfigPath);
-			log_error("client", "%s", aError);
-			pClient->ShowMessageBox({.m_pTitle = "Config File Error", .m_pMessage = aError});
+			pClient->ShowMessageBox({.m_pTitle = "DDRender", .m_pMessage = "Failed to read the DDRender profile."});
 			PerformAllCleanup();
 			return -1;
 		}
-	}
-	pConsole->SetUnknownCommandCallback(IConsole::EmptyUnknownCommandCallback, nullptr);
-
-	if(pStorage->FileExists(AUTOEXEC_CLIENT_FILE, IStorage::TYPE_ALL))
-	{
-		pConsole->ExecuteFile(AUTOEXEC_CLIENT_FILE, IConsole::CLIENT_ID_UNSPECIFIED);
-	}
-	else // fallback
-	{
-		pConsole->ExecuteFile(AUTOEXEC_FILE, IConsole::CLIENT_ID_UNSPECIFIED);
 	}
 
 	if(g_Config.m_ClConfigVersion < 1)
@@ -5760,11 +3831,9 @@ int main(int argc, const char **argv)
 
 	const bool Restarting = pClient->State() == CClient::STATE_RESTARTING;
 #if !defined(CONF_PLATFORM_ANDROID)
-	char aRestartBinaryPath[IO_MAX_PATH_LENGTH];
-	if(Restarting)
-	{
-		pStorage->GetBinaryPath("DDRender.exe", aRestartBinaryPath, sizeof(aRestartBinaryPath));
-	}
+	char aRestartBinaryPath[IO_MAX_PATH_LENGTH] = {};
+	if(Restarting && fs_executable_path(aRestartBinaryPath, sizeof(aRestartBinaryPath)) != 0)
+		log_error("ddrender", "Could not determine executable path for restart");
 #endif
 
 	std::vector<SWarning> vQuittingWarnings = pClient->QuittingWarnings();
@@ -5781,7 +3850,8 @@ int main(int argc, const char **argv)
 #if defined(CONF_PLATFORM_ANDROID)
 		RestartAndroidApp();
 #else
-		process_execute(aRestartBinaryPath, EShellExecuteWindowState::FOREGROUND);
+		if(!aRestartBinaryPath[0] || process_execute(aRestartBinaryPath, EShellExecuteWindowState::FOREGROUND) == INVALID_PROCESS)
+			ShowMessageBoxWithoutGraphics({.m_pTitle = "DDRender", .m_pMessage = "Could not restart DDRender. Please open it again."});
 #endif
 	}
 
@@ -5826,27 +3896,7 @@ bool CClient::RaceRecord_IsRecording()
 
 void CClient::RequestDDNetInfo()
 {
-	if(m_pDDNetInfoTask && !m_pDDNetInfoTask->Done())
-		return;
-
-	char aUrl[256];
-	str_copy(aUrl, DDNET_INFO_URL);
-
-	if(g_Config.m_BrIndicateFinished)
-	{
-		char aEscaped[128];
-		EscapeUrl(aEscaped, PlayerName());
-		str_append(aUrl, "?name=");
-		str_append(aUrl, aEscaped);
-	}
-
-	m_pDDNetInfoTask = HttpGetFile(aUrl, Storage(), DDNET_INFO_FILE, IStorage::TYPE_SAVE);
-	m_pDDNetInfoTask->Timeout(CTimeout{10000, 0, 500, 10});
-	m_pDDNetInfoTask->SkipByFileTime(false); // Always re-download.
-	// Use ipv4 so we can know the ingame ip addresses of players before they join game servers
-	m_pDDNetInfoTask->IpResolve(IPRESOLVE::V4);
-	Http()->Run(m_pDDNetInfoTask);
-	m_InfoState = EInfoState::LOADING;
+	// DDRender has no online directory.
 }
 
 int CClient::GetPredictionTime()

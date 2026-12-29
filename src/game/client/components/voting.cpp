@@ -236,10 +236,6 @@ void CVoting::ClearOptions()
 
 void CVoting::OnReset()
 {
-	// bestclient
-	if(GameClient())
-		m_VoteMapPreview.Reset(Graphics());
-	// bestclient
 	m_Opentime = m_Closetime = 0;
 	m_aDescription[0] = '\0';
 	m_aReason[0] = '\0';
@@ -248,33 +244,14 @@ void CVoting::OnReset()
 	m_ReceivingOptions = false;
 }
 
-// bestclient
-void CVoting::OnShutdown()
-{
-	m_VoteMapPreview.Reset(Graphics());
-}
-
-void CVoting::OnUpdate()
-{
-	if(IsVoting() && SecondsLeft() < 0)
-		m_VoteMapPreview.Cancel(Graphics());
-	else if(!g_Config.m_BcServerMapPreview)
-		m_VoteMapPreview.Suspend(Graphics());
-}
-
 void CVoting::RenderBackground(const CUIRect &Rect, int Corners, float Rounding, float ModuleAlpha, bool Preview)
 {
-	if(!Preview && g_Config.m_BcServerMapPreview && Client()->State() == IClient::STATE_ONLINE &&
-		m_VoteMapPreview.Render(GameClient(), m_aDescription, m_aReason, Rect, Corners, Rounding, 0.8f * ModuleAlpha))
-		return;
 	Rect.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f * ModuleAlpha), Corners, Rounding);
 }
 // bestclient
 
 void CVoting::OnConsoleInit()
 {
-	Console()->Register("callvote", "s['kick'|'spectate'|'option'] s[id|option text] ?r[reason]", CFGFLAG_CLIENT, ConCallvote, this, "Call vote");
-	Console()->Register("vote", "r['yes'|'no']", CFGFLAG_CLIENT, ConVote, this, "Vote yes/no");
 }
 
 void CVoting::OnMessage(int MsgType, void *pRawMsg)
@@ -462,12 +439,6 @@ CUIRect CVoting::GetHudRect(float HudWidth, float HudHeight, bool ForcePreview) 
 	CUIRect Rect = {Layout.m_X, Layout.m_Y, (Mini ? 70.0f : 120.0f) * Scale, (Mini ? 35.0f : 38.0f) * Scale};
 	Rect.x = std::clamp(Rect.x, 0.0f, std::max(0.0f, HudWidth - Rect.w));
 	Rect.y = std::clamp(Rect.y, 0.0f, std::max(0.0f, HudHeight - Rect.h));
-	if(!ForcePreview)
-	{
-		const vec2 Offset = GameClient()->m_MusicPlayer.GetHudPushOffsetForRect(Rect, HudWidth, HudHeight, 2.0f);
-		Rect.x += Offset.x;
-		Rect.y += Offset.y;
-	}
 	return Rect;
 }
 // bestclient

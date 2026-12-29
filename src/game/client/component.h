@@ -117,7 +117,6 @@ protected:
 	/**
 	 * Get the server browser interface.
 	 */
-	class IServerBrowser *ServerBrowser() const;
 
 	/**
 	 * Get the layers interface.

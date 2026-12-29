@@ -2,7 +2,6 @@
 #include "bestclient.h"
 
 #include "chat_qol.h"
-#include "clientindicator/version_label.h"
 
 #include <base/color.h>
 #include <base/fs.h>
@@ -89,7 +88,7 @@ bool BestClientShouldEnchant(const CGameClient *pGameClient, int ClientId, bool 
 	if(!g_Config.m_BcEnchantment || ClientId < 0 || !(Weapon ? g_Config.m_BcEnchantmentWeapon : g_Config.m_BcEnchantmentSkin))
 		return false;
 	const int Players = Weapon ? g_Config.m_BcEnchantmentWeaponPlayers : g_Config.m_BcEnchantmentPlayers;
-	const bool Local = ClientId == pGameClient->m_Snap.m_LocalClientId;
+	const bool Local = BcIsOwnTee(pGameClient, ClientId);
 	return Players == 2 || Local == (Players == 0);
 }
 
@@ -495,17 +494,9 @@ void BestClientRefreshMenuFont(CGameClient *pGameClient)
 	BestClientApplyMenuFont(pGameClient->TextRender());
 	pGameClient->TextRender()->OnPreWindowResize();
 	pGameClient->OnWindowResize();
-	if(pGameClient->Editor())
-		pGameClient->Editor()->OnWindowResize();
 	pGameClient->TextRender()->OnWindowResize();
 	pGameClient->m_MapImages.SetTextureScale(101);
 	pGameClient->m_MapImages.SetTextureScale(g_Config.m_ClTextEntitiesSize);
-}
-
-void CBestClient::SaveUiThemeFileCallback(IConfigManager *, void *pUserData)
-{
-	CBestClient *pThis = static_cast<CBestClient *>(pUserData);
-	BestClientUiTheme::SaveFile(pThis->Storage());
 }
 
 void CBestClient::SaveChatMutePartsCallback(IConfigManager *pConfigManager, void *pUserData)
@@ -555,7 +546,6 @@ void CBestClient::OnInit()
 	m_MenuMediaBackground.Init(Graphics(), Storage());
 	m_AnimatedSkin.Init(Graphics(), Storage());
 	BestClientApplyMenuFont(TextRender());
-	BestClientUiTheme::LoadFile(Storage());
 }
 
 void CMenuBackground::InitSeasonal(CGameClient *pClient)
@@ -662,7 +652,6 @@ void CBestClient::OnConsoleInit()
 	IConfigManager *pConfigManager = Kernel()->RequestInterface<IConfigManager>();
 	if(pConfigManager)
 	{
-		pConfigManager->RegisterCallback(SaveUiThemeFileCallback, this, ConfigDomain::BESTCLIENT);
 		pConfigManager->RegisterCallback(SaveChatMutePartsCallback, this, ConfigDomain::BESTCLIENT);
 	}
 
@@ -765,10 +754,8 @@ void CBestClient::OnUpdate()
 {
 	if(!g_Config.m_BcSeasonalDecorations && m_SeasonalMenuBackground)
 		UnloadSeasonalDecorations();
-	m_SharedGunpacks.OnUpdate(*GameClient());
 	m_AnimatedSkin.Update();
 	UpdateFindHours();
-	m_Changelog.Update();
 
 	if(!g_Config.m_BcNotifySavesOnMap || Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
@@ -798,7 +785,6 @@ void CBestClient::OnShutdown()
 	UnloadSeasonalDecorations();
 	m_SharedGunpacks.OnShutdown(*GameClient());
 	m_AnimatedSkin.Shutdown();
-	m_Changelog.Shutdown();
 	ResetFindHours();
 	m_MenuMediaBackground.Shutdown();
 	m_SavesNotifySchedule = false;
@@ -829,28 +815,25 @@ void CBestClient::UpdateDynamicCamera()
 	if(!g_Config.m_BcDynamicCamera && m_DynamicCameraClientId < 0)
 		return;
 
-	const auto &Snap = GameClient()->m_Snap;
+	const bool Demo = Client()->State() == IClient::STATE_DEMOPLAYBACK;
+	const int ClientId = BcDemoTee(GameClient());
 	const int Width = Graphics()->ScreenWidth();
 	const int Height = Graphics()->ScreenHeight();
-	if(!g_Config.m_BcDynamicCamera || Client()->State() != IClient::STATE_ONLINE || GameClient()->ViewSpecInfo().m_Active || !GameClient()->m_Camera.ZoomAllowed() ||
-		!GameClient()->ViewLocalCharacter() || Snap.m_LocalClientId < 0 || Width <= 0 || Height <= 0)
+	if(!g_Config.m_BcDynamicCamera || !Demo || !in_range(ClientId, MAX_CLIENTS - 1) ||
+		!GameClient()->ViewCharacter(ClientId).m_Active || Width <= 0 || Height <= 0)
 	{
 		m_DynamicCameraClientId = -1;
 		m_DynamicCameraAngle = 0.0f;
 		m_DynamicCameraRotation = {};
 		return;
 	}
-	if(m_DynamicCameraClientId != Snap.m_LocalClientId)
+	if(m_DynamicCameraClientId != ClientId)
 	{
-		m_DynamicCameraClientId = Snap.m_LocalClientId;
+		m_DynamicCameraClientId = ClientId;
 		m_DynamicCameraAngle = 0.0f;
 	}
 
-	float VelocityX = GameClient()->ViewLocalCharacter()->m_VelX / 256.0f;
-	if(GameClient()->Predict())
-		VelocityX = GameClient()->m_PredictedChar.m_Vel.x;
-	if(GameClient()->IsWorldPaused())
-		VelocityX = 0.0f;
+	const float VelocityX = GameClient()->ViewCharacter(ClientId).m_Cur.m_VelX / 256.0f;
 
 	const float MaxAngle = g_Config.m_BcDynamicCameraStrength * (pi / 180.0f);
 	const float TargetAngle = std::clamp(-VelocityX / 5.0f, -1.0f, 1.0f) * MaxAngle;
@@ -876,7 +859,7 @@ void CBestClient::PrepareDynamicCamera(const CComponent *pComponent)
 {
 	if(pComponent == &GameClient()->m_Background)
 		Graphics()->SetScreenRotation(m_DynamicCameraRotation);
-	else if(pComponent == &GameClient()->m_MusicPlayer)
+	else if(pComponent == &GameClient()->m_Hud)
 		Graphics()->SetScreenRotation({});
 }
 
@@ -1077,9 +1060,7 @@ void BestClientRenderRealHitbox(IGraphics *pGraphics, CGameClient *pGameClient, 
 {
 	if(!pGraphics || !pGameClient || !g_Config.m_BcShowRealHitbox)
 		return;
-	if(ClientId < 0 || pGameClient->ViewSpecInfo().m_Active)
-		return;
-	if(ClientId != pGameClient->m_aLocalIds[g_Config.m_ClDummy])
+	if(!BcIsOwnTee(pGameClient, ClientId))
 		return;
 
 	pGraphics->TextureClear();
@@ -1118,50 +1099,6 @@ static int BestClientIndicatorImage(bool Developer, bool Fake, bool Light, bool 
 	if(Ego)
 		return IMAGE_BCEGOICON;
 	return Light ? IMAGE_BCLIGHTICON : IMAGE_BCICON;
-}
-
-int CClientIndicator::PlayerIndicatorImage(int ClientId, bool *pIsBestClient) const
-{
-	const bool ValidClientId = ClientId >= 0 && ClientId < MAX_CLIENTS;
-	const bool IsBestClient = ValidClientId && IsPlayerBestClient(ClientId);
-	if(pIsBestClient)
-		*pIsBestClient = IsBestClient;
-	if(IsBestClient)
-	{
-		const bool Developer = IsPlayerDeveloper(ClientId);
-		const bool Fake = !Developer && IsPlayerFakeVersion(ClientId);
-		const bool CheckEdition = !Developer && !Fake;
-		char aVersion[64];
-		const bool Ego = CheckEdition && GetPlayerVersionLabel(ClientId, aVersion, sizeof(aVersion)) && str_comp(aVersion, BESTCLIENT_EGO_VERSION) == 0;
-		const bool Light = CheckEdition && !Ego && IsPlayerLightEdition(ClientId);
-		return BestClientIndicatorImage(Developer, Fake, Light, Ego);
-	}
-	if(!g_Config.m_BcClientIndicatorDetectOtherClients || !ValidClientId)
-		return -1;
-
-	const auto &ClientData = GameClient()->m_aClients[ClientId];
-	return ClientData.m_Active && BestClientHasRushieMarker(ClientData.m_ColorBody, ClientData.m_ColorFeet) ? IMAGE_BCRUSHIEICON : -1;
-}
-
-int CClientIndicator::BrowserPlayerIndicatorImage(const CServerInfo::CClient &Player)
-{
-	return BestClientIndicatorImage(Player.m_BestClientDeveloper, Player.m_BestClientFake, Player.m_BestClientLight, Player.m_BestClientEgo);
-}
-
-int CClientIndicator::ServerIndicatorImage(const CServerInfo &Server)
-{
-	if(Server.m_NumBestClientPlayers == 0)
-		return -1;
-	if(Server.m_NumBestClientDeveloperPlayers == Server.m_NumBestClientPlayers)
-		return IMAGE_BCDEVICON;
-	const int Original = Server.m_NumBestClientOriginalPlayers;
-	const int Light = Server.m_NumBestClientLightPlayers;
-	const int Ego = Server.m_NumBestClientEgoPlayers;
-	if(Original == 0 && Light == 0 && Ego == 0)
-		return IMAGE_BCFAKEICON;
-	if(Original >= Light && Original >= Ego)
-		return IMAGE_BCICON;
-	return Light >= Ego ? IMAGE_BCLIGHTICON : IMAGE_BCEGOICON;
 }
 
 void BestClientRenderIndicatorIcon(IGraphics *pGraphics, const CUIRect &Rect, bool Developer, bool Fake, bool Light, ColorRGBA Color)
@@ -1468,8 +1405,6 @@ float BestClientScoreboardPlayerPopupHeight(const CGameClient *pGameClient, bool
 		ButtonRows++;
 	if(!IsSpectatorRow)
 		ButtonRows++;
-	if(!IsLocal && g_Config.m_BcVoiceChatEnable)
-		ButtonRows += 2;
 	ButtonRows += ExtraButtonRows;
 
 	float Height = OuterPopupPadding + InnerMargin + LabelHeight;

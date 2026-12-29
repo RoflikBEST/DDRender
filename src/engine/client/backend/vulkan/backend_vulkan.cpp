@@ -2343,7 +2343,7 @@ protected:
 
 		// bestclient
 		const bool FrameBlendEnabled = BcMotionBlurEnabled();
-		if(FrameBlendEnabled != m_FrameBlendEnabledLastFrame)
+		if(g_ResetMotionBlurHistory.exchange(false) || FrameBlendEnabled != m_FrameBlendEnabledLastFrame)
 		{
 			ResetFrameBlendHistory();
 			m_FrameBlendEnabledLastFrame = FrameBlendEnabled;

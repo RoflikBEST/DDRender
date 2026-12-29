@@ -63,7 +63,7 @@ void CWeaponVfx::OnRender()
 {
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
-	if(GameClient()->OptimizerDisableParticles() || (g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideEffects))
+	if(GameClient()->OptimizerDisableParticles())
 	{
 		OnReset();
 		return;

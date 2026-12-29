@@ -159,7 +159,6 @@ set(AUTO_DEPENDENCIES_DEFAULT OFF)
 set(AUTO_VULKAN_BACKEND ON)
 if(TARGET_OS STREQUAL "windows")
   set(AUTO_DEPENDENCIES_DEFAULT ON)
-  set(AUTO_VULKAN_BACKEND OFF)
 elseif(TARGET_OS STREQUAL "mac")
   set(AUTO_VULKAN_BACKEND OFF)
 endif()
@@ -167,18 +166,18 @@ endif()
 option(WEBSOCKETS "Enable websockets support" OFF)
 option(MYSQL "Enable mysql support" OFF)
 option(TEST_MYSQL "Test mysql support in unit tests (also sets -DMYSQL=ON)" OFF)
-option(AUTOUPDATE "Enable the autoupdater" ON)
+option(AUTOUPDATE "Enable the autoupdater" OFF)
 option(INFORM_UPDATE "Inform about available updates" ON)
 option(VIDEORECORDER "Enable video recording support via FFmpeg" ON)
 option(UPNP "Enable UPnP support" OFF)
 option(ANTIBOT "Enable support for a dynamic anticheat library (not provided, see src/antibot for interface if you want to implement your own)" OFF)
 option(HEADLESS_CLIENT "Build the client without graphics" OFF)
 option(CLIENT "Compile client" ON)
-option(SERVER "Compile server" ON)
-option(TOOLS "Compile tools" ON)
-option(DOWNLOAD_GTEST "Download and compile GTest" ${AUTO_DEPENDENCIES_DEFAULT})
-option(STEAM "Build the Steam release version" ON)
-option(DISCORD "Enable Discord rich presence support" ON) # bestclient
+set(SERVER OFF)
+option(TOOLS "Compile tools" OFF)
+option(DOWNLOAD_GTEST "Download and compile GTest" OFF)
+option(STEAM "Build the Steam release version" OFF)
+option(DISCORD "Enable Discord rich presence support" OFF) # bestclient
 option(DISCORD_DYNAMIC "Enable discovering Discord rich presence libraries at runtime (Linux only)" OFF)
 option(PREFER_BUNDLED_LIBS "Prefer bundled libraries over system libraries" ${AUTO_DEPENDENCIES_DEFAULT})
 option(DEV "Don't generate stuff necessary for packaging, don't strip absolute paths from debug info, enable additional assertions" OFF)
@@ -263,7 +262,7 @@ if(NOT "${CMAKE_CURRENT_BINARY_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
 set(SERVER_EXECUTABLE DDNet-Server CACHE STRING "Name of the built server executable")
-set(CLIENT_EXECUTABLE DDNet CACHE STRING "Name of the build client executable")
+set(CLIENT_EXECUTABLE DDRender CACHE STRING "Name of the build client executable")
 set(IOS_BUNDLE_IDENTIFIER "org.ddnet.client" CACHE STRING "iOS bundle identifier")
 
 ########################################################################
@@ -661,10 +660,8 @@ if(CLIENT AND VIDEORECORDER)
     message(STATUS "Disabling VIDEORECORDER for MinGW due to incompatible Windows FFmpeg import libraries")
     set(VIDEORECORDER OFF CACHE BOOL "Enable video recording support via FFmpeg" FORCE)
   elseif(TARGET_OS STREQUAL "windows")
-    # Prefer standalone FFmpeg SDK path, keep legacy BestClient path as fallback.
-    set(FFMPEG_CUSTOM_ROOTS "${DDRENDER_FFMPEG_ROOT}"
-      "${PROJECT_SOURCE_DIR}/noxy-libs/ffmpeg-msvc"
-      "${PROJECT_SOURCE_DIR}/bestclient/noxy-libs/ffmpeg-msvc")
+    include(cmake/DDRenderFFmpeg.cmake)
+    set(FFMPEG_CUSTOM_ROOTS "${DDRENDER_FFMPEG_ROOT}")
     foreach(FFMPEG_CUSTOM_ROOT IN LISTS FFMPEG_CUSTOM_ROOTS)
       if(EXISTS "${FFMPEG_CUSTOM_ROOT}/include/libavcodec/avcodec.h" AND
          EXISTS "${FFMPEG_CUSTOM_ROOT}/lib/avformat.lib" AND
@@ -2897,12 +2894,6 @@ if(CLIENT)
     keynames.h
     notifications.cpp
     notifications.h
-    serverbrowser.cpp
-    serverbrowser.h
-    serverbrowser_http.cpp
-    serverbrowser_http.h
-    serverbrowser_ping_cache.cpp
-    serverbrowser_ping_cache.h
     sixup_translate_system.cpp
     smooth_time.cpp
     smooth_time.h
@@ -2930,28 +2921,20 @@ if(CLIENT)
     components/background.h
     components/bestclient/3d_particles.cpp
     components/bestclient/3d_particles.h
-    components/bestclient/admin_panel.cpp
-    components/bestclient/admin_panel.h
     components/bestclient/animated_skin.cpp
     components/bestclient/animated_skin.h
     components/bestclient/aspect_ratio.cpp
     components/bestclient/aspect_ratio.h
-    components/bestclient/asset_catalog.cpp
-    components/bestclient/asset_catalog.h
     components/bestclient/automargin.cpp
     components/bestclient/automargin.h # bestclient
     components/bestclient/bestclient.cpp
     components/bestclient/bestclient.h
     components/bestclient/better_preview.cpp
     components/bestclient/better_preview.h
-    components/bestclient/browser_utils.cpp
-    components/bestclient/browser_utils.h
     components/bestclient/camera_demos.cpp
     components/bestclient/camera_demos.h
     components/bestclient/camera_extras.cpp
     components/bestclient/camera_extras.h
-    components/bestclient/changelog.cpp
-    components/bestclient/changelog.h
     components/bestclient/chat_bubbles.cpp
     components/bestclient/chat_bubbles.h
     components/bestclient/chat_message_actions.cpp
@@ -2960,20 +2943,8 @@ if(CLIENT)
     components/bestclient/chat_qol.h
     components/bestclient/chat_scroll.cpp
     components/bestclient/chat_scroll.h
-    components/bestclient/clientindicator/browser_cache.cpp
-    components/bestclient/clientindicator/browser_cache.h
-    components/bestclient/clientindicator/client_indicator.cpp
-    components/bestclient/clientindicator/client_indicator.h
-    components/bestclient/clientindicator/client_indicator_sync.h
-    components/bestclient/clientindicator/indicator_server_ca.h
-    components/bestclient/clientindicator/presence_cache.cpp
-    components/bestclient/clientindicator/presence_cache.h
-    components/bestclient/clientindicator/protocol.h
-    components/bestclient/clientindicator/version_label.h
     components/bestclient/cloud_input.cpp
     components/bestclient/cloud_input.h
-    components/bestclient/config_presets.cpp
-    components/bestclient/config_presets.h
     components/bestclient/console_scroll.cpp
     components/bestclient/console_scroll.h
     components/bestclient/corner_indicator.cpp
@@ -2984,18 +2955,10 @@ if(CLIENT)
     components/bestclient/demo_tee_editor.h
     components/bestclient/discord_rpc.cpp
     components/bestclient/discord_rpc.h
-    components/bestclient/edgehelper.cpp
-    components/bestclient/edgehelper.h
-    components/bestclient/ego_finished_maps.cpp
-    components/bestclient/ego_finished_maps.h
     components/bestclient/ego_tiles_prediction.cpp
     components/bestclient/ego_tiles_prediction.h
-    components/bestclient/fast_actions.cpp
-    components/bestclient/fast_actions.h
     components/bestclient/fast_practice.cpp
     components/bestclient/fast_practice.h
-    components/bestclient/finish_prediction.cpp
-    components/bestclient/finish_prediction.h
     components/bestclient/flying_name_plates.cpp
     components/bestclient/flying_name_plates.h
     components/bestclient/fx/components.h
@@ -3047,11 +3010,7 @@ if(CLIENT)
     components/bestclient/keybind_map.cpp
     components/bestclient/keybind_map.h
     components/bestclient/keybind_map_ui.h
-    components/bestclient/keystrokes.cpp
-    components/bestclient/keystrokes.h
     components/bestclient/laser_glow.cpp
-    components/bestclient/legit_finished_maps.cpp
-    components/bestclient/legit_finished_maps.h
     components/bestclient/media_decoder.cpp
     components/bestclient/media_decoder.h
     components/bestclient/menu_media_background.cpp
@@ -3059,7 +3018,6 @@ if(CLIENT)
     components/bestclient/menus_assets_editor.cpp
     components/bestclient/menus_bestclient.cpp
     components/bestclient/menus_fx.cpp
-    components/bestclient/menus_games.cpp
     components/bestclient/meow_input.cpp # bestclient
     components/bestclient/meow_input.h
     components/bestclient/motion_blur.h
@@ -3068,58 +3026,32 @@ if(CLIENT)
     components/bestclient/motion_blur_vulkan.inl
     components/bestclient/motion_blur_vulkan_members.inl
     components/bestclient/motion_blur_vulkan_state.inl
-    components/bestclient/music_player.cpp
-    components/bestclient/music_player.h
-    components/bestclient/music_player_lyrics.cpp
-    components/bestclient/music_player_lyrics.h
     components/bestclient/next_input.cpp
     components/bestclient/next_input.h
     components/bestclient/nuke_vfx.cpp
     components/bestclient/optimizer.cpp
     components/bestclient/optimizer.h
-    components/bestclient/physicball.cpp
-    components/bestclient/physicball.h
     components/bestclient/process_priority.cpp
     components/bestclient/process_priority.h
     components/bestclient/profile_assets.cpp
     components/bestclient/profile_assets.h
     components/bestclient/profiler.cpp
     components/bestclient/profiler.h
-    components/bestclient/quick_binds.cpp
-    components/bestclient/quick_binds.h
     components/bestclient/rocket_glow.cpp
-    components/bestclient/rollback_demo.cpp
-    components/bestclient/rollback_demo.h
     components/bestclient/scroll_bar.cpp
     components/bestclient/scroll_bar.h
-    components/bestclient/server_map_preview.cpp
-    components/bestclient/server_map_preview.h
     components/bestclient/settings_search.cpp
     components/bestclient/settings_search.h
     components/bestclient/settings_search_catalog.inl
     components/bestclient/shared_gunpacks.cpp
     components/bestclient/shared_gunpacks.h
-    components/bestclient/show_points.cpp
-    components/bestclient/show_points.h
     components/bestclient/snap_tap.cpp
     components/bestclient/snap_tap.h
     components/bestclient/snow_input.cpp
     components/bestclient/snow_input.h # bestclient
-    components/bestclient/spec_pause_radio.cpp
-    components/bestclient/spec_pause_radio.h
     components/bestclient/subsystem_runtime.h
-    components/bestclient/training/training_catalog.cpp # bestclient
-    components/bestclient/training/training_catalog.h
-    components/bestclient/training/training_client.cpp
-    components/bestclient/training/training_client.h
-    components/bestclient/training/training_editor.h
-    components/bestclient/training/training_file.cpp
-    components/bestclient/training/training_map.cpp
-    components/bestclient/training/training_map.h # bestclient
     components/bestclient/translate.cpp
     components/bestclient/translate.h
-    components/bestclient/twitch_chat.cpp
-    components/bestclient/twitch_chat.h
     components/bestclient/ui_animations.cpp
     components/bestclient/ui_animations.h
     components/bestclient/ui_theme/settings_nav.cpp
@@ -3130,23 +3062,7 @@ if(CLIENT)
     components/bestclient/updater.cpp
     components/bestclient/updater.h
     components/bestclient/version.h
-    components/bestclient/visualizer/analyzer.cpp
-    components/bestclient/visualizer/analyzer.h
-    components/bestclient/visualizer/service.cpp
-    components/bestclient/visualizer/service.h
-    components/bestclient/visualizer/smoother.cpp
-    components/bestclient/visualizer/smoother.h
-    components/bestclient/visualizer/source.h
-    components/bestclient/visualizer/source_passive.cpp
-    components/bestclient/visualizer/source_priority.h
-    components/bestclient/visualizer/source_pulse.cpp
-    components/bestclient/visualizer/source_wasapi.cpp
     components/bestclient/visualizer/types.h
-    components/bestclient/voice/protocol.h
-    components/bestclient/voice/voice.cpp
-    components/bestclient/voice/voice.h
-    components/bestclient/vote_map_preview.cpp
-    components/bestclient/vote_map_preview.h
     components/bestclient/weapon_vfx.cpp
     components/bestclient/weapon_vfx.h
     components/binds.cpp
@@ -3159,8 +3075,6 @@ if(CLIENT)
     components/censor.h
     components/chat.cpp
     components/chat.h
-    components/community_icons.cpp
-    components/community_icons.h
     components/console.cpp
     components/console.h
     components/controls.cpp
@@ -3171,6 +3085,7 @@ if(CLIENT)
     components/damageind.h
     components/debughud.cpp
     components/debughud.h
+    components/demo_camera_track.h
     components/effects.cpp
     components/effects.h
     components/emoticon.cpp
@@ -3181,8 +3096,6 @@ if(CLIENT)
     components/flow.h
     components/freezebars.cpp
     components/freezebars.h
-    components/ghost.cpp
-    components/ghost.h
     components/hud.cpp
     components/hud.h
     components/hud_layout.cpp
@@ -3195,8 +3108,6 @@ if(CLIENT)
     components/items.h
     components/key_binder.cpp
     components/key_binder.h
-    components/local_server.cpp
-    components/local_server.h
     components/mapimages.cpp
     components/mapimages.h
     components/maplayers.cpp
@@ -3207,17 +3118,12 @@ if(CLIENT)
     components/menu_background.h
     components/menus.cpp
     components/menus.h
-    components/menus_browser.cpp
     components/menus_demo.cpp
-    components/menus_ingame.cpp
-    components/menus_ingame_touch_controls.cpp
-    components/menus_ingame_touch_controls.h
     components/menus_settings.cpp
     components/menus_settings_appearance.cpp
     components/menus_settings_assets.cpp
     components/menus_settings_controls.cpp
     components/menus_settings_controls.h
-    components/menus_settings_credits.cpp
     components/menus_settings_ddnet.cpp
     components/menus_settings_general.cpp
     components/menus_settings_graphics.cpp
@@ -3226,8 +3132,6 @@ if(CLIENT)
     components/menus_settings_sound.cpp
     components/menus_settings_tee.cpp
     components/menus_settings_tee7.cpp
-    components/menus_start.cpp
-    components/menus_start.h
     components/motd.cpp
     components/motd.h
     components/nameplates.cpp
@@ -3236,8 +3140,6 @@ if(CLIENT)
     components/particles.h
     components/players.cpp
     components/players.h
-    components/race_demo.cpp
-    components/race_demo.h
     components/scoreboard.cpp
     components/scoreboard.h
     components/skins.cpp
@@ -3250,47 +3152,18 @@ if(CLIENT)
     components/spectator.h
     components/statboard.cpp
     components/statboard.h
-    components/tclient/bg_draw.cpp
-    components/tclient/bg_draw.h
-    components/tclient/bg_draw_file.cpp
-    components/tclient/bg_draw_file.h
     components/tclient/bindchat.cpp
     components/tclient/bindchat.h
     components/tclient/bindwheel.cpp
     components/tclient/bindwheel.h
     components/tclient/colored_parts.h
-    components/tclient/custom_communities.cpp
-    components/tclient/custom_communities.h
     components/tclient/data_version.h
     components/tclient/menus_tclient.cpp
-    components/tclient/mod.cpp
-    components/tclient/mod.h
-    components/tclient/moving_tiles.cpp
-    components/tclient/moving_tiles.h
-    components/tclient/mumble.cpp
-    components/tclient/mumble.h
-    components/tclient/outlines.cpp
-    components/tclient/outlines.h
-    components/tclient/pet.cpp
-    components/tclient/pet.h
-    components/tclient/player_indicator.cpp
-    components/tclient/player_indicator.h
     components/tclient/rainbow.cpp
     components/tclient/rainbow.h
-    components/tclient/scripting.cpp
-    components/tclient/scripting.h
-    components/tclient/scripting/impl.cpp
-    components/tclient/scripting/impl.h
-    components/tclient/skinprofiles.cpp
     components/tclient/skinprofiles.h
-    components/tclient/statusbar.cpp
-    components/tclient/statusbar.h
     components/tclient/tclient.cpp
     components/tclient/tclient.h
-    components/tclient/trails.cpp
-    components/tclient/trails.h
-    components/tclient/warlist.cpp
-    components/tclient/warlist.h
     components/touch_controls.cpp
     components/touch_controls.h
     components/voting.cpp
@@ -3349,103 +3222,6 @@ if(CLIENT)
     ui_scrollregion.h
     # tidy-alphabetical-end
   )
-  set_src(GAME_EDITOR GLOB_RECURSE src/game/editor
-    # tidy-alphabetical-start
-    # bestclient
-    # bestclient
-    auto_map.cpp
-    auto_map.h
-    component.cpp
-    component.h
-    editor.cpp
-    editor.h
-    editor_action.h
-    editor_actions.cpp
-    editor_actions.h
-    editor_history.cpp
-    editor_history.h
-    editor_object.cpp
-    editor_object.h
-    editor_props.cpp
-    editor_server_settings.cpp
-    editor_server_settings.h
-    editor_trackers.cpp
-    editor_trackers.h
-    editor_ui.cpp
-    editor_ui.h
-    enums.h
-    envelope_editor.cpp
-    envelope_editor.h
-    explanations.cpp
-    explanations.h
-    file_browser.cpp
-    file_browser.h
-    font_typer.cpp
-    font_typer.h
-    layer_selector.cpp
-    layer_selector.h
-    map_grid.cpp
-    map_grid.h
-    map_object.cpp
-    map_object.h
-    map_view.cpp
-    map_view.h
-    mapitems.h
-    mapitems/envelope.cpp
-    mapitems/envelope.h
-    mapitems/envelope_evaluator.cpp
-    mapitems/envelope_evaluator.h
-    mapitems/image.cpp
-    mapitems/image.h
-    mapitems/layer.cpp
-    mapitems/layer.h
-    mapitems/layer_front.cpp
-    mapitems/layer_front.h
-    mapitems/layer_game.cpp
-    mapitems/layer_game.h
-    mapitems/layer_group.cpp
-    mapitems/layer_group.h
-    mapitems/layer_quads.cpp
-    mapitems/layer_quads.h
-    mapitems/layer_sounds.cpp
-    mapitems/layer_sounds.h
-    mapitems/layer_speedup.cpp
-    mapitems/layer_speedup.h
-    mapitems/layer_switch.cpp
-    mapitems/layer_switch.h
-    mapitems/layer_tele.cpp
-    mapitems/layer_tele.h
-    mapitems/layer_tiles.cpp
-    mapitems/layer_tiles.h
-    mapitems/layer_tune.cpp
-    mapitems/layer_tune.h
-    mapitems/map.cpp
-    mapitems/map.h
-    mapitems/map_io.cpp
-    mapitems/sound.cpp
-    mapitems/sound.h
-    multimapping/multimapping_protocol.h
-    multimapping/multimapping_session.cpp
-    multimapping/multimapping_session.h
-    popups.cpp
-    prompt.cpp
-    prompt.h
-    proof_mode.cpp
-    proof_mode.h
-    quad_art.cpp
-    quad_art.h
-    quad_knife.cpp
-    quad_knife.h
-    quick_action.h
-    quick_actions.cpp
-    quick_actions.h
-    references.cpp
-    references.h
-    smooth_value.cpp
-    smooth_value.h
-    tile_art.cpp
-    # tidy-alphabetical-end
-  )
   set_src(GAME_MAP GLOB_RECURSE src/game/map
     # tidy-alphabetical-start
     envelope_extrema.cpp
@@ -3471,11 +3247,7 @@ if(CLIENT)
     src/generated/client_data7.h
     # tidy-alphabetical-end
   )
-  # bestclient
-  set_source_files_properties(src/game/editor/multimapping/multimapping_session.cpp PROPERTIES
-    COMPILE_DEFINITIONS CONF_MULTIMAPPING_LEGACY_NAMES)
-  # bestclient
-  set(CLIENT_SRC ${ENGINE_CLIENT} ${PLATFORM_CLIENT} ${GAME_CLIENT} ${GAME_EDITOR} ${GAME_MAP} ${GAME_GENERATED_CLIENT})
+  set(CLIENT_SRC ${ENGINE_CLIENT} ${PLATFORM_CLIENT} ${GAME_CLIENT} ${GAME_MAP} ${GAME_GENERATED_CLIENT})
 
   set(DEPS_CLIENT ${DEPS} ${GLEW_DEP})
 
@@ -3678,39 +3450,6 @@ if(CLIENT)
   list(APPEND TARGETS_OWN game-client)
   list(APPEND TARGETS_LINK game-client)
 
-  if(WIN32)
-    set(VERSION_COMPANY "${CLIENT_EXECUTABLE} Team")
-    set(VERSION_PRODUCT_NAME "BestClient")
-    configure_file("other/versioninfo/updater.versioninfo.rc.in" "updater.versioninfo.rc")
-    configure_file("other/manifest/updater.manifest.in" "updater.manifest")
-    if(NOT MINGW)
-      set(UPDATER_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/updater.manifest")
-    else()
-      configure_file("other/manifest/updater.rc" "updater.rc" COPYONLY)
-      set(UPDATER_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/updater.rc")
-    endif()
-    add_executable(bestclient-updater WIN32
-      src/tools/bestclient_updater.cpp
-      other/icons/DDNet.rc
-      "${CMAKE_CURRENT_BINARY_DIR}/updater.versioninfo.rc"
-      ${UPDATER_MANIFEST}
-      ${ZLIB_DEP}
-    )
-    target_link_libraries(bestclient-updater shell32 ${ZLIB_LIBRARIES})
-    target_include_directories(bestclient-updater SYSTEM PRIVATE ${ZLIB_INCLUDE_DIRS})
-    set_property(TARGET bestclient-updater PROPERTY OUTPUT_NAME "bestclient-updater")
-    list(APPEND TARGETS_OWN bestclient-updater)
-    list(APPEND TARGETS_LINK bestclient-updater)
-  elseif(TARGET_OS STREQUAL "linux")
-    add_executable(bestclient-updater
-      src/tools/bestclient_updater_linux.cpp
-    )
-    target_link_libraries(bestclient-updater ${SDL2_LIBRARIES})
-    target_include_directories(bestclient-updater PRIVATE ${SDL2_INCLUDE_DIRS})
-    set_property(TARGET bestclient-updater PROPERTY OUTPUT_NAME "bestclient-updater")
-    list(APPEND TARGETS_OWN bestclient-updater)
-    list(APPEND TARGETS_LINK bestclient-updater)
-  endif()
 endif()
 
 
@@ -3718,220 +3457,6 @@ endif()
 # SERVER
 ########################################################################
 
-if(SERVER)
-  # Sources
-  set_src(ANTIBOT_SRC GLOB src/antibot
-    # tidy-alphabetical-start
-    antibot_data.h
-    antibot_interface.h
-    antibot_null.cpp
-    # tidy-alphabetical-end
-  )
-
-  set_src(ENGINE_SERVER_WITHOUT_MAIN GLOB_RECURSE src/engine/server
-    # tidy-alphabetical-start
-    antibot.cpp
-    antibot.h
-    authmanager.cpp
-    authmanager.h
-    databases/connection.cpp
-    databases/connection.h
-    databases/connection_pool.cpp
-    databases/connection_pool.h
-    databases/mysql.cpp
-    databases/sqlite.cpp
-    main.cpp
-    name_ban.cpp
-    name_ban.h
-    register.cpp
-    register.h
-    server.cpp
-    server.h
-    server_logger.cpp
-    server_logger.h
-    snap_id_pool.cpp
-    snap_id_pool.h
-    sql_string_helpers.cpp
-    sql_string_helpers.h
-    upnp.cpp
-    upnp.h
-    # tidy-alphabetical-end
-  )
-
-  list(REMOVE_ITEM ENGINE_SERVER_WITHOUT_MAIN "${PROJECT_SOURCE_DIR}/src/engine/server/main.cpp")
-
-  set_src(GAME_SERVER GLOB_RECURSE src/game/server
-    bestclient/training_server.cpp # bestclient
-    bestclient/training_server.h # bestclient
-    # tidy-alphabetical-start
-    ddracechat.cpp
-    ddracecommands.cpp
-    entities/character.cpp
-    entities/character.h
-    entities/door.cpp
-    entities/door.h
-    entities/dragger.cpp
-    entities/dragger.h
-    entities/dragger_beam.cpp
-    entities/dragger_beam.h
-    entities/gun.cpp
-    entities/gun.h
-    entities/laser.cpp
-    entities/laser.h
-    entities/light.cpp
-    entities/light.h
-    entities/pickup.cpp
-    entities/pickup.h
-    entities/plasma.cpp
-    entities/plasma.h
-    entities/projectile.cpp
-    entities/projectile.h
-    entity.cpp
-    entity.h
-    eventhandler.cpp
-    eventhandler.h
-    gamecontext.cpp
-    gamecontext.h
-    gamecontroller.cpp
-    gamecontroller.h
-    gamemodes/ddnet.cpp
-    gamemodes/ddnet.h
-    gamemodes/mod.cpp
-    gamemodes/mod.h
-    gameworld.cpp
-    gameworld.h
-    interactions.cpp
-    interactions.h
-    mutes.cpp
-    player.cpp
-    player.h
-    playermapping.cpp
-    playermapping.h
-    save.cpp
-    save.h
-    score.cpp
-    score.h
-    scoreworker.cpp
-    scoreworker.h
-    teams.cpp
-    teams.h
-    teehistorian.cpp
-    teehistorian.h
-    teeinfo.cpp
-    teeinfo.h
-    # tidy-alphabetical-end
-  )
-  set(GAME_GENERATED_SERVER
-    # tidy-alphabetical-start
-    src/generated/server_data.cpp
-    src/generated/server_data.h
-    src/generated/wordlist.h
-    # tidy-alphabetical-end
-  )
-  set(SERVER_SRC ${ENGINE_SERVER_WITHOUT_MAIN} ${GAME_SERVER} ${GAME_GENERATED_SERVER})
-  if(TARGET_OS STREQUAL "windows")
-    set(VERSION_EXECUTABLE "${SERVER_EXECUTABLE}")
-    set(VERSION_COMPANY "${CLIENT_EXECUTABLE} Team")
-    configure_file("other/versioninfo/versioninfo.rc.in" "server.versioninfo.rc")
-    set(SERVER_ICON "other/icons/DDNet-Server.rc")
-    set(SERVER_VERSIONINFO "${CMAKE_CURRENT_BINARY_DIR}/server.versioninfo.rc")
-  else()
-    set(SERVER_ICON)
-    set(SERVER_VERSIONINFO)
-  endif()
-
-  # Antibot
-  if(ANTIBOT)
-    set(TARGET_ANTIBOT antibot)
-    add_library(${TARGET_ANTIBOT} SHARED ${ANTIBOT_SRC})
-    list(APPEND TARGETS_OWN ${TARGET_ANTIBOT})
-  endif()
-
-  # Libraries
-  set(LIBS_SERVER
-    ${MINIUPNPC_LIBRARIES}
-    ${MYSQL_LIBRARIES}
-    ${TARGET_ANTIBOT}
-
-    ${LIBS}
-  )
-
-  add_library(game-server-without-main OBJECT
-    src/game/client/components/bestclient/training/training_file.cpp # bestclient
-    src/game/client/components/bestclient/training/training_map.cpp # bestclient
-      ${DEPS}
-      ${SERVER_SRC}
-  )
-  # tidy-alphabetical-start
-  add_dependencies(game-server-without-main generate_content_types)
-  add_dependencies(game-server-without-main generate_protocol)
-  # tidy-alphabetical-end
-  set_property(TARGET game-server-without-main
-      PROPERTY OUTPUT_NAME ${SERVER_EXECUTABLE}
-  )
-  target_link_libraries(game-server-without-main ${LIBS_SERVER})
-  list(APPEND TARGETS_OWN game-server-without-main)
-  list(APPEND TARGETS_LINK game-server-without-main)
-
-  # Target
-  if(TARGET_OS STREQUAL "android")
-    add_library(game-server SHARED
-      ${DEPS}
-      "${PROJECT_SOURCE_DIR}/src/engine/server/main.cpp"
-      ${SERVER_ICON}
-      ${SERVER_VERSIONINFO}
-      $<TARGET_OBJECTS:game-server-without-main>
-      # tidy-alphabetical-sort
-      $<TARGET_OBJECTS:engine-shared>
-      $<TARGET_OBJECTS:game-shared>
-      $<TARGET_OBJECTS:rust-bridge-shared>
-      # tidy-alphabetical-sort
-    )
-  else()
-    add_executable(game-server
-      ${DEPS}
-      "${PROJECT_SOURCE_DIR}/src/engine/server/main.cpp"
-      ${SERVER_ICON}
-      ${SERVER_VERSIONINFO}
-      $<TARGET_OBJECTS:game-server-without-main>
-      # tidy-alphabetical-sort
-      $<TARGET_OBJECTS:engine-shared>
-      $<TARGET_OBJECTS:game-shared>
-      $<TARGET_OBJECTS:rust-bridge-shared>
-      # tidy-alphabetical-sort
-    )
-  endif()
-  set_property(TARGET game-server
-      PROPERTY OUTPUT_NAME ${SERVER_EXECUTABLE}
-  )
-  target_link_libraries(game-server ${LIBS_SERVER})
-  list(APPEND TARGETS_OWN game-server)
-  list(APPEND TARGETS_LINK game-server)
-
-  if(TARGET_OS AND TARGET_OS STREQUAL "mac")
-    set(SERVER_LAUNCHER_SRC src/macos/server.mm)
-    add_executable(game-server-launcher ${SERVER_LAUNCHER_SRC})
-    set_property(TARGET game-server-launcher
-        PROPERTY OUTPUT_NAME ${SERVER_EXECUTABLE}-Launcher
-    )
-    target_link_libraries(game-server-launcher ${COCOA})
-    list(APPEND TARGETS_OWN game-server-launcher)
-    list(APPEND TARGETS_LINK game-server-launcher)
-  endif()
-endif()
-
-# Targets for compatibility with build commands previously available with Makefiles
-if(CMAKE_GENERATOR MATCHES ".*Makefiles.*")
-  if(TARGET game-client)
-    add_custom_target(${CLIENT_EXECUTABLE})
-    add_dependencies(${CLIENT_EXECUTABLE} game-client)
-  endif()
-
-  if(TARGET game-server)
-    add_custom_target(${SERVER_EXECUTABLE})
-    add_dependencies(${SERVER_EXECUTABLE} game-server)
-  endif()
-endif()
 
 ########################################################################
 # VARIOUS TARGETS
@@ -4079,135 +3604,6 @@ add_custom_command(OUTPUT ${PROJECT_BINARY_DIR}/src/generated/checksum.cpp
     scripts/checksum.py
 )
 
-########################################################################
-# TESTS
-########################################################################
-
-if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
-  set_src(TESTS GLOB src/test
-    # tidy-alphabetical-start
-    aio_test.cpp
-    bezier_test.cpp
-    blocklist_driver_test.cpp
-    bytes_be_test.cpp
-    chunk_header_test.cpp
-    color_test.cpp
-    compression_test.cpp
-    csv_test.cpp
-    datafile_test.cpp
-    dbg_test.cpp
-    demo_tee_edit_test.cpp
-    demo_tee_selection_test.cpp
-    editor_test.cpp
-    fs_test.cpp
-    gameworld_test.cpp
-    git_revision_test.cpp
-    hash_test.cpp
-    huffman_test.cpp
-    io_test.cpp
-    jobs_test.cpp
-    json_test.cpp
-    jsonwriter_test.cpp
-    linereader_test.cpp
-    mapbugs_test.cpp
-    mapitems_test.cpp
-    math_test.cpp
-    mem_test.cpp
-    mutes_test.cpp
-    name_ban_test.cpp
-    net_test.cpp
-    netaddr_test.cpp
-    network_test.cpp
-    os_test.cpp
-    packer_test.cpp
-    prng_test.cpp
-    replace_words_test.cpp
-    score_test.cpp
-    secure_random_test.cpp
-    server_test.cpp
-    serverbrowser_test.cpp
-    serverinfo_test.cpp
-    snapshot_test.cpp
-    str_test.cpp
-    swap_endian_test.cpp
-    teehistorian_test.cpp
-    test.cpp
-    test.h
-    thread_test.cpp
-    time_test.cpp
-    timestamp_test.cpp
-    training_map_test.cpp # bestclient
-    unix_test.cpp
-    uuid_test.cpp
-    vmath_test.cpp
-    windows_test.cpp
-    # tidy-alphabetical-end
-  )
-  set(TESTS_EXTRA
-    # tidy-alphabetical-start
-    src/engine/client/blocklist_driver.cpp
-    src/engine/client/blocklist_driver.h
-    src/engine/client/serverbrowser.cpp
-    src/engine/client/serverbrowser.h
-    src/engine/client/serverbrowser_http.cpp
-    src/engine/client/serverbrowser_http.h
-    src/engine/client/serverbrowser_ping_cache.cpp
-    src/engine/client/serverbrowser_ping_cache.h
-    src/engine/client/sqlite.cpp
-    src/game/client/components/censor.cpp
-    src/game/client/components/censor.h
-    src/game/client/demo_tee_edit.cpp
-    src/game/client/demo_tee_edit.h
-    # tidy-alphabetical-end
-  )
-
-  set(TARGET_TESTRUNNER testrunner)
-  add_executable(${TARGET_TESTRUNNER} EXCLUDE_FROM_ALL
-    ${TESTS}
-    ${TESTS_EXTRA}
-    # tidy-alphabetical-start
-    $<TARGET_OBJECTS:engine-gfx>
-    $<TARGET_OBJECTS:engine-shared>
-    $<TARGET_OBJECTS:game-server-without-main>
-    $<TARGET_OBJECTS:game-shared>
-    $<TARGET_OBJECTS:rust-bridge-shared>
-    # tidy-alphabetical-end
-    ${DEPS}
-  )
-  target_link_libraries(${TARGET_TESTRUNNER} ${PNG_LIBRARIES} ${GTEST_LIBRARIES} ${LIBS_SERVER})
-  target_include_directories(${TARGET_TESTRUNNER} SYSTEM PRIVATE ${GTEST_INCLUDE_DIRS})
-
-  list(APPEND TARGETS_OWN ${TARGET_TESTRUNNER})
-  list(APPEND TARGETS_LINK ${TARGET_TESTRUNNER})
-
-  add_custom_target(run_cxx_tests
-    COMMAND $<TARGET_FILE:${TARGET_TESTRUNNER}> --gtest_brief=1 ${TESTRUNNER_ARGS}
-    COMMENT Running unit tests
-    DEPENDS ${TARGET_TESTRUNNER}
-    USES_TERMINAL
-  )
-  add_custom_target(run_tests
-    DEPENDS run_cxx_tests
-  )
-  add_custom_target(run_cxx_tests_verbose
-    COMMAND $<TARGET_FILE:${TARGET_TESTRUNNER}> --no-capture ${TESTRUNNER_ARGS}
-    COMMENT Running unit tests
-    DEPENDS ${TARGET_TESTRUNNER}
-    USES_TERMINAL
-  )
-  add_custom_target(run_tests_verbose
-    DEPENDS run_cxx_tests_verbose
-  )
-  if(NOT MSVC OR CMAKE_BUILD_TYPE STREQUAL Release OR CMAKE_BUILD_TYPE STREQUAL RelWithDebInfo OR CMAKE_BUILD_TYPE STREQUAL MinSizeRel)
-    # On MSVC, Rust tests only work in the release mode because we link our C++
-    # code with the debug C standard library (/MTd) but Rust only supports
-    # linking to the release C standard library (/MT).
-    #
-    # See also https://github.com/rust-lang/rust/issues/39016.
-    add_dependencies(run_tests run_rust_tests)
-    add_dependencies(run_tests_verbose run_rust_tests)
-  endif()
-endif()
 
 if(ENABLE_IPO AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   foreach(target engine-gfx engine-shared game-shared rust-bridge-shared json md5 zlib)
@@ -4421,9 +3817,6 @@ endif()
 set(CPACK_TARGETS)
 if(TARGET game-client)
   list(APPEND CPACK_TARGETS game-client)
-endif()
-if(TARGET bestclient-updater)
-  list(APPEND CPACK_TARGETS bestclient-updater)
 endif()
 if(TARGET game-server)
   list(APPEND CPACK_TARGETS game-server)
@@ -4837,7 +4230,6 @@ endforeach()
 if(PRECOMPILE_HEADERS AND NOT CMAKE_VERSION VERSION_LESS 3.16)
   if(CLIENT AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     # Clang can fail to emit the voice ring buffer template with the shared PCH.
-    set_source_files_properties(src/game/client/components/bestclient/voice/voice.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
   endif()
   foreach(target engine-shared game-client game-server-without-main game-shared testrunner)
     if(TARGET ${target})

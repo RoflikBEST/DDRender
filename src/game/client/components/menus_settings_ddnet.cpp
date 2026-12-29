@@ -24,85 +24,11 @@
 
 void CMenus::RenderSettingsDDNet(CUIRect MainView)
 {
-	CUIRect Button, Left, Right, LeftLeft, Label;
-
-#if defined(CONF_AUTOUPDATE)
-	CUIRect UpdaterRect;
-	MainView.HSplitBottom(20.0f, &MainView, &UpdaterRect);
-	MainView.HSplitBottom(5.0f, &MainView, nullptr);
-#endif
-
-	// demo
-	CUIRect Demo;
-	MainView.HSplitTop(110.0f, &Demo, &MainView);
-	Demo.HSplitTop(30.0f, &Label, &Demo);
-	Ui()->DoLabel(&Label, Localize("Demo"), 20.0f, TEXTALIGN_ML);
-	Label.VSplitMid(nullptr, &Label, 20.0f);
-	Ui()->DoLabel(&Label, Localize("Ghost"), 20.0f, TEXTALIGN_ML);
-
-	Demo.HSplitTop(5.0f, nullptr, &Demo);
-	Demo.VSplitMid(&Left, &Right, 20.0f);
-
-	Left.HSplitTop(20.0f, &Button, &Left);
-	if(DoButton_CheckBox(&g_Config.m_ClAutoRaceRecord, Localize("Save the best demo of each race"), g_Config.m_ClAutoRaceRecord, &Button))
-	{
-		g_Config.m_ClAutoRaceRecord ^= 1;
-	}
-
-	Left.HSplitTop(20.0f, &Button, &Left);
-	if(DoButton_CheckBox(&g_Config.m_ClReplays, Localize("Enable replays"), g_Config.m_ClReplays, &Button))
-	{
-		g_Config.m_ClReplays ^= 1;
-		if(Client()->State() == IClient::STATE_ONLINE)
-		{
-			Client()->DemoRecorder_UpdateReplayRecorder();
-		}
-	}
-
-	Left.HSplitTop(20.0f, &Button, &Left);
-	if(g_Config.m_ClReplays)
-		Ui()->DoScrollbarOption(&g_Config.m_ClReplayLength, &g_Config.m_ClReplayLength, &Button, Localize("Default length"), 10, 600, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_NOCLAMPVALUE);
-
-	Right.HSplitTop(20.0f, &Button, &Right);
-	if(DoButton_CheckBox(&g_Config.m_ClRaceGhost, Localize("Enable ghost"), g_Config.m_ClRaceGhost, &Button))
-	{
-		g_Config.m_ClRaceGhost ^= 1;
-	}
-	Ui()->DoToolTip(&g_Config.m_ClRaceGhost, &Button, Localize("When you cross the start line, show a ghost tee replicating the movements of your best time"));
-
-	if(g_Config.m_ClRaceGhost)
-	{
-		Right.HSplitTop(20.0f, &Button, &Right);
-		Button.VSplitMid(&LeftLeft, &Button);
-		if(DoButton_CheckBox(&g_Config.m_ClRaceShowGhost, Localize("Show ghost"), g_Config.m_ClRaceShowGhost, &LeftLeft))
-		{
-			g_Config.m_ClRaceShowGhost ^= 1;
-		}
-		Ui()->DoScrollbarOption(&g_Config.m_ClRaceGhostAlpha, &g_Config.m_ClRaceGhostAlpha, &Button, Localize("Opacity"), 0, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
-
-		Right.HSplitTop(20.0f, &Button, &Right);
-		if(DoButton_CheckBox(&g_Config.m_ClRaceSaveGhost, Localize("Save ghost"), g_Config.m_ClRaceSaveGhost, &Button))
-		{
-			g_Config.m_ClRaceSaveGhost ^= 1;
-		}
-
-		if(g_Config.m_ClRaceSaveGhost)
-		{
-			Right.HSplitTop(20.0f, &Button, &Right);
-			if(DoButton_CheckBox(&g_Config.m_ClRaceGhostSaveBest, Localize("Only save improvements"), g_Config.m_ClRaceGhostSaveBest, &Button))
-			{
-				g_Config.m_ClRaceGhostSaveBest ^= 1;
-			}
-		}
-	}
-
-	// gameplay
-	CUIRect Gameplay;
-	MainView.HSplitTop(200.0f, &Gameplay, &MainView);
-	Gameplay.HSplitTop(30.0f, &Label, &Gameplay);
-	Ui()->DoLabel(&Label, Localize("Gameplay"), 20.0f, TEXTALIGN_ML);
-	Gameplay.HSplitTop(5.0f, nullptr, &Gameplay);
-	Gameplay.VSplitMid(&Left, &Right, 20.0f);
+	CUIRect Button, Left, Background, LeftLeft, Label;
+	MainView.VSplitMid(&Left, &Background, 20.0f);
+	Left.HSplitTop(30.0f, &Label, &Left);
+	Ui()->DoLabel(&Label, Localize("Demos"), 20.0f, TEXTALIGN_ML);
+	Left.HSplitTop(5.0f, nullptr, &Left);
 
 	Left.HSplitTop(20.0f, &Button, &Left);
 	Ui()->DoScrollbarOption(&g_Config.m_ClOverlayEntities, &g_Config.m_ClOverlayEntities, &Button, Localize("Overlay entities"), 0, 100);
@@ -152,66 +78,8 @@ void CMenus::RenderSettingsDDNet(CUIRect MainView)
 	Left.HSplitTop(20.0f, &Button, &Left); // bestclient
 	Ui()->DoScrollbarOption(&g_Config.m_ClMouseMaxDistance, &g_Config.m_ClMouseMaxDistance, &Button, Localize("Mouse max distance"), 1, 1000); // bestclient
 
-	Right.HSplitTop(20.0f, &Button, &Right);
-	Ui()->DoScrollbarOption(&g_Config.m_ClPredictionMargin, &g_Config.m_ClPredictionMargin, &Button, Localize("Prediction margin"), 1, 300);
-
-	Right.HSplitTop(20.0f, &Button, &Right);
-	if(DoButton_CheckBox(&g_Config.m_ClPredictEvents, Localize("Predict events (experimental)"), g_Config.m_ClPredictEvents, &Button))
-	{
-		g_Config.m_ClPredictEvents ^= 1;
-	}
-
-	Right.HSplitTop(20.0f, &Button, &Right);
-	if(DoButton_CheckBox(&g_Config.m_ClAntiPing, Localize("AntiPing"), g_Config.m_ClAntiPing, &Button))
-	{
-		g_Config.m_ClAntiPing ^= 1;
-	}
-	Ui()->DoToolTip(&g_Config.m_ClAntiPing, &Button, Localize("Tries to predict other entities to give a feel of low latency"));
-
-	if(g_Config.m_ClAntiPing)
-	{
-		// AntiPing: players
-		{
-			// Base state
-			{
-				int Pressed = std::min(g_Config.m_ClAntiPingPlayers, 2);
-				const int Prev = Pressed;
-				DoLine_RadioMenu(Right, Localize("AntiPing: predict other players"),
-					m_vButtonContainersAntiPingPlayers,
-					{Localize("Off", "AntiPing: predict other players"), Localize("All", "AntiPing: predict other players"), Localize("Interact", "AntiPing: predict other players")},
-					{0, 1, 2},
-					Pressed);
-				if(Pressed != Prev)
-					g_Config.m_ClAntiPingPlayers = Pressed;
-			}
-
-			// Interaction state
-			if(g_Config.m_ClAntiPingPlayers >= 2)
-			{
-				bool PrevChecked = g_Config.m_ClAntiPingPlayers == 3;
-				Right.HSplitTop(20.0f, &Button, &Right);
-				if(DoButton_CheckBox(&g_Config.m_ClAntiPingPlayers, Localize("Always predict frozen players"), PrevChecked, &Button))
-				{
-					g_Config.m_ClAntiPingPlayers = PrevChecked ? 2 : 3;
-				}
-			}
-		}
-
-		Right.HSplitTop(20.0f, &Button, &Right);
-		if(DoButton_CheckBox(&g_Config.m_ClAntiPingWeapons, Localize("AntiPing: predict weapons"), g_Config.m_ClAntiPingWeapons, &Button))
-		{
-			g_Config.m_ClAntiPingWeapons ^= 1;
-		}
-
-		Right.HSplitTop(20.0f, &Button, &Right);
-		if(DoButton_CheckBox(&g_Config.m_ClAntiPingGrenade, Localize("AntiPing: predict grenade paths"), g_Config.m_ClAntiPingGrenade, &Button))
-		{
-			g_Config.m_ClAntiPingGrenade ^= 1;
-		}
-	}
-
-	CUIRect Background, Miscellaneous;
-	MainView.VSplitMid(&Background, &Miscellaneous, 20.0f);
+	Left.HSplitTop(8.0f, nullptr, &Left);
+	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_ClDemoKeyboardShortcuts, Localize("Toggle keyboard shortcuts"), &g_Config.m_ClDemoKeyboardShortcuts, &Left, 20.0f);
 
 	// background
 	Background.HSplitTop(30.0f, &Label, &Background);
@@ -271,84 +139,6 @@ void CMenus::RenderSettingsDDNet(CUIRect MainView)
 	if(DoButton_CheckBox(&g_Config.m_ClBackgroundShowTilesLayers, Localize("Show tiles layers from BG map"), g_Config.m_ClBackgroundShowTilesLayers, &Button))
 		g_Config.m_ClBackgroundShowTilesLayers ^= 1;
 
-	// miscellaneous
-	Miscellaneous.HSplitTop(30.0f, &Label, &Miscellaneous);
-	Miscellaneous.HSplitTop(5.0f, nullptr, &Miscellaneous);
-
-	Ui()->DoLabel(&Label, Localize("Miscellaneous"), 20.0f, TEXTALIGN_ML);
-
-	static CButtonContainer s_ButtonTimeout;
-	Miscellaneous.HSplitTop(20.0f, &Button, &Miscellaneous);
-	if(DoButton_Menu(&s_ButtonTimeout, Localize("New random timeout code"), 0, &Button))
-	{
-		Client()->GenerateTimeoutSeed();
-	}
-
-	Miscellaneous.HSplitTop(5.0f, nullptr, &Miscellaneous);
-	Miscellaneous.HSplitTop(20.0f, &Label, &Miscellaneous);
-	Miscellaneous.HSplitTop(2.0f, nullptr, &Miscellaneous);
-	Ui()->DoLabel(&Label, Localize("Run on join"), 14.0f, TEXTALIGN_ML);
-	Miscellaneous.HSplitTop(20.0f, &Button, &Miscellaneous);
-	static CLineInput s_RunOnJoinInput(g_Config.m_ClRunOnJoin, sizeof(g_Config.m_ClRunOnJoin));
-	s_RunOnJoinInput.SetEmptyText(Localize("Chat command (e.g. showall 1)"));
-	Ui()->DoEditBox(&s_RunOnJoinInput, &Button, 14.0f);
-
-#if defined(CONF_FAMILY_WINDOWS)
-	static CButtonContainer s_ButtonUnregisterShell;
-	Miscellaneous.HSplitTop(10.0f, nullptr, &Miscellaneous);
-	Miscellaneous.HSplitTop(20.0f, &Button, &Miscellaneous);
-	if(DoButton_Menu(&s_ButtonUnregisterShell, Localize("Unregister protocol and file extensions"), 0, &Button))
-	{
-		Client()->ShellUnregister();
-	}
-#endif
-
-	// Updater
-#if defined(CONF_AUTOUPDATE)
-	{
-		// bestclient
-		IUpdater::EUpdaterState State = Updater()->GetCurrentState();
-
-		char aBuf[256];
-		if(State == IUpdater::VERSION_AVAILABLE)
-		{
-			str_format(aBuf, sizeof(aBuf), Localize("BestClient %s is out!"), Updater()->GetLatestVersionString());
-			UpdaterRect.VSplitLeft(TextRender()->TextWidth(14.0f, aBuf, -1, -1.0f) + 10.0f, &UpdaterRect, &Button);
-			Button.VSplitLeft(100.0f, &Button, nullptr);
-			static CButtonContainer s_ButtonUpdate;
-			if(DoButton_Menu(&s_ButtonUpdate, Localize("Update now"), 0, &Button))
-			{
-				Updater()->InitiateUpdate();
-			}
-		}
-		else if(State == IUpdater::GETTING_MANIFEST)
-			str_copy(aBuf, Localize("Preparing update..."));
-		else if(State == IUpdater::DOWNLOADING)
-			str_copy(aBuf, Localize("Updating…"));
-		else if(State == IUpdater::NEED_RESTART)
-		{
-			str_copy(aBuf, Localize("BestClient updated!"));
-			m_NeedRestartUpdate = true;
-		}
-		else
-		{
-			if(State == IUpdater::FAIL)
-				str_copy(aBuf, Localize("Update failed"));
-			else
-				str_copy(aBuf, Localize("No updates available"));
-			UpdaterRect.VSplitLeft(TextRender()->TextWidth(14.0f, aBuf, -1, -1.0f) + 10.0f, &UpdaterRect, &Button);
-			Button.VSplitLeft(100.0f, &Button, nullptr);
-			static CButtonContainer s_ButtonUpdate;
-			if(DoButton_Menu(&s_ButtonUpdate, Localize("Check now"), 0, &Button))
-			{
-				Updater()->CheckForUpdate();
-			}
-		}
-		Ui()->DoLabel(&UpdaterRect, aBuf, 14.0f, TEXTALIGN_ML);
-		TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
-		// bestclient
-	}
-#endif
 }
 
 CUi::EPopupMenuFunctionResult CMenus::PopupMapPicker(void *pContext, CUIRect View, bool Active)

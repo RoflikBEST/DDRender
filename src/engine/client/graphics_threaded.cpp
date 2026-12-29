@@ -28,6 +28,7 @@
 #endif
 
 #include <algorithm>
+#include <cstdlib>
 
 class CSemaphore;
 
@@ -787,7 +788,7 @@ void CGraphics_Threaded::ScreenshotDirect(bool *pSwapped)
 	if(!m_DoScreenshot)
 		return;
 	m_DoScreenshot = false;
-	if(!WindowActive())
+	if(!WindowActive() && !std::getenv("DDRENDER_HEADLESS"))
 		return;
 
 	CImageInfo Image;

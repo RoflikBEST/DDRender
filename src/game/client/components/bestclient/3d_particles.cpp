@@ -160,12 +160,6 @@ void C3DParticles::ResetParticles()
 
 void C3DParticles::OnRender()
 {
-	if(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideEffects)
-	{
-		if(!m_vParticles.empty())
-			ResetParticles();
-		return;
-	}
 
 	if(GameClient()->OptimizerDisableParticles())
 		return;

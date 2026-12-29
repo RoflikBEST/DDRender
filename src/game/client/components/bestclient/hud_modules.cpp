@@ -1,6 +1,8 @@
 /* Copyright © 2026 BestProject Team */
 #include "hud_modules.h"
 
+#include "fx/own_tee.h"
+
 #include "hud_extras.h"
 
 #include <base/time.h>
@@ -53,11 +55,11 @@ namespace
 
 	const char *WatermarkName(const CGameClient &GameClient)
 	{
-		const int LocalId = GameClient.m_Snap.m_LocalClientId;
+		const int LocalId = BcDemoTee(&GameClient);
 		if(LocalId >= 0 && LocalId < MAX_CLIENTS && GameClient.m_aClients[LocalId].m_aName[0])
 			return GameClient.m_aClients[LocalId].m_aName;
 		if(GameClient.Client()->State() == IClient::STATE_DEMOPLAYBACK)
-			return "BestClient";
+			return "DDRender";
 		if(g_Config.m_ClDummy && g_Config.m_ClDummyName[0])
 			return g_Config.m_ClDummyName;
 		return g_Config.m_PlayerName[0] ? g_Config.m_PlayerName : "BestClient";
@@ -70,8 +72,8 @@ namespace
 			Content.m_pName = WatermarkName(GameClient);
 		if(g_Config.m_BcWatermarkShowPing)
 		{
-			const int LocalId = GameClient.m_Snap.m_LocalClientId;
-			const auto *pInfo = GameClient.Client()->State() == IClient::STATE_ONLINE && LocalId >= 0 && LocalId < MAX_CLIENTS ? GameClient.m_Snap.m_apPlayerInfos[LocalId] : nullptr;
+			const int LocalId = BcDemoTee(&GameClient);
+			const auto *pInfo = LocalId >= 0 && LocalId < MAX_CLIENTS ? GameClient.m_Snap.m_apPlayerInfos[LocalId] : nullptr;
 			if(pInfo)
 				str_format(Content.m_aPing, sizeof(Content.m_aPing), "%dms", std::clamp(pInfo->m_Latency, 0, 999));
 			else

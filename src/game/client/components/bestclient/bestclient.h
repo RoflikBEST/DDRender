@@ -3,7 +3,6 @@
 #define GAME_CLIENT_COMPONENTS_BESTCLIENT_BESTCLIENT_H
 
 #include "animated_skin.h"
-#include "changelog.h"
 #include "menu_media_background.h"
 #include "shared_gunpacks.h"
 
@@ -55,7 +54,6 @@ class CBestClient : public CComponent
 	CMenuMediaBackground m_MenuMediaBackground;
 	std::optional<CMenuBackground> m_SeasonalMenuBackground;
 	IGraphics::CTextureHandle m_SeasonalButtonsTexture;
-	CChangelog m_Changelog;
 	CSharedGunpacks m_SharedGunpacks;
 	CAnimatedSkin m_AnimatedSkin;
 	std::vector<std::string> m_vChatMuteParts;
@@ -88,7 +86,6 @@ class CBestClient : public CComponent
 	void ResetFindHours();
 	void UnloadSeasonalDecorations();
 	void DrawSeasonalButtonDecoration(const CUIRect &Rect, const CUIRect &TextureRect);
-	static void SaveUiThemeFileCallback(IConfigManager *pConfigManager, void *pUserData);
 	static void SaveChatMutePartsCallback(IConfigManager *pConfigManager, void *pUserData);
 
 public:
@@ -109,7 +106,6 @@ public:
 	bool RenderSeasonalMenuBackground(IClient::EClientState State);
 	void RenderSeasonalButtonSnow(const CUIRect &Button);
 	void RenderSeasonalBestClientTabOrnament(const CUIRect &Button, const SUIAnimator *pAnimator = nullptr);
-	CChangelog &Changelog() { return m_Changelog; }
 	void OnGunpackLoaded(const char *pPath);
 	IGraphics::CTextureHandle HeldWeaponTexture(int ClientId, int Weapon, bool Ghost);
 	CSharedGunpacks::SHookTextures HookTextures(int ClientId);

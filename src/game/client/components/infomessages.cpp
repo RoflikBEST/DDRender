@@ -478,8 +478,6 @@ void CInfoMessages::OnRender()
 		}
 
 		// bestclient
-		if(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideUI)
-			continue;
 		// bestclient
 
 		CreateTextContainersIfNotCreated(InfoMsg);

@@ -8,11 +8,7 @@
 #include <engine/console.h>
 #include <engine/shared/config.h>
 
-#include <game/client/components/bestclient/music_player.h>
 
-// bestclient
-float GetKeystrokesKeyboardPresetWidthHudPx(int Preset);
-// bestclient
 
 #include <algorithm>
 #include <cstdlib>
@@ -205,13 +201,6 @@ namespace HudLayout
 			case MODULE_LOCAL_TIME:
 				Layout.m_X = HudWidth / 7.0f * 3.0f;
 				Layout.m_Y = 0.0f;
-				break;
-			case MODULE_KEYSTROKES_MOUSE:
-				// bestclient
-				if(!HasRuntimeOverrideInternal(MODULE_KEYSTROKES_KEYBOARD))
-					Layout.m_X = GetKeystrokesKeyboardPresetWidthHudPx(g_Config.m_BcKeystrokesKeyboardPreset) + 5.0f;
-				// bestclient
-				Layout.m_Y = 152.0f;
 				break;
 			case MODULE_DUMMY_ACTIONS:
 				Layout.m_X = (float)round_to_int(HudWidth - 16.0f);
@@ -436,45 +425,6 @@ namespace HudLayout
 
 	} // namespace
 
-	void SetMusicPlayerResolvedDefaultX(float HudX, float HudWidth)
-	{
-		gs_MusicPlayerResolvedDefaultX = HudX;
-		gs_MusicPlayerResolvedHudWidth = HudWidth;
-	}
-
-	void TryApplyMusicPlayerLegacyPositionFix(float HudWidth, float HudHeight, ITextRender *pTextRender)
-	{
-		EnsureLegacyMigrated();
-		if(!gs_MusicPlayerHasLegacySource)
-		{
-			if(g_Config.m_BcHudMusicPlayerLayoutMigrated < 5)
-				g_Config.m_BcHudMusicPlayerLayoutMigrated = 5;
-			return;
-		}
-		if(!pTextRender)
-			return;
-
-		EnsureRuntimeLayouts();
-		SModuleLayout Layout = gs_aRuntimeModuleLayouts[MODULE_MUSIC_PLAYER];
-		if(g_Config.m_BcHudMusicPlayerLayoutMigrated >= 5 && absolute(Layout.m_X - gs_MusicPlayerLegacyCanvasX) >= 0.51f)
-			return;
-
-		const float Aspect = HudWidth / std::max(HudHeight, 0.001f);
-		if(Aspect < 1.25f || Aspect > 3.6f)
-			return;
-
-		bool OffsetReady = false;
-		const float TextScale = std::clamp(g_Config.m_BcMusicPlayerTextScale / 100.0f, 0.7f, 1.5f);
-		Layout.m_Scale = std::clamp(gs_MusicPlayerLegacyScale, 25, 300);
-		const float Offset = MusicPlayerLegacyHudAnchorOffsetCanvasX(pTextRender, Layout.m_Scale, HudWidth, TextScale, &OffsetReady);
-		if(!OffsetReady)
-			return;
-
-		Layout.m_X = gs_MusicPlayerLegacyCanvasX + Offset;
-		Layout.m_Y = gs_MusicPlayerLegacyCanvasY;
-		ApplyLayout(MODULE_MUSIC_PLAYER, Layout);
-		g_Config.m_BcHudMusicPlayerLayoutMigrated = 5;
-	}
 
 	bool IsEditorModule(EModule Module)
 	{
@@ -489,23 +439,10 @@ namespace HudLayout
 		// bestclient
 		case MODULE_SPECTATOR_COUNT:
 		case MODULE_MOVEMENT_INFO:
-		case MODULE_DUMMY_ACTIONS:
 		case MODULE_CHAT:
-		case MODULE_VOTES:
 		case MODULE_LOCAL_TIME:
 		case MODULE_FROZEN_HUD:
 		case MODULE_NOTIFY_LAST:
-		case MODULE_MUSIC_PLAYER:
-		// bestclient
-		case MODULE_VOICE_TALKERS:
-		case MODULE_VOICE_STATUS:
-		// bestclient
-		case MODULE_EDGE_INFO:
-		// bestclient
-		case MODULE_FINISH_PREDICTION:
-		case MODULE_KEYSTROKES_KEYBOARD:
-		case MODULE_KEYSTROKES_MOUSE:
-			// bestclient
 			return true;
 		default:
 			return false;
@@ -514,7 +451,7 @@ namespace HudLayout
 
 	bool IsPersistedModule(EModule Module)
 	{
-		return Module >= 0 && Module < MODULE_COUNT && Module != MODULE_GAME_TIMER;
+		return IsEditorModule(Module) || Module == MODULE_KILLFEED;
 	}
 
 	const char *Id(EModule Module)

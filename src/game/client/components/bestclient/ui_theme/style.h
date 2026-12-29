@@ -526,10 +526,7 @@ namespace BestClientUiTheme
 class IStorage;
 namespace BestClientUiTheme
 {
-	inline constexpr const char *FILE_NAME = "ui_theme.cfg";
 	void AppendExport(char *pBuf, int Size, bool SkipDefaults);
-	void SaveFile(IStorage *pStorage);
-	void LoadFile(IStorage *pStorage);
 } // namespace BestClientUiTheme
 
 #endif

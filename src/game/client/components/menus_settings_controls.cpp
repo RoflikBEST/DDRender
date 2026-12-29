@@ -64,68 +64,25 @@ void CMenusSettingsControls::OnInterfacesInit(CGameClient *pClient)
 	CComponentInterfaces::OnInterfacesInit(pClient);
 
 	m_vBindOptions = {
-		{EBindOptionGroup::MOVEMENT, Localizable("Move left"), "+left"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Move right"), "+right"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Jump"), "+jump"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Fire"), "+fire"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Hook"), "+hook"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Hook collisions"), "+showhookcoll"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Pause"), "say /pause"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Kill"), "kill"},
+		{EBindOptionGroup::MOVEMENT, Localizable("Spectate"), "+spectate"},
+		{EBindOptionGroup::MOVEMENT, Localizable("Spectate next"), "spectate_next"},
+		{EBindOptionGroup::MOVEMENT, Localizable("Spectate previous"), "spectate_previous"},
 		{EBindOptionGroup::MOVEMENT, Localizable("Zoom in"), "zoom+"},
 		{EBindOptionGroup::MOVEMENT, Localizable("Zoom out"), "zoom-"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Default zoom"), "zoom"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Show others"), "say /showothers"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Show all"), "say /showall"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Toggle dyncam"), "toggle cl_dyncam 0 1"},
-		{EBindOptionGroup::MOVEMENT, Localizable("Toggle ghost"), "toggle cl_race_show_ghost 0 1"},
-		{EBindOptionGroup::WEAPON, Localizable("Hammer"), "+weapon1"},
-		{EBindOptionGroup::WEAPON, Localizable("Pistol"), "+weapon2"},
-		{EBindOptionGroup::WEAPON, Localizable("Shotgun"), "+weapon3"},
-		{EBindOptionGroup::WEAPON, Localizable("Grenade"), "+weapon4"},
-		{EBindOptionGroup::WEAPON, Localizable("Laser"), "+weapon5"},
-		{EBindOptionGroup::WEAPON, Localizable("Next weapon"), "+nextweapon"},
-		{EBindOptionGroup::WEAPON, Localizable("Prev. weapon"), "+prevweapon"},
-		{EBindOptionGroup::VOTING, Localizable("Vote yes"), "vote yes"},
-		{EBindOptionGroup::VOTING, Localizable("Vote no"), "vote no"},
-		{EBindOptionGroup::CHAT, Localizable("Chat"), "+show_chat; chat all"},
-		{EBindOptionGroup::CHAT, Localizable("Team chat"), "+show_chat; chat team"},
-		{EBindOptionGroup::CHAT, Localizable("Converse"), "+show_chat; chat all /c "},
-		{EBindOptionGroup::CHAT, Localizable("Chat command"), "+show_chat; chat all /"},
-		{EBindOptionGroup::CHAT, Localizable("Show chat"), "+show_chat"},
-		{EBindOptionGroup::DUMMY, Localizable("Toggle dummy"), "toggle cl_dummy 0 1"},
-		{EBindOptionGroup::DUMMY, Localizable("Dummy copy"), "toggle cl_dummy_copy_moves 0 1"},
-		{EBindOptionGroup::DUMMY, Localizable("Hammerfly dummy"), "toggle cl_dummy_hammer 0 1"},
-		{EBindOptionGroup::PRACTICE, Localizable("Teleport to cursor"), "tp_to_cursor"},
-		{EBindOptionGroup::PRACTICE, Localizable("Teleport dummy to cursor"), "tp_dummy_to_cursor"},
-		{EBindOptionGroup::MISCELLANEOUS, Localizable("Emoticon"), "+emote"},
-		{EBindOptionGroup::MISCELLANEOUS, Localizable("Spectator mode"), "+spectate"},
-		{EBindOptionGroup::MISCELLANEOUS, Localizable("Spectate next"), "spectate_next"},
-		{EBindOptionGroup::MISCELLANEOUS, Localizable("Spectate previous"), "spectate_previous"},
-		{EBindOptionGroup::MISCELLANEOUS, Localizable("Console"), "toggle_local_console"},
-		{EBindOptionGroup::MISCELLANEOUS, Localizable("Remote console"), "toggle_remote_console"},
+		{EBindOptionGroup::MOVEMENT, Localizable("Reset zoom"), "zoom"},
+		{EBindOptionGroup::MOVEMENT, Localizable("Pause"), "demo_play"},
+		{EBindOptionGroup::MOVEMENT, Localizable("Mark the beginning of a cut"), "demo_slice_start"},
+		{EBindOptionGroup::MOVEMENT, Localizable("Mark the end of a cut"), "demo_slice_end"},
 		{EBindOptionGroup::MISCELLANEOUS, Localizable("Screenshot"), "screenshot"},
+		{EBindOptionGroup::MISCELLANEOUS, Localizable("Local console"), "toggle_local_console"},
+		{EBindOptionGroup::MISCELLANEOUS, Localizable("Emote wheel"), "+emote"},
+		{EBindOptionGroup::MISCELLANEOUS, Localizable("Bind wheel"), "+bindwheel"},
 		{EBindOptionGroup::MISCELLANEOUS, Localizable("Scoreboard"), "+scoreboard"},
-		{EBindOptionGroup::MISCELLANEOUS, Localizable("Scoreboard cursor"), "toggle_scoreboard_cursor"},
 		{EBindOptionGroup::MISCELLANEOUS, Localizable("Statboard"), "+statboard"},
-		{EBindOptionGroup::MISCELLANEOUS, Localizable("Lock team"), "say /lock"},
+		{EBindOptionGroup::MISCELLANEOUS, Localizable("Show chat"), "+show_chat"},
 		{EBindOptionGroup::MISCELLANEOUS, Localizable("Show entities"), "toggle cl_overlay_entities 0 100"},
 		{EBindOptionGroup::MISCELLANEOUS, Localizable("Show HUD"), "toggle cl_showhud 0 1"},
-		{EBindOptionGroup::BEST_CLIENT, Localizable("Admin Panel"), "toggle_admin_panel"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT, Localizable("Dummy pseudo"), "+toggle cl_dummy_hammer 1 0"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT, Localizable("Reset on switch"), "toggle cl_dummy_resetonswitch 0 1"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT, Localizable("Deepfly toggle"), "BC_deepfly_toggle"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT, Localizable("45 deg bind"), "+BC_45_degrees"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT, Localizable("Small sens bind"), "BC_small_sens"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT, Localizable("Left jump"), "+jump; +left"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT, Localizable("Right jump"), "+jump; +right"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT, Localizable("Find teleport"), "bc_goto_tele_cursor"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT, Localizable("Find finish"), "bc_goto_finish_cursor"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT_PRACTICE, Localizable("say /r"), "say /r"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT_PRACTICE, Localizable("say /invincible"), "say /invincible"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT_PRACTICE, Localizable("say /telecursor"), "say /telecursor"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT_PRACTICE, Localizable("say /weapons"), "say /weapons"}, // bestclient
-		{EBindOptionGroup::BEST_CLIENT_PRACTICE, Localizable("say /unweapons"), "say /unweapons"}, // bestclient
+		{EBindOptionGroup::MISCELLANEOUS, Localizable("Show hook collision"), "+showhookcoll"},
 	};
 	m_NumPredefinedBindOptions = m_vBindOptions.size();
 
@@ -254,19 +211,8 @@ void CMenusSettingsControls::Render(CUIRect MainView)
 	// Left column
 	RenderSettingsBlock(MeasureSettingsMouseHeight(), &LeftColumn,
 		Localize("Mouse"), nullptr, nullptr, std::bind_front(&CMenusSettingsControls::RenderSettingsMouse, this));
-	RenderSettingsBlock(MeasureSettingsJoystickHeight(), &LeftColumn,
-		Localize("Controller"), nullptr, nullptr, std::bind_front(&CMenusSettingsControls::RenderSettingsJoystick, this));
-	RenderSettingsBindsBlock(EBindOptionGroup::MOVEMENT, &LeftColumn, Localize("Movement"));
-	RenderSettingsBindsBlock(EBindOptionGroup::WEAPON, &LeftColumn, Localize("Weapon"));
-
-	// Right column
-	RenderSettingsBindsBlock(EBindOptionGroup::VOTING, &RightColumn, Localize("Voting"));
-	RenderSettingsBindsBlock(EBindOptionGroup::CHAT, &RightColumn, Localize("Chat"));
-	RenderSettingsBindsBlock(EBindOptionGroup::DUMMY, &RightColumn, Localize("Dummy"));
-	RenderSettingsBindsBlock(EBindOptionGroup::PRACTICE, &RightColumn, Localize("Practice"));
+	RenderSettingsBindsBlock(EBindOptionGroup::MOVEMENT, &LeftColumn, Localize("Demos"));
 	RenderSettingsBindsBlock(EBindOptionGroup::MISCELLANEOUS, &RightColumn, Localize("Miscellaneous"));
-	RenderSettingsBindsBlock(EBindOptionGroup::BEST_CLIENT, &RightColumn, Localize("BestClient")); // bestclient
-	RenderSettingsBindsBlock(EBindOptionGroup::BEST_CLIENT_PRACTICE, &RightColumn, Localize("BestClient Practice")); // bestclient
 	if(std::any_of(m_vBindOptions.begin(), m_vBindOptions.end(), [](const CBindOption &Option) { return Option.m_Group == EBindOptionGroup::CUSTOM; }))
 	{
 		RenderSettingsBindsBlock(EBindOptionGroup::CUSTOM, &RightColumn, Localize("Custom"));

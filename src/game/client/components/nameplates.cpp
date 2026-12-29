@@ -56,13 +56,6 @@ public:
 	int m_HookStrongWeakId;
 	float m_FontSizeHookStrongWeak;
 	// bestclient
-	bool m_ShowBClientIndicator;
-	float m_FontSizeBClientIndicator;
-	int m_ClientIndicatorImage;
-	bool m_ShowBClientVersion;
-	float m_FontSizeBClientVersion;
-	char m_aBClientVersion[32];
-	bool m_ShowVoiceTalking;
 	bool m_ShowTeeCoords;
 	int m_TeeCoordX100;
 	float m_FontSizeTeeCoords;
@@ -382,19 +375,10 @@ protected:
 		if(!m_Visible)
 			return false;
 		m_Color = Data.m_Color;
-		// TClient
-		if(g_Config.m_TcWarList)
-		{
-			if(This.m_WarList.GetWarData(Data.m_ClientId).m_WarName)
-				m_Color = This.m_WarList.GetNameplateColor(Data.m_ClientId).WithAlpha(Data.m_Color.a);
-			else if(This.m_WarList.GetWarData(Data.m_ClientId).m_WarClan)
-				m_Color = This.m_WarList.GetClanColor(Data.m_ClientId).WithAlpha(Data.m_Color.a);
-		}
 		// bestclient
 		bool NeedsUpdate = m_FontSize != Data.m_FontSize || str_comp(m_aText, Data.m_aName) != 0;
 		bool UseGradient = false;
-		const bool HasWarColor = g_Config.m_TcWarList && (This.m_WarList.GetWarData(Data.m_ClientId).m_WarName || This.m_WarList.GetWarData(Data.m_ClientId).m_WarClan);
-		if(!HasWarColor && g_Config.m_BcNameplateGradient && (!Data.m_InGame || CBcGradient::AppliesTo(Data.m_ClientId, &This)))
+		if(g_Config.m_BcNameplateGradient && (!Data.m_InGame || CBcGradient::AppliesTo(Data.m_ClientId, &This)))
 		{
 			UseGradient = true;
 			if(g_Config.m_BcNameplateGradientAnimateSpeed != 0)
@@ -492,14 +476,10 @@ protected:
 		if(!m_Visible && Data.m_aClan[0] != '\0')
 			return false;
 		m_Color = Data.m_Color;
-		// TClient
-		if(This.m_WarList.GetWarData(Data.m_ClientId).m_WarClan)
-			m_Color = This.m_WarList.GetClanColor(Data.m_ClientId).WithAlpha(Data.m_Color.a);
 		// bestclient
 		bool NeedsUpdate = m_FontSize != Data.m_FontSizeClan || str_comp(m_aText, Data.m_aClan) != 0;
 		bool UseGradient = false;
-		const bool HasWarClanColor = g_Config.m_TcWarList && This.m_WarList.GetWarData(Data.m_ClientId).m_WarClan;
-		if(!HasWarClanColor && g_Config.m_BcNameplateGradientClan && (!Data.m_InGame || CBcGradient::AppliesTo(Data.m_ClientId, &This)))
+		if(g_Config.m_BcNameplateGradientClan && (!Data.m_InGame || CBcGradient::AppliesTo(Data.m_ClientId, &This)))
 		{
 			UseGradient = true;
 			if(g_Config.m_BcNameplateGradientAnimateSpeed != 0)
@@ -794,39 +774,6 @@ public:
 		CNamePlatePartText(This) {}
 };
 
-class CNamePlatePartReason : public CNamePlatePartText
-{
-private:
-	char m_aText[MAX_WARLIST_REASON_LENGTH] = "";
-	float m_FontSize = -INFINITY;
-
-protected:
-	bool UpdateNeeded(CGameClient &This, const CNamePlateData &Data) override
-	{
-		m_Visible = Data.m_InGame && g_Config.m_TcWarListReason;
-		if(!m_Visible)
-			return false;
-		const char *pReason = This.m_WarList.GetWarData(Data.m_ClientId).m_aReason;
-		m_Visible = pReason[0] != '\0' && !This.m_Snap.m_apPlayerInfos[Data.m_ClientId]->m_Local;
-		if(!m_Visible)
-			return false;
-		m_Color = ColorRGBA(0.7f, 0.7f, 0.7f, Data.m_Color.a);
-		return m_FontSize != Data.m_FontSizeClan || str_comp(m_aText, pReason) != 0;
-	}
-	void UpdateText(CGameClient &This, const CNamePlateData &Data) override
-	{
-		m_FontSize = Data.m_FontSizeClan;
-		const char *pReason = This.m_WarList.GetWarData(Data.m_ClientId).m_aReason;
-		str_copy(m_aText, pReason, sizeof(m_aText));
-		CTextCursor Cursor;
-		Cursor.m_FontSize = m_FontSize;
-		This.TextRender()->CreateOrAppendTextContainer(m_TextContainerIndex, &Cursor, m_aText);
-	}
-
-public:
-	CNamePlatePartReason(CGameClient &This) :
-		CNamePlatePartText(This) {}
-};
 
 class CNamePlatePartIgnoreMark : public CNamePlatePartText
 {
@@ -858,82 +805,6 @@ public:
 };
 
 // bestclient
-class CNamePlatePartBClientIndicator : public CNamePlatePartIcon
-{
-protected:
-	void Update(CGameClient &This, const CNamePlateData &Data) override
-	{
-		if(!Data.m_ShowBClientIndicator)
-		{
-			m_ShiftOnInvis = false;
-			m_Visible = false;
-			return;
-		}
-		m_ShiftOnInvis = !g_Config.m_BcClientIndicatorInNamePlateDynamic;
-		m_Size = vec2(Data.m_FontSizeBClientIndicator + DEFAULT_PADDING, Data.m_FontSizeBClientIndicator + DEFAULT_PADDING);
-		m_Visible = Data.m_ClientIndicatorImage >= 0;
-		if(m_Visible)
-			m_Texture = g_pData->m_aImages[Data.m_ClientIndicatorImage].m_Id;
-		m_Color = ColorRGBA(1.0f, 1.0f, 1.0f, Data.m_Color.a);
-	}
-
-	void Render(CGameClient &This, vec2 Pos) const override
-	{
-		Pos.x += (float)g_Config.m_BcNameplateClientIndicatorOffsetX;
-		Pos.y += (float)g_Config.m_BcNameplateClientIndicatorOffsetY;
-		CNamePlatePartIcon::Render(This, Pos);
-	}
-
-public:
-	CNamePlatePartBClientIndicator(CGameClient &This) :
-		CNamePlatePartIcon(This)
-	{
-		m_Texture = g_pData->m_aImages[IMAGE_BCICON].m_Id;
-		m_Padding = vec2(0.0f, 0.0f);
-	}
-};
-
-// bestclient
-class CNamePlatePartVoiceTalking : public CNamePlatePartText
-{
-	float m_FontSize = -INFINITY;
-
-protected:
-	bool UpdateNeeded(CGameClient &This, const CNamePlateData &Data) override
-	{
-		(void)This;
-		m_Visible = Data.m_ShowVoiceTalking;
-		if(!m_Visible)
-			return false;
-		m_Color = ColorRGBA(0.68f, 1.0f, 0.68f, Data.m_Color.a);
-		return m_FontSize != Data.m_FontSize;
-	}
-
-	void UpdateText(CGameClient &This, const CNamePlateData &Data) override
-	{
-		m_FontSize = Data.m_FontSize;
-		CTextCursor Cursor;
-		This.TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-		Cursor.m_FontSize = m_FontSize;
-		This.TextRender()->CreateOrAppendTextContainer(m_TextContainerIndex, &Cursor, FontIcon::MICROPHONE);
-		This.TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	}
-
-	void Render(CGameClient &This, vec2 Pos) const override
-	{
-		Pos.x += (float)g_Config.m_BcNameplateVoiceOffsetX;
-		Pos.y += (float)g_Config.m_BcNameplateVoiceOffsetY;
-		CNamePlatePartText::Render(This, Pos);
-	}
-
-public:
-	CNamePlatePartVoiceTalking(CGameClient &This) :
-		CNamePlatePartText(This)
-	{
-		m_Padding = vec2(0.0f, 0.0f);
-	}
-};
-
 class CNamePlatePartTeeCoord : public CNamePlatePartText
 {
 private:
@@ -1055,38 +926,6 @@ public:
 };
 // bestclient
 
-class CNamePlatePartBClientVersion : public CNamePlatePartText
-{
-private:
-	float m_FontSize = -INFINITY;
-	char m_aVersion[32] = "";
-	char m_aText[40] = "";
-
-protected:
-	bool UpdateNeeded(CGameClient &This, const CNamePlateData &Data) override
-	{
-		m_Visible = Data.m_ShowBClientVersion;
-		if(!m_Visible)
-			return false;
-		m_Color = Data.m_Color;
-		return m_FontSize != Data.m_FontSizeBClientVersion || str_comp(m_aVersion, Data.m_aBClientVersion) != 0;
-	}
-
-	void UpdateText(CGameClient &This, const CNamePlateData &Data) override
-	{
-		m_FontSize = Data.m_FontSizeBClientVersion;
-		str_copy(m_aVersion, Data.m_aBClientVersion, sizeof(m_aVersion));
-		str_format(m_aText, sizeof(m_aText), "[%s]", Data.m_aBClientVersion);
-		CTextCursor Cursor;
-		Cursor.m_FontSize = m_FontSize;
-		This.TextRender()->CreateOrAppendTextContainer(m_TextContainerIndex, &Cursor, m_aText);
-	}
-
-public:
-	CNamePlatePartBClientVersion(CGameClient &This) :
-		CNamePlatePartText(This) {}
-};
-// bestclient
 
 class CNamePlate
 {
@@ -1130,24 +969,16 @@ private:
 			AddPart<CNamePlatePartIgnoreMark>(This); // TClient
 			AddPart<CNamePlatePartFriendMark>(This);
 			AddPart<CNamePlatePartClientId>(This, false);
-			// bestclient
-			AddPart<CNamePlatePartBClientIndicator>(This);
-			AddPart<CNamePlatePartVoiceTalking>(This);
-			// bestclient
 			AddPart<CNamePlatePartName>(This);
 			AddPart<CNamePlatePartNewLine>(This);
 			// bestclient
 			AddPart<CNamePlatePartTeeCoord>(This);
-			AddPart<CNamePlatePartNewLine>(This);
-			AddPart<CNamePlatePartBClientVersion>(This);
 			AddPart<CNamePlatePartNewLine>(This);
 			// bestclient
 
 			AddPart<CNamePlatePartClan>(This);
 			AddPart<CNamePlatePartNewLine>(This);
 
-			AddPart<CNamePlatePartReason>(This); // TClient
-			AddPart<CNamePlatePartNewLine>(This); // TClient
 			AddPart<CNamePlatePartSkin>(This); // TClient
 			AddPart<CNamePlatePartNewLine>(This); // TClient
 
@@ -1280,8 +1111,6 @@ public:
 void CNamePlates::RenderNamePlateGame(vec2 Position, const CNetObj_PlayerInfo *pPlayerInfo, float Alpha)
 {
 	// bestclient
-	if(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideNames)
-		return;
 	if(!GameClient()->OptimizerAllowRenderPos(Position))
 		return;
 	// bestclient
@@ -1305,13 +1134,6 @@ void CNamePlates::RenderNamePlateGame(vec2 Position, const CNetObj_PlayerInfo *p
 
 	Data.m_ShowName = pPlayerInfo->m_Local ? g_Config.m_ClNamePlatesOwn : g_Config.m_ClNamePlates;
 	str_copy(Data.m_aName, ClientData.m_aName);
-	// bestclient
-	const int Countdown = GameClient()->m_Training.SecondsLeft(pPlayerInfo->m_ClientId);
-	if(Countdown >= 0)
-	{
-		str_format(Data.m_aName, sizeof(Data.m_aName), "%s%s%d", Data.m_ShowName ? ClientData.m_aName : "", Data.m_ShowName ? "  " : "", Countdown);
-		Data.m_ShowName = true;
-	}
 	bool DemoTeeClanOverride = false;
 	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
@@ -1343,9 +1165,6 @@ void CNamePlates::RenderNamePlateGame(vec2 Position, const CNetObj_PlayerInfo *p
 
 	Data.m_FontSizeHookStrongWeak = 18.0f + 20.0f * g_Config.m_ClNamePlatesStrongSize / 100.0f;
 	Data.m_FontSizeDirection = 18.0f + 20.0f * g_Config.m_ClDirectionSize / 100.0f;
-	// bestclient
-	Data.m_FontSizeBClientIndicator = 18.0f + 20.0f * g_Config.m_BcClientIndicatorInNamePlateSize / 100.0f;
-	// bestclient
 
 	if(g_Config.m_ClNamePlatesAlways == 0)
 		Alpha *= std::clamp(1.0f - std::pow(distance(GameClient()->m_Controls.m_aTargetPos[g_Config.m_ClDummy], Position) / 200.0f, 16.0f), 0.0f, 1.0f);
@@ -1434,20 +1253,6 @@ void CNamePlates::RenderNamePlateGame(vec2 Position, const CNetObj_PlayerInfo *p
 	Data.m_ShowHookStrongWeakId = false;
 	Data.m_HookStrongWeakId = 0;
 	// bestclient
-	Data.m_ShowBClientIndicator = g_Config.m_BcClientIndicatorInNamePlate &&
-				      (!pPlayerInfo->m_Local || g_Config.m_BcClientIndicatorInNamePlateAboveSelf);
-	bool IsBestClient = false;
-	Data.m_ClientIndicatorImage = Data.m_ShowBClientIndicator ? GameClient()->m_ClientIndicator.PlayerIndicatorImage(pPlayerInfo->m_ClientId, &IsBestClient) : -1;
-	Data.m_ShowVoiceTalking = g_Config.m_BcVoiceChatNameplateIcon != 0 &&
-				  GameClient()->m_VoiceChat.IsClientTalking(pPlayerInfo->m_ClientId);
-	Data.m_ShowBClientVersion = false;
-	Data.m_FontSizeBClientVersion = 0.0f;
-	Data.m_aBClientVersion[0] = '\0';
-	if(g_Config.m_IndicatorVersion && IsBestClient)
-	{
-		Data.m_ShowBClientVersion = GameClient()->m_ClientIndicator.GetPlayerVersionLabel(pPlayerInfo->m_ClientId, Data.m_aBClientVersion, sizeof(Data.m_aBClientVersion));
-		Data.m_FontSizeBClientVersion = std::max(10.0f, Data.m_FontSize * 0.75f);
-	}
 	Data.m_ShowTeeCoords = g_Config.m_BcShowTeeCoords != 0;
 	Data.m_TeeCoordX100 = round_to_int(Position.x / 32.0f * 100.0f);
 	Data.m_FontSizeTeeCoords = Data.m_FontSize;
@@ -1477,9 +1282,6 @@ void CNamePlates::RenderNamePlateGame(vec2 Position, const CNetObj_PlayerInfo *p
 		}
 	}
 
-	// TClient
-	if(g_Config.m_TcWarList && g_Config.m_TcWarListShowClan && GameClient()->m_WarList.GetWarData(pPlayerInfo->m_ClientId).m_WarClan)
-		Data.m_ShowClan = true;
 	Data.m_Local = pPlayerInfo->m_Local;
 
 	// bestclient
@@ -1524,7 +1326,6 @@ void CNamePlates::RenderNamePlatePreview(vec2 Position, int Dummy)
 	const float FontSizeDirection = 18.0f + 20.0f * g_Config.m_ClDirectionSize / 100.0f;
 	const float FontSizeHookStrongWeak = 18.0f + 20.0f * g_Config.m_ClNamePlatesStrongSize / 100.0f;
 	// bestclient
-	const float FontSizeBClientIndicator = 18.0f + 20.0f * g_Config.m_BcClientIndicatorInNamePlateSize / 100.0f;
 	// bestclient
 
 	CNamePlateData Data;
@@ -1590,19 +1391,6 @@ void CNamePlates::RenderNamePlatePreview(vec2 Position, int Dummy)
 	TeeRenderInfo.m_Size = 64.0f;
 
 	// bestclient
-	Data.m_ShowBClientIndicator = g_Config.m_BcClientIndicatorInNamePlate &&
-				      (Dummy != 0 || g_Config.m_BcClientIndicatorInNamePlateAboveSelf);
-	Data.m_FontSizeBClientIndicator = FontSizeBClientIndicator;
-	Data.m_ClientIndicatorImage = Data.m_ShowBClientIndicator ? IMAGE_BCICON : -1;
-	Data.m_ShowVoiceTalking = g_Config.m_BcVoiceChatNameplateIcon != 0;
-	Data.m_ShowBClientVersion = false;
-	Data.m_FontSizeBClientVersion = std::max(10.0f, FontSize * 0.75f);
-	Data.m_aBClientVersion[0] = '\0';
-	if(g_Config.m_IndicatorVersion && Data.m_ShowBClientIndicator)
-	{
-		Data.m_ShowBClientVersion = true;
-		str_copy(Data.m_aBClientVersion, BESTCLIENT_VERSION, sizeof(Data.m_aBClientVersion));
-	}
 	Data.m_ShowTeeCoords = false;
 	Data.m_TeeCoordX100 = 0;
 	Data.m_FontSizeTeeCoords = FontSize;
@@ -1671,7 +1459,7 @@ void CNamePlates::OnRender()
 	if(IVideo::Current())
 		ShowDirection = g_Config.m_ClVideoShowDirection;
 #endif
-	if(!g_Config.m_ClNamePlates && !g_Config.m_ClNamePlatesOwn && ShowDirection == 0 && !GameClient()->m_Training.Active()) // bestclient
+	if(!g_Config.m_ClNamePlates && !g_Config.m_ClNamePlatesOwn && ShowDirection == 0) // bestclient
 		return;
 
 	for(int i = 0; i < MAX_CLIENTS; i++)

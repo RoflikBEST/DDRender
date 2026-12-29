@@ -61,9 +61,6 @@ bool CAspectRatio::IsBlockedByFng() const
 	int NumInfos = 1;
 	if(GameClient()->m_ConnectServerInfo.has_value())
 		apInfos[NumInfos++] = &*GameClient()->m_ConnectServerInfo;
-	const auto *pEntry = ServerBrowser()->Find(Client()->ServerAddress());
-	if(pEntry)
-		apInfos[NumInfos++] = &pEntry->m_Info;
 
 	for(int i = 0; i < NumInfos; ++i)
 	{
@@ -72,12 +69,6 @@ bool CAspectRatio::IsBlockedByFng() const
 			ContainsFng(pInfo->m_aCommunityCountry) || ContainsFng(pInfo->m_aCommunityType))
 			return true;
 
-		if(pInfo->m_aCommunityId[0] != '\0')
-		{
-			const CCommunity *pCommunity = ServerBrowser()->Community(pInfo->m_aCommunityId);
-			if(pCommunity && ContainsFng(pCommunity->Name()))
-				return true;
-		}
 	}
 
 	if(ContainsFng(GameClient()->m_GameInfo.m_aGameType))
@@ -151,19 +142,6 @@ void CAspectRatio::PrepareComponent(const CComponent *pComponent)
 {
 	if(!m_CachedUseGameNoHudAspect)
 		return;
-
-	if(m_MusicPlayerAspectDisabled && pComponent != &GameClient()->m_MusicPlayer)
-	{
-		Graphics()->SetScreenAspectOverrideEnabled(true);
-		m_MusicPlayerAspectDisabled = false;
-	}
-
-	if(pComponent == &GameClient()->m_MusicPlayer)
-	{
-		Graphics()->SetScreenAspectOverrideEnabled(false);
-		m_MusicPlayerAspectDisabled = true;
-		return;
-	}
 
 	if(!m_HudAspectDisabled && pComponent == &GameClient()->m_Hud)
 	{

@@ -2,7 +2,7 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "emoticon.h"
 
-#include "chat.h"
+#include "bestclient/fx/own_tee.h"
 
 #include <engine/graphics.h>
 #include <engine/shared/config.h>
@@ -25,7 +25,7 @@ void CEmoticon::ConKeyEmoticon(IConsole::IResult *pResult, void *pUserData)
 	if(pSelf->GameClient()->m_Scoreboard.IsActive())
 		return;
 
-	if(!pSelf->GameClient()->m_Snap.m_SpecInfo.m_Active && pSelf->Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(pSelf->Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
 		if(pSelf->GameClient()->m_BindWheel.IsActive())
 			pSelf->m_Active = false;
@@ -47,6 +47,7 @@ void CEmoticon::OnConsoleInit()
 
 void CEmoticon::OnReset()
 {
+	m_EyeTee = -1;
 	m_WasActive = false;
 	m_Active = false;
 	m_SelectedEmote = -1;
@@ -73,6 +74,7 @@ bool CEmoticon::OnInput(const IInput::CEvent &Event)
 {
 	if(IsActive() && Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_ESCAPE)
 	{
+		m_WasActive = false;
 		OnRelease();
 		return true;
 	}
@@ -153,12 +155,6 @@ void CEmoticon::OnRender()
 		m_WasActive = true;
 	}
 
-	if(GameClient()->m_Snap.m_SpecInfo.m_Active || !GameClient()->m_Snap.m_pLocalCharacter)
-	{
-		m_Active = false;
-		m_WasActive = false;
-	}
-
 	const CUIRect Screen = *Ui()->Screen();
 
 	const bool WasTouchPressed = m_TouchState.m_AnyPressed;
@@ -199,12 +195,14 @@ void CEmoticon::OnRender()
 		m_SelectorMouse = normalize(m_SelectorMouse) * OuterMouseLimitRadius;
 
 	const float SelectorAngle = angle(m_SelectorMouse);
+	const int TeeId = BcDemoTee(GameClient());
+	const bool EyeWheel = g_Config.m_ClEyeWheel && TeeId >= 0 && TeeId < MAX_CLIENTS;
 
 	m_SelectedEmote = -1;
 	m_SelectedEyeEmote = -1;
 	if(length(m_SelectorMouse) > InnerOuterMouseBoundaryRadius)
 		m_SelectedEmote = PositiveMod(std::round(SelectorAngle / (2.0f * pi) * (float)NUM_EMOTICONS), NUM_EMOTICONS);
-	else if(length(m_SelectorMouse) > InnerMouseLimitRadius)
+	else if(EyeWheel && length(m_SelectorMouse) > InnerMouseLimitRadius)
 		m_SelectedEyeEmote = PositiveMod(std::round(SelectorAngle / (2.0f * pi) * (float)NUM_EMOTES), NUM_EMOTES);
 
 	if(m_SelectedEmote != -1)
@@ -249,7 +247,7 @@ void CEmoticon::OnRender()
 	}
 	Graphics()->WrapNormal();
 
-	if(GameClient()->m_GameInfo.m_AllowEyeWheel && g_Config.m_ClEyeWheel && GameClient()->m_aLocalIds[g_Config.m_ClDummy] >= 0)
+	if(EyeWheel)
 	{
 		Graphics()->TextureClear();
 		Graphics()->QuadsBegin();
@@ -257,7 +255,7 @@ void CEmoticon::OnRender()
 		Graphics()->DrawCircle(ScreenCenter.x, ScreenCenter.y, InnerCircleRadius * aAnimationPhase[2], 64);
 		Graphics()->QuadsEnd();
 
-		CTeeRenderInfo TeeInfo = GameClient()->m_BestClient.TeeRenderInfoForClient(GameClient()->m_aLocalIds[g_Config.m_ClDummy]); // bestclient
+		CTeeRenderInfo TeeInfo = GameClient()->m_BestClient.TeeRenderInfoForClient(TeeId); // bestclient
 
 		for(int Emote = 0; Emote < NUM_EMOTES; Emote++)
 		{
@@ -285,41 +283,26 @@ void CEmoticon::OnRender()
 
 void CEmoticon::Emote(int Emoticon)
 {
-	CNetMsg_Cl_Emoticon Msg;
-	Msg.m_Emoticon = Emoticon;
-	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);
-
-	if(g_Config.m_ClDummyCopyMoves)
-	{
-		CMsgPacker MsgDummy(NETMSGTYPE_CL_EMOTICON, false);
-		MsgDummy.AddInt(Emoticon);
-		Client()->SendMsg(!g_Config.m_ClDummy, &MsgDummy, MSGFLAG_VITAL);
-	}
+	const int Id = BcDemoTee(GameClient());
+	if(Client()->State() != IClient::STATE_DEMOPLAYBACK || Id < 0 || Id >= MAX_CLIENTS || Emoticon < 0 || Emoticon >= NUM_EMOTICONS)
+		return;
+	auto &Tee = GameClient()->m_aClients[Id];
+	Tee.m_Emoticon = Emoticon;
+	Tee.m_EmoticonStartTick = Client()->GameTick(g_Config.m_ClDummy);
+	Tee.m_EmoticonStartFraction = Client()->IntraGameTickSincePrev(g_Config.m_ClDummy);
 }
 
 void CEmoticon::EyeEmote(int Emote)
 {
-	char aBuf[32];
-	switch(Emote)
-	{
-	case EMOTE_NORMAL:
-		str_format(aBuf, sizeof(aBuf), "/emote normal %d", g_Config.m_ClEyeDuration);
-		break;
-	case EMOTE_PAIN:
-		str_format(aBuf, sizeof(aBuf), "/emote pain %d", g_Config.m_ClEyeDuration);
-		break;
-	case EMOTE_HAPPY:
-		str_format(aBuf, sizeof(aBuf), "/emote happy %d", g_Config.m_ClEyeDuration);
-		break;
-	case EMOTE_SURPRISE:
-		str_format(aBuf, sizeof(aBuf), "/emote surprise %d", g_Config.m_ClEyeDuration);
-		break;
-	case EMOTE_ANGRY:
-		str_format(aBuf, sizeof(aBuf), "/emote angry %d", g_Config.m_ClEyeDuration);
-		break;
-	case EMOTE_BLINK:
-		str_format(aBuf, sizeof(aBuf), "/emote blink %d", g_Config.m_ClEyeDuration);
-		break;
-	}
-	GameClient()->m_Chat.SendChat(0, aBuf);
+	m_EyeTee = BcDemoTee(GameClient());
+	m_EyeEmote = Emote;
+	m_EyeTick = Client()->GameTick(g_Config.m_ClDummy);
+}
+
+int CEmoticon::DemoExpression(int ClientId, int Recorded)
+{
+	if(m_EyeTee < 0 || ClientId != m_EyeTee || Client()->State() != IClient::STATE_DEMOPLAYBACK)
+		return Recorded;
+	const int Elapsed = Client()->GameTick(g_Config.m_ClDummy) - m_EyeTick;
+	return Elapsed >= 0 && Elapsed < 3 * Client()->GameTickSpeed() ? m_EyeEmote : Recorded;
 }

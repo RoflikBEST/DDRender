@@ -7,7 +7,11 @@
 #include <engine/shared/config.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+
+// The active graphics backend consumes this at the next frame boundary.
+inline std::atomic<bool> g_ResetMotionBlurHistory{false};
 
 inline bool BcMotionBlurEnabled()
 {

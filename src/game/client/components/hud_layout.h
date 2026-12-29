@@ -97,8 +97,6 @@ namespace HudLayout
 	SModuleRect ClampRectToScreen(const SModuleRect &Rect, float HudWidth, float HudHeight);
 	float CanvasXToHud(float CanvasX, float HudWidth);
 	int BackgroundCorners(int DefaultCorners, float RectX, float RectY, float RectW, float RectH, float CanvasWidth, float CanvasHeight);
-	void TryApplyMusicPlayerLegacyPositionFix(float HudWidth, float HudHeight, ITextRender *pTextRender);
-	void SetMusicPlayerResolvedDefaultX(float HudX, float HudWidth);
 	void OnConsoleInit(IConsole *pConsole, IConfigManager *pConfigManager);
 
 } // namespace HudLayout

@@ -116,81 +116,38 @@ void CMenus::RenderSettings(CUIRect MainView)
 		MainView.HSplitBottom(20.0f, &MainView, &RestartBar);
 		MainView.HSplitBottom(10.0f, &MainView, nullptr);
 	}
-
-	if(g_Config.m_UiSettingsPage == SETTINGS_LANGUAGE || g_Config.m_UiSettingsPage == SETTINGS_PLAYER) // bestclient
-		g_Config.m_UiSettingsPage = g_Config.m_UiSettingsPage == SETTINGS_LANGUAGE ? SETTINGS_GENERAL : SETTINGS_TEE; // bestclient
-
-	TabBar.HSplitTop(50.0f, &Button, &TabBar);
-	// bestclient
-	BestClientUiTheme::DrawUiMainPanel(&Button, ms_ColorTabbarActive, false, NavOnLeft ? IGraphics::CORNER_BL : IGraphics::CORNER_BR, 10.0f);
-	const bool ExploreLockCorner = m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide >= 0;
-	if(!ExploreLockCorner)
+	struct CTab
 	{
-		BestClientSettingsSearch::Update(Client()->RenderFrameTime());
-		BestClientSettingsSearch::RenderCornerButton(this, Ui(), GameClient(), Input(), Button);
-	}
-	// bestclient
-
-	// bestclient
-	if(BestClientUiTheme::IsNewTabOption())
+		int m_Page;
+		const char *m_pName;
+	};
+	const CTab aTabs[] = {
+		{SETTINGS_GENERAL, Localize("General")},
+		{SETTINGS_TEE, Localize("Tee")},
+		{SETTINGS_APPEARANCE, Localize("Appearance")},
+		{SETTINGS_CONTROLS, Localize("Controls")},
+		{SETTINGS_GRAPHICS, Localize("Graphics")},
+		{SETTINGS_SOUND, Localize("Sound")},
+		{SETTINGS_DDNET, Localize("DDNet")},
+		{SETTINGS_ASSETS, Localize("Assets")},
+		{SETTINGS_BESTCLIENT, Localize("Effects")},
+	};
+	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
+	const int TabCorners = NavOnLeft ? IGraphics::CORNER_L : IGraphics::CORNER_R;
+	const float TabHeight = std::min(40.0f, TabBar.h / std::size(aTabs));
+	bool ValidPage = false;
+	for(const auto &Tab : aTabs)
 	{
-		RenderSettingsNavNewStyle(TabBar);
+		const int i = Tab.m_Page;
+		TabBar.HSplitTop(TabHeight * 0.2f, nullptr, &TabBar);
+		TabBar.HSplitTop(TabHeight * 0.8f, &Button, &TabBar);
+		if(DoButton_MenuTab(&s_aTabButtons[i], Tab.m_pName, g_Config.m_UiSettingsPage == i, &Button, TabCorners, &m_aAnimatorsSettingsTab[i]))
+			g_Config.m_UiSettingsPage = i;
+		ValidPage |= g_Config.m_UiSettingsPage == i;
 	}
-	else
-	{
-		// bestclient
-		const char *apTabs[SETTINGS_LENGTH] = {
-			Localize("Language"),
-			Localize("General"),
-			Localize("Player"),
-			Client()->IsSixup() ? "Tee 0.7" : Localize("Tee"),
-			Localize("Appearance"),
-			Localize("Controls"),
-			Localize("Graphics"),
-			Localize("Sound"),
-			Localize("DDNet"),
-			Localize("Assets"),
-			TCLocalize("TClient"), // TClient
-			Localize("BestClient"), // bestclient
-			Localize("Profiles"), // TClient
-			Localize("Configs"), // TClient
-			Localize("Credits"), // bestclient
-			BcLocalize("Training")};
-		const float TabHeight = std::min(36.0f, (TabBar.h - 14.0f) / (SETTINGS_LENGTH - 2)); // bestclient
-		static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
-		const int TabCorners = NavOnLeft ? IGraphics::CORNER_L : IGraphics::CORNER_R;
-
-		for(int i = 0; i < SETTINGS_LENGTH; i++)
-		{
-			if(i == SETTINGS_LANGUAGE || i == SETTINGS_PLAYER) // bestclient
-				continue; // bestclient
-			// bestclient
-			TabBar.HSplitTop(TabHeight * 0.25f, nullptr, &TabBar);
-			TabBar.HSplitTop(TabHeight * 0.75f, &Button, &TabBar);
-			const bool ExploreLock = m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide >= 0;
-			const bool AssetsTab = i == SETTINGS_ASSETS;
-			if(DoButton_MenuTab(&s_aTabButtons[i], apTabs[i], g_Config.m_UiSettingsPage == i, &Button, TabCorners, &m_aAnimatorsSettingsTab[i], nullptr, nullptr, nullptr, 10.0f, nullptr, true, IGraphics::CORNER_NONE, -1.0f, ExploreLock && !AssetsTab ? 0.35f : 1.0f) && (!ExploreLock || AssetsTab))
-				// bestclient
-				g_Config.m_UiSettingsPage = i;
-			// bestclient
-			if(i == SETTINGS_BESTCLIENT)
-				GameClient()->m_BestClient.RenderSeasonalBestClientTabOrnament(Button, &m_aAnimatorsSettingsTab[i]);
-			// bestclient
-			if(i == SETTINGS_TRAINING) // bestclient
-				BcMenuBadges::DrawCornerNew(Graphics(), Ui(), TextRender(), Button, 2.0f, BcLocalize("NEW")); // bestclient
-		}
-		// bestclient
-	}
-	// bestclient
-
-	// bestclient
-	if(m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide >= 0 && g_Config.m_UiSettingsPage != SETTINGS_ASSETS)
-		m_AssetsEditorState.m_ExploreSide = -1;
-	if(BestClientUiTheme::IsNewTabOption())
-		RenderSettingsContentNewStyle(MainView);
-	else
-		RenderSettingsContentLegacyStyle(MainView);
-	// bestclient
+	if(!ValidPage)
+		g_Config.m_UiSettingsPage = SETTINGS_GENERAL;
+	RenderSettingsPage(MainView);
 
 	if(NeedRestart)
 	{
@@ -216,7 +173,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 			static CButtonContainer s_RestartButton;
 			if(DoButton_Menu(&s_RestartButton, Localize("Restart"), 0, &RestartButton))
 			{
-				if(Client()->State() == IClient::STATE_ONLINE || GameClient()->Editor()->HasUnsavedData())
+				if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
 				{
 					m_Popup = POPUP_RESTART;
 				}

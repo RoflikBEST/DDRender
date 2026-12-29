@@ -106,18 +106,6 @@ void CTClient::OnInit()
 	BestClientApplyMenuFont(TextRender());
 	// bestclient
 	m_pGraphics = Kernel()->RequestInterface<IEngineGraphics>();
-	FetchTClientInfo();
-
-	char aError[512] = "";
-	if(!Storage()->FileExists("tclient/gui_logo.png", IStorage::TYPE_ALL))
-		str_format(aError, sizeof(aError), TCLocalize("%s not found", DATA_VERSION_PATH), "data/tclient/gui_logo.png");
-	if(aError[0] == '\0')
-		CheckDataVersion(aError, sizeof(aError), Storage()->OpenFile(DATA_VERSION_PATH, IOFLAG_READ, IStorage::TYPE_ALL));
-	if(aError[0] != '\0')
-	{
-		SWarning Warning(aError, TCLocalize("You have probably only installed the TClient DDNet.exe which is not supported, please use the entire TClient folder", "data_version.h"));
-		Client()->AddWarning(Warning);
-	}
 }
 
 static bool LineShouldHighlight(const char *pLine, const char *pName)
@@ -190,18 +178,6 @@ void CTClient::OnMessage(int MsgType, void *pRawMsg)
 			return;
 		}
 
-		// bestclient
-		if(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideChat && g_Config.m_ClFocusModeAutoReply)
-		{
-			char aBuf[256];
-			if(pMsg->m_Team == TEAM_WHISPER_RECV || ServerCommandExists("w"))
-				str_format(aBuf, sizeof(aBuf), "/w %s %s", aPlayerName, g_Config.m_ClFocusModeAutoReplyMessage);
-			else
-				str_format(aBuf, sizeof(aBuf), "%s: %s", aPlayerName, g_Config.m_ClFocusModeAutoReplyMessage);
-			SendNonDuplicateMessage(0, aBuf);
-			return;
-		}
-		// bestclient
 
 		bool WindowActive = m_pGraphics && m_pGraphics->WindowActive();
 		if(g_Config.m_TcAutoReplyMinimized && !WindowActive && m_pGraphics)
@@ -428,16 +404,7 @@ void CTClient::ConCalc(IConsole::IResult *pResult, void *pUserData)
 
 void CTClient::OnConsoleInit()
 {
-	Console()->Register("calc", "r[expression]", CFGFLAG_CLIENT, ConCalc, this, "Evaluate an expression");
-	Console()->Register("airrescue", "", CFGFLAG_CLIENT, ConAirRescue, this, "Rescue to a nearby air tile");
-
-	Console()->Register("tc_random_player", "s[type]", CFGFLAG_CLIENT, ConRandomTee, this, "Randomize player color (0 = all, 1 = body, 2 = feet, 3 = skin, 4 = flag) example: 0011 = randomize skin and flag [number is position]");
-	Console()->Chain("tc_random_player", ConchainRandomColor, this);
-
 	Console()->Register("spec_id", "v[id]", CFGFLAG_CLIENT, ConSpecId, this, "Spectate a player by Id");
-
-	Console()->Register("emote_cycle", "", CFGFLAG_CLIENT, ConEmoteCycle, this, "Cycle through emotes");
-
 	Console()->Chain(
 		"tc_allow_any_res", [](IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData) {
 			pfnCallback(pResult, pCallbackUserData);
@@ -565,16 +532,6 @@ bool CTClient::ServerCommandExists(const char *pCommand)
 
 void CTClient::OnRender()
 {
-	if(m_pTClientInfoTask)
-	{
-		if(m_pTClientInfoTask->State() == EHttpState::DONE)
-		{
-			FinishTClientInfo();
-			ResetTClientInfoTask();
-		}
-	}
-
-	DoFinishCheck();
 }
 
 bool CTClient::NeedUpdate()

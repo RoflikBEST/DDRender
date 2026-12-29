@@ -261,11 +261,6 @@ CConfigManager::CConfigManager()
 {
 	m_pConsole = nullptr;
 	m_pStorage = nullptr;
-	for(ConfigDomain ConfigDomain = ConfigDomain::START; ConfigDomain < ConfigDomain::NUM; ++ConfigDomain)
-	{
-		m_aConfigFile[ConfigDomain] = nullptr;
-		m_aFailed[ConfigDomain] = false;
-	}
 }
 
 void CConfigManager::Init()
@@ -388,103 +383,41 @@ bool CConfigManager::Save()
 	if(!m_pStorage || !g_Config.m_ClSaveSettings)
 		return true;
 
-	bool aFailedError[ConfigDomain::NUM] = {};
-	for(ConfigDomain ConfigDomain = ConfigDomain::START; ConfigDomain < ConfigDomain::NUM; ++ConfigDomain)
-		m_aFailed[ConfigDomain] = false;
-
-	char aaConfigFileTmp[ConfigDomain::NUM][IO_MAX_PATH_LENGTH];
-	for(ConfigDomain ConfigDomain = ConfigDomain::START; ConfigDomain < ConfigDomain::NUM; ++ConfigDomain)
+	// The domains only group settings in memory. Persist them together so that
+	// a saved HUD layout and the corresponding visual options stay in sync.
+	const char *pPath = s_aConfigDomains[ConfigDomain::DDNET].m_aConfigPath;
+	char aTmp[IO_MAX_PATH_LENGTH];
+	m_Failed = false;
+	m_ConfigFile = m_pStorage->OpenFile(IStorage::FormatTmpPath(aTmp, sizeof(aTmp), pPath), IOFLAG_WRITE, IStorage::TYPE_SAVE);
+	if(!m_ConfigFile)
 	{
-		if(s_aConfigDomains[ConfigDomain].m_aConfigPath == nullptr)
+		log_error("config", "Cannot open %s", aTmp);
+		return false;
+	}
+	char aLineBuf[2048];
+	for(const SConfigVariable *pVariable : m_vpAllVariables)
+	{
+		if((pVariable->m_Flags & CFGFLAG_SAVE) && !pVariable->IsDefault())
 		{
-			m_aConfigFile[ConfigDomain] = nullptr;
-			continue;
-		}
-		m_aConfigFile[ConfigDomain] = m_pStorage->OpenFile(IStorage::FormatTmpPath(
-									   aaConfigFileTmp[ConfigDomain], sizeof(aaConfigFileTmp[ConfigDomain]), s_aConfigDomains[ConfigDomain].m_aConfigPath),
-			IOFLAG_WRITE, IStorage::TYPE_SAVE);
-
-		if(!m_aConfigFile[ConfigDomain])
-		{
-			log_error("config", "ERROR: opening %s failed", aaConfigFileTmp[ConfigDomain]);
-			aFailedError[ConfigDomain] = m_aFailed[ConfigDomain] = true;
+			pVariable->Serialize(aLineBuf, sizeof(aLineBuf));
+			WriteLine(aLineBuf);
 		}
 	}
-
-	for(ConfigDomain ConfigDomain = ConfigDomain::START; ConfigDomain < ConfigDomain::NUM; ++ConfigDomain)
-	{
-		if(!s_aConfigDomains[ConfigDomain].m_HasVars)
-			continue;
-		if(!m_aConfigFile[ConfigDomain])
-			continue;
-		char aLineBuf[2048];
-		for(const SConfigVariable *pVariable : m_vpAllVariables)
-		{
-			if(pVariable->m_ConfigDomain == ConfigDomain && (pVariable->m_Flags & CFGFLAG_SAVE) != 0 && !pVariable->IsDefault())
-			{
-				pVariable->Serialize(aLineBuf, sizeof(aLineBuf));
-				WriteLine(aLineBuf, ConfigDomain);
-			}
-		}
-	}
-
-	for(ConfigDomain ConfigDomain = ConfigDomain::START; ConfigDomain < ConfigDomain::NUM; ++ConfigDomain)
-	{
-		if(m_aFailed[ConfigDomain])
-			continue;
-		if(!m_aConfigFile[ConfigDomain])
-			continue;
-		for(const auto &Callback : m_avCallbacks[ConfigDomain])
+	for(const auto &vCallbacks : m_avCallbacks)
+		for(const auto &Callback : vCallbacks)
 			Callback.m_pfnFunc(this, Callback.m_pUserData);
-	}
+	for(const char *pCommand : m_vpUnknownCommands)
+		WriteLine(pCommand);
 
-	if(!m_aFailed[ConfigDomain::DDNET] && m_aConfigFile[ConfigDomain::DDNET])
-		for(const char *pCommand : m_vpUnknownCommands)
-			WriteLine(pCommand);
-
-	for(ConfigDomain ConfigDomain = ConfigDomain::START; ConfigDomain < ConfigDomain::NUM; ++ConfigDomain)
+	const bool Synced = io_sync(m_ConfigFile) == 0;
+	const bool Closed = io_close(m_ConfigFile) == 0;
+	m_ConfigFile = nullptr;
+	if(m_Failed || !Synced || !Closed || !m_pStorage->RenameFile(aTmp, pPath, IStorage::TYPE_SAVE))
 	{
-		if(!m_aConfigFile[ConfigDomain])
-			continue;
-		if(m_aFailed[ConfigDomain])
-		{
-			if(!aFailedError[ConfigDomain])
-			{
-				log_error("config", "ERROR: writing to %s failed", aaConfigFileTmp[ConfigDomain]);
-				aFailedError[ConfigDomain] = true;
-			}
-		}
-		else
-		{
-			if(io_sync(m_aConfigFile[ConfigDomain]) != 0)
-			{
-				log_error("config", "ERROR: synchronizing %s failed", aaConfigFileTmp[ConfigDomain]);
-				aFailedError[ConfigDomain] = m_aFailed[ConfigDomain] = true;
-			}
-			else if(io_close(m_aConfigFile[ConfigDomain]) != 0)
-			{
-				log_error("config", "ERROR: closing %s failed", aaConfigFileTmp[ConfigDomain]);
-				aFailedError[ConfigDomain] = m_aFailed[ConfigDomain] = true;
-			}
-			else if(!m_pStorage->RenameFile(aaConfigFileTmp[ConfigDomain], s_aConfigDomains[ConfigDomain].m_aConfigPath, IStorage::TYPE_SAVE))
-			{
-				log_error("config", "ERROR: renaming %s to %s failed", aaConfigFileTmp[ConfigDomain], s_aConfigDomains[ConfigDomain].m_aConfigPath);
-				aFailedError[ConfigDomain] = m_aFailed[ConfigDomain] = true;
-			}
-			else
-			{
-				log_info("config", "saved to %s", s_aConfigDomains[ConfigDomain].m_aConfigPath);
-			}
-		}
+		log_error("config", "Failed to save %s", pPath);
+		return false;
 	}
-
-	for(ConfigDomain ConfigDomain = ConfigDomain::START; ConfigDomain < ConfigDomain::NUM; ++ConfigDomain)
-		m_aConfigFile[ConfigDomain] = nullptr;
-
-	for(ConfigDomain ConfigDomain = ConfigDomain::START; ConfigDomain < ConfigDomain::NUM; ++ConfigDomain)
-		if(m_aFailed[ConfigDomain])
-			return false;
-
+	log_info("config", "saved to %s", pPath);
 	return true;
 }
 
@@ -493,13 +426,13 @@ void CConfigManager::RegisterCallback(SAVECALLBACKFUNC pfnFunc, void *pUserData,
 	m_avCallbacks[ConfigDomain].emplace_back(pfnFunc, pUserData);
 }
 
-void CConfigManager::WriteLine(const char *pLine, ConfigDomain ConfigDomain)
+void CConfigManager::WriteLine(const char *pLine, ConfigDomain)
 {
-	if(!m_aConfigFile[ConfigDomain] ||
-		io_write(m_aConfigFile[ConfigDomain], pLine, str_length(pLine)) != static_cast<unsigned>(str_length(pLine)) ||
-		!io_write_newline(m_aConfigFile[ConfigDomain]))
+	if(!m_ConfigFile ||
+		io_write(m_ConfigFile, pLine, str_length(pLine)) != static_cast<unsigned>(str_length(pLine)) ||
+		!io_write_newline(m_ConfigFile))
 	{
-		m_aFailed[ConfigDomain] = true;
+		m_Failed = true;
 	}
 }
 

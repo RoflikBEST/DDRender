@@ -26,12 +26,6 @@ CEffects::CEffects()
 void CEffects::AirJump(vec2 Pos, float Alpha, float Volume, bool OtherPlayer)
 {
 	// bestclient
-	if(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideEffects)
-	{
-		if(g_Config.m_SndGame && !BestClientShouldMuteOthersAirJumpSound(g_Config.m_BcMuteOthersAirJump, OtherPlayer))
-			GameClient()->m_Sounds.PlayAt(CSounds::CHN_WORLD, SOUND_PLAYER_AIRJUMP, Volume, Pos);
-		return;
-	}
 	// bestclient
 
 	CParticle p;
@@ -91,8 +85,6 @@ void CEffects::PowerupShine(vec2 Pos, vec2 Size, float Alpha)
 void CEffects::FreezingFlakes(vec2 Pos, vec2 Size, float Alpha)
 {
 	// bestclient
-	if(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideEffects)
-		return;
 	// bestclient
 
 	if(!m_Add5hz)
@@ -413,21 +405,11 @@ void CEffects::Explosion(vec2 Pos, float Alpha)
 		p.m_StartAlpha = p.m_Color.a;
 		GameClient()->m_Particles.Add(CParticles::GROUP_GENERAL, &p);
 	}
-
-	// bestclient
-	GameClient()->m_PhysicBalls.OnExplosion(Pos, Alpha == 1.0f);
-	// bestclient
 }
 
 void CEffects::HammerHit(vec2 Pos, float Alpha, float Volume, bool OtherPlayer)
 {
 	// bestclient
-	if(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideEffects)
-	{
-		if(g_Config.m_SndGame && !BestClientShouldMuteOthersHammerHitSound(g_Config.m_BcMuteOthersHammer, OtherPlayer))
-			GameClient()->m_Sounds.PlayAt(CSounds::CHN_WORLD, SOUND_HAMMER_HIT, Volume, Pos);
-		return;
-	}
 	// bestclient
 
 	// add the explosion

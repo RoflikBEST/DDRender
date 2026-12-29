@@ -469,8 +469,6 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 				m_ScoreboardPopupContext.m_IsSpectating = true;
 
 				// bestclient
-				m_ScoreboardPopupContext.m_VoiceVolumePreview = -1;
-				m_ScoreboardPopupContext.m_VoiceVolumeDirty = false;
 				m_ScoreboardPopupContext.m_ShowCopyGunpack = GameClient()->m_BestClient.CanCopyGunpack(pInfo->m_ClientId);
 				Ui()->DoPopupMenu(&m_ScoreboardPopupContext, Ui()->MouseX(), Ui()->MouseY(), POPUP_WIDTH,
 					BestClientScoreboardPlayerPopupHeight(GameClient(), m_ScoreboardPopupContext.m_IsLocal, true, m_ScoreboardPopupContext.m_ClientId, m_ScoreboardPopupContext.m_ShowCopyGunpack), &m_ScoreboardPopupContext, CScoreboardPopupContext::Render);
@@ -587,7 +585,7 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 	const float TeeLength = 60.0f * TeeSizeMod;
 	const float NameOffset = TeeOffset + TeeLength;
 	// bestclient
-	const bool ShowPoints = GameClient()->m_ShowPoints.ActiveOnCurrentServer();
+	constexpr bool ShowPoints = false;
 	const float PointsLength = ShowPoints ? 50.0f : 0.0f;
 	const float PointsReserve = ShowPoints ? (PointsLength + 15.0f - 2.5f) : 0.0f;
 	// bestclient
@@ -765,8 +763,6 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 					m_ScoreboardPopupContext.m_IsSpectating = false;
 
 					// bestclient
-					m_ScoreboardPopupContext.m_VoiceVolumePreview = -1;
-					m_ScoreboardPopupContext.m_VoiceVolumeDirty = false;
 					m_ScoreboardPopupContext.m_ShowCopyGunpack = GameClient()->m_BestClient.CanCopyGunpack(pInfo->m_ClientId);
 					Ui()->DoPopupMenu(&m_ScoreboardPopupContext, Ui()->MouseX(), Ui()->MouseY(), POPUP_WIDTH,
 						BestClientScoreboardPlayerPopupHeight(GameClient(), m_ScoreboardPopupContext.m_IsLocal, false, m_ScoreboardPopupContext.m_ClientId, m_ScoreboardPopupContext.m_ShowCopyGunpack), &m_ScoreboardPopupContext, CScoreboardPopupContext::Render);
@@ -788,45 +784,6 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 			ScorePosition.y = Row.y;
 			ScorePosition.h = Row.h;
 
-			// bestclient
-			const int ClientIndicatorImage = g_Config.m_BcClientIndicatorInScoreboard ? GameClient()->m_ClientIndicator.PlayerIndicatorImage(pInfo->m_ClientId) : -1;
-			const bool ShowClientIndicator = ClientIndicatorImage >= 0;
-			const bool TeamNumberVisible = NumPlayers > 8 && IsFirstDDTeamRow;
-			const bool ShiftIndicatorForTeamTime = ShowClientIndicator && UseTime && TeamNumberVisible;
-			const float IndicatorIconSize = FontSize * (0.8f + 0.3f * g_Config.m_BcClientIndicatorInSoreboardSize / 100.0f);
-			const float IndicatorIconSpacing = 4.0f;
-			float IndicatorIconPosX = 0.0f;
-			if(ShowClientIndicator)
-			{
-				if(ShiftIndicatorForTeamTime)
-				{
-					const float TeamFontSize = FontSize / 1.5f;
-					char aTeamWidthBuf[64];
-					if(DDTeam == GameClient()->m_Teams.TeamSuper())
-						str_copy(aTeamWidthBuf, Localize("Super"));
-					else
-						str_format(aTeamWidthBuf, sizeof(aTeamWidthBuf), "%d", DDTeam);
-					const float TeamNumberWidth = TextRender()->TextWidth(TeamFontSize, aTeamWidthBuf);
-					IndicatorIconPosX = Row.x + TeamNumberWidth + IndicatorIconSpacing;
-					ScorePosition.x += IndicatorIconSize * 0.5f;
-				}
-				else
-				{
-					const float IconOffsetRight = 10.0f;
-					IndicatorIconPosX = ScoreOffset - IndicatorIconSize - IndicatorIconSpacing + IconOffsetRight;
-					if(TeamNumberVisible)
-					{
-						const float TeamFontSize = FontSize / 1.5f;
-						char aTeamWidthBuf[64];
-						str_format(aTeamWidthBuf, sizeof(aTeamWidthBuf), "%d", DDTeam);
-						float TeamLabelWidth = TextRender()->TextWidth(TeamFontSize, aTeamWidthBuf);
-						str_format(aTeamWidthBuf, sizeof(aTeamWidthBuf), "(%d/%d)", MaxTeamSize, MaxTeamSize);
-						TeamLabelWidth = std::max(TeamLabelWidth, TextRender()->TextWidth(TeamFontSize, aTeamWidthBuf));
-						IndicatorIconPosX += TeamLabelWidth + 4.0f;
-					}
-				}
-			}
-			// bestclient
 			auto DoMillisecondTooltip = [&](const CUIRect *pRect, int64_t TimeInMillis, float WidthHint) {
 				if(m_MouseUnlocked && pRect->Inside(Ui()->MousePos()))
 				{
@@ -872,16 +829,6 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				Player.m_Score.Render(TextRender(), vec2(ScoreOffset + ScoreLength - Player.m_Score.Width(), TextY), TextColor);
 			}
 
-			// bestclient
-			if(ShowClientIndicator)
-			{
-				const CUIRect IconRect = {
-					IndicatorIconPosX,
-					Row.y + (Row.h - IndicatorIconSize) / 2.0f,
-					IndicatorIconSize,
-					IndicatorIconSize};
-				BestClientRenderIndicatorImage(Graphics(), IconRect, ClientIndicatorImage);
-			}
 			// bestclient
 
 			// CTF flag
@@ -944,11 +891,6 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				{
 					NameColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClAuthedPlayerColor));
 				}
-				// TClient
-				if(pInfo->m_ClientId >= 0 && g_Config.m_TcWarList && g_Config.m_TcWarListScoreboard && GameClient()->m_WarList.GetAnyWar(pInfo->m_ClientId))
-				{
-					NameColor = GameClient()->m_WarList.GetNameplateColor(pInfo->m_ClientId);
-				}
 
 				float NameTextOffset = NameOffset;
 				// bestclient
@@ -971,8 +913,7 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 					NameTextOffset += Player.m_MuteMark.Width();
 				}
 				// bestclient
-				const bool HasWarNameColor = pInfo->m_ClientId >= 0 && g_Config.m_TcWarList && g_Config.m_TcWarListScoreboard && GameClient()->m_WarList.GetAnyWar(pInfo->m_ClientId);
-				if(!HasWarNameColor && pInfo->m_ClientId >= 0 && g_Config.m_BcNameplateGradient && CBcGradient::AppliesTo(pInfo->m_ClientId, GameClient()))
+				if(pInfo->m_ClientId >= 0 && g_Config.m_BcNameplateGradient && CBcGradient::AppliesTo(pInfo->m_ClientId, GameClient()))
 				{
 					const float Phase = CBcGradient::AnimatePhase(Client()->GlobalTime());
 					std::vector<STextColorSplit> vGradientSplits;
@@ -1002,20 +943,6 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				}
 			}
 
-			// bestclient
-			if(ShowPoints)
-			{
-				GameClient()->m_ShowPoints.RequestPoints(ClientData.m_aName);
-				int Points = 0;
-				if(GameClient()->m_ShowPoints.TryGetPoints(ClientData.m_aName, &Points))
-				{
-					str_format(aBuf, sizeof(aBuf), "%d", Points);
-					TextRender()->TextColor(TextColor.r, TextColor.g, TextColor.b, TextColor.a * 0.75f);
-					TextRender()->Text(PointsOffset + (PointsLength - std::min(TextRender()->TextWidth(FontSize, aBuf), PointsLength)) / 2.0f, TextY, FontSize, aBuf);
-					TextRender()->TextColor(TextColor);
-				}
-			}
-			// bestclient
 
 			// clan
 			{
@@ -1024,16 +951,10 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				{
 					ClanColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClSameClanColor));
 				}
-				// TClient
-				if(pInfo->m_ClientId >= 0 && g_Config.m_TcWarList && g_Config.m_TcWarListScoreboard && GameClient()->m_WarList.GetAnyWar(pInfo->m_ClientId))
-				{
-					ClanColor = GameClient()->m_WarList.GetClanColor(pInfo->m_ClientId);
-				}
 
 				// bestclient
-				const bool HasWarClanColor = pInfo->m_ClientId >= 0 && g_Config.m_TcWarList && g_Config.m_TcWarListScoreboard && GameClient()->m_WarList.GetAnyWar(pInfo->m_ClientId);
 				const bool SameClanColor = GameClient()->m_aLocalIds[g_Config.m_ClDummy] >= 0 && ClientData.m_aClan[0] != '\0' && str_comp(ClientData.m_aClan, GameClient()->m_aClients[GameClient()->m_aLocalIds[g_Config.m_ClDummy]].m_aClan) == 0;
-				if(!HasWarClanColor && pInfo->m_ClientId >= 0 && g_Config.m_BcNameplateGradientClan && CBcGradient::AppliesTo(pInfo->m_ClientId, GameClient()))
+				if(pInfo->m_ClientId >= 0 && g_Config.m_BcNameplateGradientClan && CBcGradient::AppliesTo(pInfo->m_ClientId, GameClient()))
 				{
 					const float Phase = CBcGradient::AnimatePhase(Client()->GlobalTime());
 					std::vector<STextColorSplit> vGradientSplits;
@@ -1196,12 +1117,6 @@ void CScoreboard::OnRender()
 	}
 
 	// bestclient
-	if(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideScoreboard)
-	{
-		if(m_MouseUnlocked)
-			LockMouse();
-		return;
-	}
 	// bestclient
 
 	if(!GameClient()->m_Menus.IsActive() && !GameClient()->m_Chat.IsActive())
@@ -1226,7 +1141,7 @@ void CScoreboard::OnRender()
 	const auto &aTeamSize = GameClient()->m_Snap.m_aTeamSize;
 	const int NumPlayers = Teams ? std::max(aTeamSize[TEAM_RED], aTeamSize[TEAM_BLUE]) : aTeamSize[TEAM_RED];
 
-	const bool ShowPoints = GameClient()->m_ShowPoints.ActiveOnCurrentServer();
+	constexpr bool ShowPoints = false;
 	int NumScoreboardColumns = 1;
 	if(Teams || (!Teams && NumPlayers > 16 && NumPlayers <= 64))
 		NumScoreboardColumns = 2;
@@ -1454,8 +1369,6 @@ bool CScoreboard::IsShown() const
 {
 	if(!IsActive())
 		return false;
-	if(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideScoreboard)
-		return false;
 	return true;
 }
 // bestclient
@@ -1566,39 +1479,6 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 		}
 		pUi->DoToolTip(&pPopupContext->m_EmoticonAction, &Action, Client.m_EmoticonIgnore ? Localize("Unmute emoticons") : Localize("Mute emoticons"));
 
-		// bestclient
-		View.HSplitTop(ItemSpacing * 2, nullptr, &View);
-		View.HSplitTop(ActionSize, &Container, &View);
-		Container.VSplitLeft(ActionSize, &Action, &Container);
-
-		const CWarDataCache &WarData = pScoreboard->GameClient()->m_WarList.GetWarData(Client.ClientId());
-		const bool IsInTeamList = WarData.m_WarGroupMatches.size() > 2 && WarData.m_WarGroupMatches[2];
-		const bool TeamHot = pUi->HotItem() == &pPopupContext->m_TeamAction;
-		ColorRGBA TeamActionColor = TeamHot ? (IsInTeamList ? ColorRGBA(1.0f, 0.42f, 0.42f, 0.8f * pUi->ButtonColorMul(&pPopupContext->m_TeamAction)) : ColorRGBA(0.53f, 0.78f, 0.53f, 0.8f * pUi->ButtonColorMul(&pPopupContext->m_TeamAction))) : (IsInTeamList ? ColorRGBA(0.53f, 0.78f, 0.53f, 0.8f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.5f));
-		if(pUi->DoButton_FontIcon(&pPopupContext->m_TeamAction, FontIcon::ICON_USERS, IsInTeamList, &Action, BUTTONFLAG_LEFT, ActionCorners, true, TeamActionColor))
-		{
-			if(IsInTeamList)
-				pScoreboard->GameClient()->m_WarList.RemoveWarEntryInGame(2, Client.m_aName, false);
-			else
-				pScoreboard->GameClient()->m_WarList.AddWarEntryInGame(2, Client.m_aName, "", false);
-		}
-		pUi->DoToolTip(&pPopupContext->m_TeamAction, &Action, IsInTeamList ? Localize("Remove from teammates") : Localize("Add to teammates"));
-
-		Container.VSplitLeft(ActionSpacing, nullptr, &Container);
-		Container.VSplitLeft(ActionSize, &Action, &Container);
-
-		const bool IsInWarList = WarData.m_WarGroupMatches.size() > 1 && WarData.m_WarGroupMatches[1];
-		const bool WarHot = pUi->HotItem() == &pPopupContext->m_WarAction;
-		ColorRGBA WarActionColor = WarHot ? (IsInWarList ? ColorRGBA(0.53f, 0.78f, 0.53f, 0.8f * pUi->ButtonColorMul(&pPopupContext->m_WarAction)) : ColorRGBA(1.0f, 0.42f, 0.42f, 0.8f * pUi->ButtonColorMul(&pPopupContext->m_WarAction))) : (IsInWarList ? ColorRGBA(1.0f, 0.42f, 0.42f, 0.8f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.5f));
-		if(pUi->DoButton_FontIcon(&pPopupContext->m_WarAction, FontIcon::FLAG_CHECKERED, IsInWarList, &Action, BUTTONFLAG_LEFT, ActionCorners, true, WarActionColor))
-		{
-			if(IsInWarList)
-				pScoreboard->GameClient()->m_WarList.RemoveWarEntryInGame(1, Client.m_aName, false);
-			else
-				pScoreboard->GameClient()->m_WarList.AddWarEntryInGame(1, Client.m_aName, "", false);
-		}
-		pUi->DoToolTip(&pPopupContext->m_WarAction, &Action, IsInWarList ? Localize("Remove from warlist") : Localize("Add to warlist"));
-		// bestclient
 	}
 
 	bool IsSpectating = pScoreboard->GameClient()->ViewSpecInfo().m_Active && pScoreboard->GameClient()->ViewSpecInfo().m_SpectatorId == pPopupContext->m_ClientId; // bestclient
@@ -1695,47 +1575,6 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 		SayNamed("/swap");
 	});
 
-	if(!pPopupContext->m_IsLocal && g_Config.m_BcVoiceChatEnable)
-	{
-		View.HSplitTop(ItemSpacing * 2, nullptr, &View);
-		View.HSplitTop(ButtonSize, &Container, &View);
-		const bool VoiceMuted = pScoreboard->GameClient()->m_VoiceChat.IsNameMuted(Client.m_aName);
-		if(pUi->DoButton_PopupMenu(&pPopupContext->m_VoiceMuteButton, VoiceMuted ? Localize("Voice unmute") : Localize("Voice mute"), &Container, FontSize, TEXTALIGN_MC))
-		{
-			char aCmd[MAX_NAME_LENGTH + 32];
-			str_format(aCmd, sizeof(aCmd), !VoiceMuted ? "!vmute \"%s\"" : "!vunmute \"%s\"", Client.m_aName);
-			pScoreboard->GameClient()->m_VoiceChat.TryHandleChatCommand(aCmd);
-		}
-
-		View.HSplitTop(ItemSpacing * 2, nullptr, &View);
-		View.HSplitTop(ButtonSize, &Container, &View);
-		const int ConfigVoiceVolume = pScoreboard->GameClient()->m_VoiceChat.GetNameVolumePercent(Client.m_aName);
-		if(pPopupContext->m_VoiceVolumePreview < 1 || pPopupContext->m_VoiceVolumePreview > 100)
-			pPopupContext->m_VoiceVolumePreview = ConfigVoiceVolume;
-		if(!pUi->CheckActiveItem(&pPopupContext->m_VoiceVolumeSlider) && !pPopupContext->m_VoiceVolumeDirty)
-			pPopupContext->m_VoiceVolumePreview = ConfigVoiceVolume;
-
-		CUIRect VoiceVolumeLabel, VoiceVolumeSlider;
-		Container.VSplitLeft(36.0f, &VoiceVolumeLabel, &VoiceVolumeSlider);
-		char aVoiceVolume[16];
-		str_format(aVoiceVolume, sizeof(aVoiceVolume), "%d%%", std::clamp(pPopupContext->m_VoiceVolumePreview, 1, 100));
-		pUi->DoLabel(&VoiceVolumeLabel, aVoiceVolume, FontSize, TEXTALIGN_ML);
-		const float CurrentVoiceVolumeRel = std::clamp(pPopupContext->m_VoiceVolumePreview / 100.0f, 0.01f, 1.0f);
-		const float NewVoiceVolumeRel = pUi->DoScrollbarH(&pPopupContext->m_VoiceVolumeSlider, &VoiceVolumeSlider, CurrentVoiceVolumeRel);
-		const int NewVoiceVolume = std::clamp((int)std::lround(NewVoiceVolumeRel * 100.0f), 1, 100);
-		if(NewVoiceVolume != pPopupContext->m_VoiceVolumePreview)
-		{
-			pPopupContext->m_VoiceVolumePreview = NewVoiceVolume;
-			pPopupContext->m_VoiceVolumeDirty = true;
-		}
-		if(pPopupContext->m_VoiceVolumeDirty && !pUi->CheckActiveItem(&pPopupContext->m_VoiceVolumeSlider))
-		{
-			char aCmd[MAX_NAME_LENGTH + 48];
-			str_format(aCmd, sizeof(aCmd), "!volume \"%s\" %d", Client.m_aName, std::clamp(pPopupContext->m_VoiceVolumePreview, 1, 100));
-			pScoreboard->GameClient()->m_VoiceChat.TryHandleChatCommand(aCmd);
-			pPopupContext->m_VoiceVolumeDirty = false;
-		}
-	}
 
 	const int LocalId = pScoreboard->GameClient()->m_aLocalIds[g_Config.m_ClDummy];
 	const int LocalTeam = LocalId >= 0 ? pScoreboard->GameClient()->m_Teams.Team(LocalId) : TEAM_FLOCK;

@@ -42,12 +42,6 @@ namespace
 	// bestclient
 	CUIRect PushHudRectFromMusicPlayer(CGameClient *pGameClient, CUIRect Rect, float HudWidth, float HudHeight, bool ForcePreview)
 	{
-		if(ForcePreview || pGameClient == nullptr || Rect.w <= 0.0f || Rect.h <= 0.0f)
-			return Rect;
-
-		const vec2 Offset = pGameClient->m_MusicPlayer.GetHudPushOffsetForRect(Rect, HudWidth, HudHeight, 2.0f);
-		Rect.x += Offset.x;
-		Rect.y += Offset.y;
 		return Rect;
 	}
 
@@ -177,18 +171,6 @@ void CHud::OnInit()
 
 void CHud::RenderGameTimer()
 {
-	// bestclient
-	if(GameClient()->m_Training.Active())
-	{
-		GameClient()->m_Training.RenderTimer();
-		return;
-	}
-	// bestclient
-	// bestclient
-	const bool MusicPlayerOccupiesTimerSlot = g_Config.m_BcMusicPlayer != 0 && !(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideSongPlayer);
-	if(MusicPlayerOccupiesTimerSlot)
-		return;
-	// bestclient
 
 	float Half = m_Width / 2.0f;
 
@@ -235,10 +217,6 @@ void CHud::RenderGameTimer()
 
 void CHud::RenderPauseNotification()
 {
-	// bestclient
-	if(GameClient()->m_Training.Active())
-		return;
-	// bestclient
 	if(GameClient()->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED &&
 		!(GameClient()->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_GAMEOVER))
 	{
@@ -2380,17 +2358,6 @@ void CHud::OnRender()
 	if(g_Config.m_ClShowhud)
 #endif
 	{
-		// bestclient
-		const bool FocusModeActive = g_Config.m_ClFocusMode;
-		const bool HideHudInFocusMode = g_Config.m_ClFocusModeHideHud;
-		const bool HideUIInFocusMode = g_Config.m_ClFocusModeHideUI;
-
-		if(FocusModeActive && HideHudInFocusMode)
-		{
-			RenderCursor();
-			return;
-		}
-		// bestclient
 
 		if(GameClient()->m_Snap.m_LocalClientId >= 0 && GameClient()->ViewLocalCharacter() && !GameClient()->ViewSpecInfo().m_Active && !(GameClient()->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_GAMEOVER)) // bestclient
 		{
@@ -2403,7 +2370,7 @@ void CHud::OnRender()
 				RenderPlayerState(GameClient()->m_Snap.m_LocalClientId);
 			}
 			// bestclient
-			if(!HudEditorActive && !(FocusModeActive && HideUIInFocusMode))
+			if(!HudEditorActive)
 				RenderSpectatorCount();
 			if(!HudEditorActive)
 				RenderMovementInformation();
@@ -2440,11 +2407,8 @@ void CHud::OnRender()
 		if(!HudEditorActive)
 		{
 			RenderScoreHud();
-			if(!(FocusModeActive && HideUIInFocusMode))
-				RenderDummyActions();
 			RenderFrozenHud();
 			RenderNotifyLast();
-			if(!(FocusModeActive && HideUIInFocusMode))
 				RenderLocalTime();
 			GameClient()->m_Voting.Render();
 		}
@@ -2457,10 +2421,6 @@ void CHud::OnRender()
 		if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 			RenderConnectionWarning();
 		RenderTeambalanceWarning();
-		// bestclient
-		GameClient()->m_VoiceChat.RenderHudMuteStatusIndicator(m_Width, m_Height);
-		GameClient()->m_VoiceChat.RenderHudTalkingIndicator(m_Width, m_Height);
-		// bestclient
 		if(g_Config.m_ClShowRecord)
 			RenderRecord();
 	}

@@ -91,11 +91,6 @@ class IFavorites *CComponentInterfaces::Favorites() const
 	return m_pClient->Favorites();
 }
 
-class IServerBrowser *CComponentInterfaces::ServerBrowser() const
-{
-	return m_pClient->ServerBrowser();
-}
-
 class CLayers *CComponentInterfaces::Layers() const
 {
 	return m_pClient->Layers();

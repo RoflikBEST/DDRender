@@ -320,7 +320,7 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 	MainView.HSplitBottom(TotalHeight, nullptr, &DemoControlsProbe);
 	DemoControlsProbe.VSplitLeft(50.0f, nullptr, &DemoControlsProbe);
 	// bestclient
-	DemoControlsProbe.VSplitLeft(635.0f, &DemoControlsProbe, nullptr);
+	DemoControlsProbe.VSplitLeft(673.0f, &DemoControlsProbe, nullptr);
 	// bestclient
 	DemoControlsProbe.x += m_DemoControlsPositionOffset.x;
 	DemoControlsProbe.y += m_DemoControlsPositionOffset.y;
@@ -355,7 +355,7 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 	MainView.HSplitBottom(TotalHeight, nullptr, &DemoControls);
 	DemoControls.VSplitLeft(50.0f, nullptr, &DemoControls);
 	// bestclient
-	DemoControls.VSplitLeft(635.0f, &DemoControls, nullptr);
+	DemoControls.VSplitLeft(673.0f, &DemoControls, nullptr);
 	// bestclient
 	const CUIRect DemoControlsOriginal = DemoControls;
 	DemoControls.x += m_DemoControlsPositionOffset.x;
@@ -789,6 +789,17 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 		DemolistOnUpdate(false);
 	}
 	Ui()->DoToolTip(&s_ExitButton, &Button, Localize("Close the demo player"));
+
+	ButtonBar.VSplitRight(Margins, &ButtonBar, nullptr);
+	ButtonBar.VSplitRight(ButtonbarHeight * 1.65f, &ButtonBar, &Button);
+	static CButtonContainer s_HudEditorButton;
+	if(DoButton_Menu(&s_HudEditorButton, "HUD", 0, &Button))
+	{
+		SetActive(false);
+		GameClient()->m_HudEditor.Activate();
+		return;
+	}
+	Ui()->DoToolTip(&s_HudEditorButton, &Button, BcLocalize("HUD editor"));
 
 	// toggle keyboard shortcuts button
 	ButtonBar.VSplitRight(Margins, &ButtonBar, nullptr);

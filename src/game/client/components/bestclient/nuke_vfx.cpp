@@ -20,8 +20,7 @@ bool CWeaponVfx::TriggerExplosion(vec2 Pos, float Alpha)
 	const bool Glow = g_Config.m_BcRocketGlow && g_Config.m_BcRocketGlowPower > 0;
 	if(!Glow && !g_Config.m_BcMemeNukeExplosion)
 		return false;
-	if(Alpha <= 0.001f || GameClient()->OptimizerDisableParticles() || !GameClient()->OptimizerAllowRenderPos(Pos) ||
-		(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideEffects))
+	if(Alpha <= 0.001f || GameClient()->OptimizerDisableParticles() || !GameClient()->OptimizerAllowRenderPos(Pos))
 		return true;
 	const ColorRGBA Color(1.0f, 0.65f, 0.20f, Alpha);
 	if(Glow)
@@ -60,8 +59,7 @@ void CWeaponVfx::AddShake(float Intensity, float Duration, vec2 SourcePos)
 
 void CWeaponVfx::ApplyCameraShake(vec2 &Center)
 {
-	if(!g_Config.m_BcMemeNukeExplosion || g_Config.m_BcMemeNukeShake <= 0 || GameClient()->OptimizerDisableParticles() ||
-		(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideEffects))
+	if(!g_Config.m_BcMemeNukeExplosion || g_Config.m_BcMemeNukeShake <= 0 || GameClient()->OptimizerDisableParticles())
 	{
 		m_ShakeTimer = 0.0f;
 		return;

@@ -28,7 +28,7 @@ bool CWeaponVfx::RenderRocketTrail(const CProjectileData &Data, float Time, floa
 {
 	if(!g_Config.m_BcRocketGlow || g_Config.m_BcRocketGlowPower <= 0)
 		return false;
-	if(GameClient()->OptimizerDisableParticles() || (g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideEffects))
+	if(GameClient()->OptimizerDisableParticles())
 		return true;
 	constexpr int NumSamples = 16;
 	vec2 aPoints[NumSamples];

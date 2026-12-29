@@ -134,8 +134,6 @@ void CFlyingNamePlates::RenderRopeGame(vec2 Position, const CNetObj_PlayerInfo *
 		return;
 	if(g_Config.m_BcFlyingNamePlatesHideLine)
 		return;
-	if(g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideNames)
-		return;
 	if(!(pPlayerInfo->m_Local ? g_Config.m_ClNamePlatesOwn : g_Config.m_ClNamePlates))
 		return;
 

@@ -22,6 +22,9 @@ class CEmoticon : public CComponent
 	vec2 m_SelectorMouse;
 	int m_SelectedEmote;
 	int m_SelectedEyeEmote;
+	int m_EyeTee = -1;
+	int m_EyeEmote = 0;
+	int m_EyeTick = 0;
 
 	CUi::CTouchState m_TouchState;
 	bool m_TouchPressedOutside;
@@ -42,6 +45,7 @@ public:
 
 	void Emote(int Emoticon);
 	void EyeEmote(int EyeEmote);
+	int DemoExpression(int ClientId, int Recorded);
 
 	bool IsActive() const { return m_Active; }
 

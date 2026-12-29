@@ -134,7 +134,7 @@ void CCommandProcessorFragment_OpenGL3_3::Cmd_BeforeSwap()
 {
 	SBcMotionBlurOpenGLState &State = m_MotionBlur;
 	const bool Enabled = BcMotionBlurEnabled();
-	if(Enabled != State.m_EnabledLastFrame)
+	if(g_ResetMotionBlurHistory.exchange(false) || Enabled != State.m_EnabledLastFrame)
 	{
 		State.m_HistoryValid = false;
 		State.m_LastTime = 0;

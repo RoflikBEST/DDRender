@@ -13,7 +13,7 @@
 #include <engine/client/checksum.h>
 #include <engine/client/friends.h>
 #include <engine/client/ghost.h>
-#include <engine/client/serverbrowser.h>
+#include <engine/serverbrowser.h>
 #include <engine/client/updater.h>
 #include <engine/editor.h>
 #include <engine/graphics.h>
@@ -63,9 +63,7 @@ class CClient : public IClient, public CDemoPlayer::IListener
 	CConfig *m_pConfig = nullptr;
 	IConsole *m_pConsole = nullptr;
 	IDiscord *m_pDiscord = nullptr;
-	IEditor *m_pEditor = nullptr;
 	IEngine *m_pEngine = nullptr;
-	IFavorites *m_pFavorites = nullptr;
 	IGameClient *m_pGameClient = nullptr;
 	IEngineGraphics *m_pGraphics = nullptr;
 	IEngineHttp *m_pHttp = nullptr;
@@ -84,7 +82,6 @@ class CClient : public IClient, public CDemoPlayer::IListener
 	CDemoEditor m_DemoEditor;
 	CGhostRecorder m_GhostRecorder;
 	CGhostLoader m_GhostLoader;
-	CServerBrowser m_ServerBrowser;
 	CUpdater m_Updater;
 	CFriends m_Friends;
 	CFriends m_Foes;
@@ -109,7 +106,6 @@ class CClient : public IClient, public CDemoPlayer::IListener
 	bool m_AutoScreenshotRecycle = false;
 	bool m_AutoStatScreenshotRecycle = false;
 	bool m_AutoCSVRecycle = false;
-	bool m_EditorActive = false;
 
 	int m_aAckGameTick[NUM_DUMMIES] = {-1, -1};
 	int m_aCurrentRecvTick[NUM_DUMMIES] = {0, 0};
@@ -167,7 +163,6 @@ class CClient : public IClient, public CDemoPlayer::IListener
 	std::optional<CMapDetails> m_MapDetails;
 
 	EInfoState m_InfoState = EInfoState::ERROR;
-	std::shared_ptr<IHttpRequest> m_pDDNetInfoTask = nullptr;
 
 	// time
 	CSmoothTime m_aGameTime[NUM_DUMMIES];
@@ -260,11 +255,6 @@ class CClient : public IClient, public CDemoPlayer::IListener
 	int64_t m_OwnExecutableSize = 0;
 	IOHANDLE m_OwnExecutable = nullptr;
 
-	// favorite command handling
-	bool m_FavoritesGroup = false;
-	bool m_FavoritesGroupAllowPing = false;
-	int m_FavoritesGroupNum = 0;
-	NETADDR m_aFavoritesGroupAddresses[MAX_SERVER_ADDRESSES];
 
 	void UpdateDemoIntraTimers();
 	int MaxLatencyTicks() const;
@@ -396,9 +386,6 @@ public:
 	int TranslateSysMsg(int *pMsgId, bool System, CUnpacker *pUnpacker, CPacker *pPacker, CNetChunk *pPacket, bool *pIsExMsg);
 
 	bool PreprocessConnlessPacket7(CNetChunk *pPacket);
-	void ProcessConnlessPacket(CNetChunk *pPacket);
-	void ProcessServerInfo(int Type, NETADDR *pFrom, const void *pData, int DataSize);
-	void ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy);
 
 	int UnpackAndValidateSnapshot(CSnapshot *pFrom, CSnapshotBuffer *pTo);
 
@@ -407,8 +394,6 @@ public:
 
 	EInfoState InfoState() const override { return m_InfoState; }
 	void RequestDDNetInfo() override;
-	void ResetDDNetInfoTask();
-	void LoadDDNetInfo();
 
 	bool IsSixup() const override { return m_Sixup; }
 
@@ -419,7 +404,6 @@ public:
 	int MapDownloadAmount() const override { return !m_pMapdownloadTask ? m_MapdownloadAmount : (int)m_pMapdownloadTask->Current(); }
 	int MapDownloadTotalsize() const override { return !m_pMapdownloadTask ? m_MapdownloadTotalsize : (int)m_pMapdownloadTask->Size(); }
 
-	void PumpNetwork();
 
 	void OnDemoPlayerSnapshot(void *pData, int Size) override;
 	void OnDemoPlayerMessage(void *pData, int Size) override;
@@ -464,16 +448,11 @@ public:
 	static void Con_Rcon(IConsole::IResult *pResult, void *pUserData);
 	static void Con_RconAuth(IConsole::IResult *pResult, void *pUserData);
 	static void Con_RconLogin(IConsole::IResult *pResult, void *pUserData);
-	static void Con_BeginFavoriteGroup(IConsole::IResult *pResult, void *pUserData);
-	static void Con_EndFavoriteGroup(IConsole::IResult *pResult, void *pUserData);
-	static void Con_AddFavorite(IConsole::IResult *pResult, void *pUserData);
-	static void Con_RemoveFavorite(IConsole::IResult *pResult, void *pUserData);
 	static void Con_Play(IConsole::IResult *pResult, void *pUserData);
 	static void Con_Record(IConsole::IResult *pResult, void *pUserData);
 	static void Con_StopRecord(IConsole::IResult *pResult, void *pUserData);
 	static void Con_AddDemoMarker(IConsole::IResult *pResult, void *pUserData);
 	static void Con_BenchmarkQuit(IConsole::IResult *pResult, void *pUserData);
-	static void ConchainServerBrowserUpdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainFullscreen(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainWindowBordered(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainWindowScreen(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
@@ -542,7 +521,7 @@ public:
 	bool DemoSlice(const char *pDstPath, CLIENTFUNC_FILTER pfnFilter, void *pUser, CLIENTFUNC_SNAPSHOT pfnSnapshot = nullptr, void *pSnapshotUser = nullptr) override;
 	virtual void SaveReplay(int Length, const char *pFilename = "");
 
-	bool EditorHasUnsavedData() const override { return m_pEditor->HasUnsavedData(); }
+	bool EditorHasUnsavedData() const override { return false; }
 
 	IFriends *Foes() override { return &m_Foes; }
 

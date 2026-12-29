@@ -80,7 +80,6 @@ CMenus::CMenus()
 	m_NeedSendinfo = false;
 	m_NeedSendDummyinfo = false;
 	m_MenuActive = true;
-	m_ShowStart = true;
 
 	str_copy(m_aCurrentDemoFolder, "demos");
 	m_DemolistStorageType = IStorage::TYPE_ALL;
@@ -305,13 +304,6 @@ int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pTe
 		}
 	}
 
-	if(pCommunityIcon)
-	{
-		CUIRect CommunityIcon;
-		Rect.Margin(2.0f, &CommunityIcon);
-		m_CommunityIcons.Render(pCommunityIcon, CommunityIcon, ShownAlpha >= 1.0f); // bestclient
-	}
-	else
 	{
 		CUIRect Label;
 		Rect.HMargin(2.0f, &Label);
@@ -588,7 +580,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 	if(DoButton_MenuTab(&s_QuitButton, FontIcon::POWER_OFF, 0, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_QUIT], nullptr, nullptr, &QuitColor, 10.0f))
 	{
 		// bestclient
-		if(g_Config.m_BcConfirmQuit || GameClient()->Editor()->HasUnsavedData() || (GameClient()->CurrentRaceTime() / 60 >= g_Config.m_ClConfirmQuitTime && g_Config.m_ClConfirmQuitTime >= 0) || m_MenusIngameTouchControls.UnsavedChanges() || GameClient()->m_TouchControls.HasEditingChanges())
+		if(g_Config.m_BcConfirmQuit)
 		// bestclient
 		{
 			m_Popup = POPUP_QUIT;
@@ -611,8 +603,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 
 	if(ClientState == IClient::STATE_OFFLINE)
 	{
-		Box.VSplitRight(10.0f, &Box, nullptr);
-		Box.VSplitRight(33.0f, &Box, &Button);
+		Box.VSplitLeft(33.0f, &Button, &Box);
 		static CButtonContainer s_DemoButton;
 		if(DoButton_MenuTab(&s_DemoButton, FontIcon::CLAPPERBOARD, ActivePage == PAGE_DEMOS, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_DEMOBUTTON]))
 		{
@@ -620,132 +611,9 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 		}
 		Ui()->DoToolTip(&s_DemoButton, &Button, Localize("Demos"));
 
-		// bestclient
-		Box.VSplitRight(10.0f, &Box, nullptr);
-		Box.VSplitRight(33.0f, &Box, &Button);
-		static CButtonContainer s_ChangelogButton;
-		if(DoButton_MenuTab(&s_ChangelogButton, FontIcon::NEWSPAPER, ActivePage == PAGE_CHANGELOG, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_CHANGELOG]))
-		{
-			NewPage = PAGE_CHANGELOG;
-		}
-		Ui()->DoToolTip(&s_ChangelogButton, &Button, BcLocalize("Changelog"));
-		// bestclient
-
-		Box.VSplitRight(10.0f, &Box, nullptr);
-
-		Box.VSplitLeft(33.0f, &Button, &Box);
-
-		const bool GotNewsOrUpdate = g_Config.m_UiUnreadNews;
-
-		ColorRGBA HomeButtonColorAlert(0, 1, 0, 0.25f);
-		ColorRGBA HomeButtonColorAlertHover(0, 1, 0, 0.5f);
-		ColorRGBA *pHomeButtonColor = nullptr;
-		ColorRGBA *pHomeButtonColorHover = nullptr;
-
-		const char *pHomeScreenButtonLabel = FontIcon::HOUSE;
-		if(GotNewsOrUpdate)
-		{
-			pHomeScreenButtonLabel = FontIcon::NEWSPAPER;
-			pHomeButtonColor = &HomeButtonColorAlert;
-			pHomeButtonColorHover = &HomeButtonColorAlertHover;
-		}
-
-		static CButtonContainer s_StartButton;
-		if(DoButton_MenuTab(&s_StartButton, pHomeScreenButtonLabel, false, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_HOME], pHomeButtonColor, pHomeButtonColor, pHomeButtonColorHover, 10.0f))
-		{
-			m_ShowStart = true;
-		}
-		Ui()->DoToolTip(&s_StartButton, &Button, Localize("Main menu"));
-
-
-		// bestclient
-
-		TextRender()->SetRenderFlags(0);
-		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 	}
-	else
-	{
-		TextRender()->SetRenderFlags(0);
-		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-
-		// online menus
-		Box.VSplitLeft(90.0f, &Button, &Box);
-		static CButtonContainer s_GameButton;
-		if(DoButton_MenuTab(&s_GameButton, Localize("Game"), ActivePage == PAGE_GAME, &Button, IGraphics::CORNER_TL))
-			NewPage = PAGE_GAME;
-
-		Box.VSplitLeft(90.0f, &Button, &Box);
-		static CButtonContainer s_PlayersButton;
-		if(DoButton_MenuTab(&s_PlayersButton, Localize("Players"), ActivePage == PAGE_PLAYERS, &Button, IGraphics::CORNER_NONE))
-			NewPage = PAGE_PLAYERS;
-
-		Box.VSplitLeft(130.0f, &Button, &Box);
-		static CButtonContainer s_ServerInfoButton;
-		if(DoButton_MenuTab(&s_ServerInfoButton, Localize("Server info"), ActivePage == PAGE_SERVER_INFO, &Button, IGraphics::CORNER_NONE))
-			NewPage = PAGE_SERVER_INFO;
-
-		Box.VSplitLeft(90.0f, &Button, &Box);
-		static CButtonContainer s_NetworkButton;
-		if(DoButton_MenuTab(&s_NetworkButton, Localize("Browser"), ActivePage == PAGE_NETWORK, &Button, IGraphics::CORNER_NONE))
-			NewPage = PAGE_NETWORK;
-
-		if(GameClient()->m_GameInfo.m_Race)
-		{
-			Box.VSplitLeft(90.0f, &Button, &Box);
-			static CButtonContainer s_GhostButton;
-			if(DoButton_MenuTab(&s_GhostButton, Localize("Ghost"), ActivePage == PAGE_GHOST, &Button, IGraphics::CORNER_NONE))
-				NewPage = PAGE_GHOST;
-		}
-
-		Box.VSplitLeft(100.0f, &Button, &Box);
-		Box.VSplitLeft(4.0f, nullptr, &Box);
-		static CButtonContainer s_CallVoteButton;
-		if(DoButton_MenuTab(&s_CallVoteButton, Localize("Call vote"), ActivePage == PAGE_CALLVOTE, &Button, IGraphics::CORNER_TR))
-		{
-			NewPage = PAGE_CALLVOTE;
-			m_ControlPageOpening = true;
-		}
-
-		if(Box.w >= 10.0f + 33.0f + 10.0f)
-		{
-			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
-
-			Box.VSplitRight(10.0f, &Box, nullptr);
-			Box.VSplitRight(33.0f, &Box, &Button);
-			static CButtonContainer s_DemoButton;
-			if(DoButton_MenuTab(&s_DemoButton, FontIcon::CLAPPERBOARD, ActivePage == PAGE_DEMOS, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_DEMOBUTTON]))
-			{
-				NewPage = PAGE_DEMOS;
-			}
-			Ui()->DoToolTip(&s_DemoButton, &Button, Localize("Demos"));
-			Box.VSplitRight(10.0f, &Box, nullptr);
-
-			TextRender()->SetRenderFlags(0);
-			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-		}
-
-		// bestclient
-		if(Box.w >= 10.0f + 33.0f + 10.0f)
-		{
-			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
-
-			Box.VSplitRight(10.0f, &Box, nullptr);
-			Box.VSplitRight(33.0f, &Box, &Button);
-			static CButtonContainer s_ChangelogButton;
-			if(DoButton_MenuTab(&s_ChangelogButton, FontIcon::NEWSPAPER, ActivePage == PAGE_CHANGELOG, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_CHANGELOG]))
-			{
-				NewPage = PAGE_CHANGELOG;
-			}
-			Ui()->DoToolTip(&s_ChangelogButton, &Button, BcLocalize("Changelog"));
-
-			TextRender()->SetRenderFlags(0);
-			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-		}
-		// bestclient
-	}
-
+	TextRender()->SetRenderFlags(0);
+	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 	// bestclient
 	m_MenuTabAlpha = 1.0f;
 	if(NewPage != -1 && !ExploreLock)
@@ -843,94 +711,16 @@ void CMenus::FinishLoading()
 	m_LoadingState.m_Total = 0;
 }
 
-void CMenus::RenderNews(CUIRect MainView)
-{
-	GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_NEWS);
-
-	g_Config.m_UiUnreadNews = false;
-
-	MainView.Draw(ms_ColorTabbarActive, IGraphics::CORNER_B, 10.0f);
-
-	MainView.HSplitTop(10.0f, nullptr, &MainView);
-	MainView.VSplitLeft(15.0f, nullptr, &MainView);
-
-	CUIRect Label;
-
-	const char *pStr = Client()->News();
-	char aLine[256];
-	while((pStr = str_next_token(pStr, "\n", aLine, sizeof(aLine))))
-	{
-		const int Len = str_length(aLine);
-		if(Len > 0 && aLine[0] == '|' && aLine[Len - 1] == '|')
-		{
-			MainView.HSplitTop(30.0f, &Label, &MainView);
-			aLine[Len - 1] = '\0';
-			Ui()->DoLabel(&Label, aLine + 1, 20.0f, TEXTALIGN_ML);
-		}
-		else
-		{
-			MainView.HSplitTop(20.0f, &Label, &MainView);
-			Ui()->DoLabel(&Label, aLine, 15.f, TEXTALIGN_ML);
-		}
-	}
-}
-
 void CMenus::OnInterfacesInit(CGameClient *pClient)
 {
 	CComponentInterfaces::OnInterfacesInit(pClient);
-	m_MenusIngameTouchControls.OnInterfacesInit(pClient);
 	m_MenusSettingsControls.OnInterfacesInit(pClient);
-	m_MenusStart.OnInterfacesInit(pClient);
-	m_CommunityIcons.OnInterfacesInit(pClient);
-	// bestclient
-	m_ServerMapPreview.OnInterfacesInit(pClient);
-	// bestclient
 }
 
 void CMenus::OnInit()
 {
-	if(g_Config.m_ClShowWelcome)
-	{
-		m_Popup = POPUP_LANGUAGE;
-		m_CreateDefaultFavoriteCommunities = true;
-	}
-	// bestclient
-	else if(g_Config.m_BcShowStylePicker)
-	{
-		m_Popup = POPUP_STYLE_PICKER;
-	}
-	// bestclient
-
-	if(g_Config.m_UiPage >= PAGE_FAVORITE_COMMUNITY_1 && g_Config.m_UiPage <= PAGE_FAVORITE_COMMUNITY_5 &&
-		(size_t)(g_Config.m_UiPage - PAGE_FAVORITE_COMMUNITY_1) >= ServerBrowser()->FavoriteCommunities().size())
-	{
-		// Reset page to internet when there is no favorite community for this page.
-		g_Config.m_UiPage = PAGE_INTERNET;
-	}
-
-	if(g_Config.m_ClSkipStartMenu)
-	{
-		m_ShowStart = false;
-	}
-	// The native DDRender menu starts at demos; server browser pages have no UI entry.
 	m_MenuPage = PAGE_DEMOS;
 
-	m_RefreshButton.Init(Ui(), -1);
-	m_ConnectButton.Init(Ui(), -1);
-
-	Console()->Chain("add_favorite", ConchainFavoritesUpdate, this);
-	Console()->Chain("remove_favorite", ConchainFavoritesUpdate, this);
-	Console()->Chain("add_friend", ConchainFriendlistUpdate, this);
-	Console()->Chain("remove_friend", ConchainFriendlistUpdate, this);
-
-	Console()->Chain("add_excluded_community", ConchainCommunitiesUpdate, this);
-	Console()->Chain("remove_excluded_community", ConchainCommunitiesUpdate, this);
-	Console()->Chain("add_excluded_country", ConchainCommunitiesUpdate, this);
-	Console()->Chain("remove_excluded_country", ConchainCommunitiesUpdate, this);
-	Console()->Chain("add_excluded_type", ConchainCommunitiesUpdate, this);
-	Console()->Chain("remove_excluded_type", ConchainCommunitiesUpdate, this);
-
-	Console()->Chain("ui_page", ConchainUiPageUpdate, this);
 
 	Console()->Chain("snd_enable", ConchainUpdateMusicState, this);
 	Console()->Chain("snd_enable_music", ConchainUpdateMusicState, this);
@@ -968,7 +758,6 @@ void CMenus::OnInit()
 	m_vMenuImages.clear();
 	Storage()->ListDirectory(IStorage::TYPE_ALL, "menuimages", MenuImageScan, this);
 
-	m_CommunityIcons.Load();
 
 	// Quad for the direction arrows above the player
 	m_DirectionQuadContainerIndex = Graphics()->CreateQuadContainer(false);
@@ -1064,55 +853,13 @@ void CMenus::Render()
 {
 	Ui()->MapScreen();
 	Ui()->SetMouseSlow(false);
-	// bestclient
-	const bool ServerBrowserPage = m_MenuPage >= PAGE_INTERNET && m_MenuPage <= PAGE_FAVORITE_COMMUNITY_5;
-	if(!ServerBrowserPage || g_Config.m_BcServerMapPreview == 0)
-		m_ServerMapPreview.Clear();
-	// bestclient
-
-	static int s_Frame = 0;
-	if(s_Frame == 0)
-	{
-		RefreshBrowserTab(true);
-		s_Frame++;
-	}
-	else if(s_Frame == 1)
+	static bool s_StartedMusic = false;
+	if(!s_StartedMusic)
 	{
 		UpdateMusicState();
-		s_Frame++;
-	}
-	else
-	{
-		m_CommunityIcons.Update();
+		s_StartedMusic = true;
 	}
 
-	// Initially add DDNet as favorite community and select its tab.
-	// This must be delayed until the DDNet info is available.
-	if(m_CreateDefaultFavoriteCommunities &&
-		ServerBrowser()->DDNetInfoAvailable())
-	{
-		m_CreateDefaultFavoriteCommunities = false;
-		if(ServerBrowser()->Community(IServerBrowser::COMMUNITY_DDNET) != nullptr)
-		{
-			ServerBrowser()->FavoriteCommunitiesFilter().Clear();
-			ServerBrowser()->FavoriteCommunitiesFilter().Add(IServerBrowser::COMMUNITY_DDNET);
-			SetMenuPage(PAGE_FAVORITE_COMMUNITY_1);
-			ServerBrowser()->Refresh(IServerBrowser::TYPE_FAVORITE_COMMUNITY_1);
-		}
-	}
-	if(m_JoinTutorial.m_Queued && m_Popup == POPUP_NONE)
-	{
-		const char *pAddr = ServerBrowser()->GetTutorialServer();
-		if(pAddr)
-		{
-			Client()->Connect(pAddr);
-		}
-		else
-		{
-			m_Popup = POPUP_JOIN_TUTORIAL;
-		}
-		m_JoinTutorial.m_Queued = false;
-	}
 
 	// Determine the client state once before rendering because it can change
 	// while rendering which causes frames with broken user interface.
@@ -1172,41 +919,15 @@ void CMenus::Render()
 		{
 			RenderPopupFullscreen(Screen);
 		}
-		else if(m_ShowStart)
-		{
-			m_MenusStart.RenderStartMenu(Screen);
-		}
 		else
 		{
 			CUIRect TabBar, MainView;
 			Screen.HSplitTop(24.0f, &TabBar, &MainView);
 
-			if(m_MenuPage == PAGE_NEWS)
-			{
-				RenderNews(MainView);
-			}
-			else if(m_MenuPage >= PAGE_INTERNET && m_MenuPage <= PAGE_FAVORITE_COMMUNITY_5)
-			{
-				RenderServerbrowser(MainView);
-			}
-			else if(m_MenuPage == PAGE_DEMOS)
-			{
-				RenderDemoBrowser(MainView);
-			}
-			else if(m_MenuPage == PAGE_SETTINGS)
-			{
+			if(m_MenuPage == PAGE_SETTINGS)
 				RenderSettings(MainView);
-			}
-			// bestclient
-			else if(m_MenuPage == PAGE_CHANGELOG)
-			{
-				RenderChangelog(MainView);
-			}
-			// bestclient
 			else
-			{
-				dbg_assert_failed("Invalid m_MenuPage: %d", m_MenuPage);
-			}
+				RenderDemoBrowser(MainView);
 
 			// bestclient
 			const bool AssetsEditorConfirmOpen = m_AssetsEditorState.m_Open &&
@@ -1219,67 +940,6 @@ void CMenus::Render()
 		break;
 
 	case IClient::STATE_ONLINE:
-		if(m_Popup != POPUP_NONE)
-		{
-			RenderPopupFullscreen(Screen);
-		}
-		else
-		{
-			CUIRect TabBar, MainView;
-			Screen.HSplitTop(24.0f, &TabBar, &MainView);
-
-			if(m_GamePage == PAGE_GAME)
-			{
-				RenderGame(MainView);
-				RenderIngameHint();
-			}
-			else if(m_GamePage == PAGE_PLAYERS)
-			{
-				RenderPlayers(MainView);
-			}
-			else if(m_GamePage == PAGE_SERVER_INFO)
-			{
-				RenderServerInfo(MainView);
-			}
-			else if(m_GamePage == PAGE_NETWORK)
-			{
-				RenderInGameNetwork(MainView);
-			}
-			else if(m_GamePage == PAGE_GHOST)
-			{
-				RenderGhost(MainView);
-			}
-			else if(m_GamePage == PAGE_CALLVOTE)
-			{
-				RenderServerControl(MainView);
-			}
-			else if(m_GamePage == PAGE_DEMOS)
-			{
-				RenderDemoBrowser(MainView);
-			}
-			else if(m_GamePage == PAGE_SETTINGS)
-			{
-				RenderSettings(MainView);
-			}
-			// bestclient
-			else if(m_GamePage == PAGE_CHANGELOG)
-			{
-				RenderChangelog(MainView);
-			}
-			// bestclient
-			else
-			{
-				dbg_assert_failed("Invalid m_GamePage: %d", m_GamePage);
-			}
-
-			// bestclient
-			const bool AssetsEditorConfirmOpen = m_AssetsEditorState.m_Open &&
-							     m_AssetsEditorState.m_ExploreSide < 0 && m_AssetsEditorState.m_ShowExitConfirm &&
-							     g_Config.m_UiSettingsPage == SETTINGS_ASSETS;
-			if(!AssetsEditorConfirmOpen)
-				// bestclient
-				RenderMenubar(TabBar, ClientState);
-		}
 		break;
 
 	case IClient::STATE_DEMOPLAYBACK:
@@ -1306,9 +966,12 @@ void CMenus::Render()
 	}
 
 	// Handle this escape hotkey after popup menus
-	if(!m_ShowStart && ClientState == IClient::STATE_OFFLINE && Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+	if(ClientState == IClient::STATE_OFFLINE && m_Popup == POPUP_NONE && Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 	{
-		m_ShowStart = true;
+		if(m_MenuPage == PAGE_SETTINGS)
+			SetMenuPage(PAGE_DEMOS);
+		else
+			ShowQuitPopup();
 	}
 }
 
@@ -1370,36 +1033,6 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		pTitle = Localize("Quit");
 		pExtraText = Localize("Are you sure that you want to quit?");
 	}
-	else if(m_Popup == POPUP_FIRST_LAUNCH)
-	{
-		pTitle = Localize("Welcome to DDNet");
-		str_format(aBuf, sizeof(aBuf), "%s\n\n%s\n\n%s\n\n%s",
-			Localize("DDraceNetwork is a cooperative online game where the goal is for you and your group of tees to reach the finish line of the map. As a newcomer you should start on Novice servers, which host the easiest maps. Consider the ping to choose a server close to you."),
-			Localize("Use k key to kill (restart), q to pause and watch other players. See settings for other key binds."),
-			Localize("It's recommended that you check the settings to adjust them to your liking before joining a server."),
-			Localize("Please enter your nickname below."));
-		pExtraText = aBuf;
-		pButtonText = Localize("Ok");
-		TopAlign = true;
-	}
-	else if(m_Popup == POPUP_JOIN_TUTORIAL)
-	{
-		pTitle = Localize("Joining Tutorial server");
-	}
-	else if(m_Popup == POPUP_POINTS)
-	{
-		pTitle = Localize("Existing Player");
-		if(Client()->InfoState() == IClient::EInfoState::SUCCESS && Client()->Points() > 50)
-		{
-			str_format(aBuf, sizeof(aBuf), Localize("Your nickname '%s' is already used (%d points). Do you still want to use it?"), Client()->PlayerName(), Client()->Points());
-			pExtraText = aBuf;
-			TopAlign = true;
-		}
-		else
-		{
-			pExtraText = Localize("Checking for existing player with your name");
-		}
-	}
 	else if(m_Popup == POPUP_WARNING)
 	{
 		BgColor = ColorRGBA(0.5f, 0.0f, 0.0f, 0.7f);
@@ -1413,13 +1046,6 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		pTitle = Localize("Save skin");
 		pExtraText = Localize("Are you sure you want to save your skin? If a skin with this name already exists, it will be replaced.");
 	}
-	// bestclient
-	else if(m_Popup == POPUP_STYLE_PICKER)
-	{
-		pTitle = Localize("Choose UI style");
-		TopAlign = true;
-	}
-	// bestclient
 
 	CUIRect Box, Part;
 	Box = Screen;
@@ -1428,18 +1054,9 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		Box.VMargin(std::max(16.0f, (Screen.w - 720.0f) / 2.0f), &Box);
 		Box.HMargin(std::max(4.0f, (Screen.h - 552.0f) / 2.0f), &Box);
 	}
-	else if(m_Popup != POPUP_FIRST_LAUNCH && m_Popup != POPUP_STYLE_PICKER) // bestclient
+	else
 	{
 		Box.Margin(150.0f, &Box);
-	}
-	else if(m_Popup == POPUP_STYLE_PICKER) // bestclient
-	{
-		const float PopupW = std::min(Screen.w - 120.0f, 900.0f);
-		const float PopupH = 320.0f;
-		Box.x = Screen.x + (Screen.w - PopupW) * 0.5f;
-		Box.y = Screen.y + (Screen.h - PopupH) * 0.5f;
-		Box.w = PopupW;
-		Box.h = PopupH;
 	}
 
 	// Background
@@ -1448,9 +1065,9 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	// Title
 	{
 		CUIRect Title;
-		Box.HSplitTop(m_Popup == POPUP_STYLE_PICKER ? 12.0f : 20.0f, nullptr, &Box); // bestclient
+		Box.HSplitTop(20.0f, nullptr, &Box); // bestclient
 		Box.HSplitTop(24.0f, &Title, &Box);
-		Box.HSplitTop(m_Popup == POPUP_STYLE_PICKER ? 10.0f : 20.0f, nullptr, &Box); // bestclient
+		Box.HSplitTop(20.0f, nullptr, &Box); // bestclient
 		Title.VMargin(20.0f, &Title);
 
 		const float TitleFontSize = 24.0f;
@@ -1461,14 +1078,13 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	}
 
 	// Extra text (optional)
-	if(m_Popup != POPUP_JOIN_TUTORIAL && m_Popup != POPUP_STYLE_PICKER) // bestclient
 	{
 		CUIRect ExtraText;
 		Box.HSplitTop(24.0f, &ExtraText, &Box);
 		ExtraText.VMargin(20.0f, &ExtraText);
 		if(pExtraText[0] != '\0')
 		{
-			const float ExtraTextFontSize = m_Popup == POPUP_FIRST_LAUNCH ? 16.0f : 20.0f;
+			const float ExtraTextFontSize = 20.0f;
 
 			if(TopAlign)
 				Ui()->DoLabel(&ExtraText, pExtraText, ExtraTextFontSize, TEXTALIGN_TL, {.m_MaxWidth = ExtraText.w});
@@ -1521,18 +1137,6 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		Box.HSplitBottom(20.f, &Box, &Part);
 		Box.HSplitBottom(24.f, &Box, &Part);
 
-		// additional info
-		Box.VMargin(20.f, &Box);
-		if(GameClient()->Editor()->HasUnsavedData())
-		{
-			str_format(aBuf, sizeof(aBuf), "%s\n\n%s", Localize("There's an unsaved map in the editor, you might want to save it."), Localize("Continue anyway?"));
-			Ui()->DoLabel(&Box, aBuf, 20.0f, TEXTALIGN_ML, {.m_MaxWidth = Part.w - 20.0f});
-		}
-		else if(GameClient()->m_TouchControls.HasEditingChanges() || m_MenusIngameTouchControls.UnsavedChanges())
-		{
-			str_format(aBuf, sizeof(aBuf), "%s\n\n%s", Localize("There's an unsaved change in the touch controls editor, you might want to save it."), Localize("Continue anyway?"));
-			Ui()->DoLabel(&Box, aBuf, 20.0f, TEXTALIGN_ML, {.m_MaxWidth = Part.w - 20.0f});
-		}
 
 		// buttons
 		Part.VMargin(80.0f, &Part);
@@ -1558,93 +1162,6 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 				Client()->Quit();
 			}
 		}
-	}
-	else if(m_Popup == POPUP_PASSWORD)
-	{
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Part);
-		Part.VMargin(100.0f, &Part);
-
-		CUIRect TryAgain, Abort;
-		Part.VSplitMid(&Abort, &TryAgain, 40.0f);
-
-		static CButtonContainer s_ButtonAbort;
-		if(DoButton_Menu(&s_ButtonAbort, Localize("Abort"), 0, &Abort) ||
-			Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
-		{
-			m_Popup = POPUP_NONE;
-		}
-
-		char aAddr[NETADDR_MAXSTRSIZE];
-		net_addr_str(&Client()->ServerAddress(), aAddr, sizeof(aAddr), true);
-
-		static CButtonContainer s_ButtonTryAgain;
-		if(DoButton_Menu(&s_ButtonTryAgain, Localize("Try again"), 0, &TryAgain) ||
-			Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
-		{
-			Client()->Connect(aAddr, g_Config.m_Password);
-		}
-
-		Box.VMargin(18.0f, &Box);
-		Box.HSplitBottom(32.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Part);
-
-		CUIRect Label, TextBox;
-		Part.VSplitLeft(100.0f, &Label, &TextBox);
-		TextBox.VSplitLeft(20.0f, nullptr, &TextBox);
-		Ui()->DoLabel(&Label, Localize("Password"), 18.0f, TEXTALIGN_ML);
-		Ui()->DoClearableEditBox(&m_PasswordInput, &TextBox, 12.0f);
-
-		Box.HSplitBottom(32.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Part);
-
-		CUIRect Address;
-		Part.VSplitLeft(100.0f, &Label, &Address);
-		Address.VSplitLeft(20.0f, nullptr, &Address);
-		Ui()->DoLabel(&Label, Localize("Address"), 18.0f, TEXTALIGN_ML);
-		Ui()->DoLabel(&Address, aAddr, 18.0f, TEXTALIGN_ML);
-
-		const CServerBrowser::CServerEntry *pEntry = ServerBrowser()->Find(Client()->ServerAddress());
-		if(pEntry != nullptr && pEntry->m_GotInfo)
-		{
-			const CCommunity *pCommunity = ServerBrowser()->Community(pEntry->m_Info.m_aCommunityId);
-			const CCommunityIcon *pIcon = pCommunity == nullptr ? nullptr : m_CommunityIcons.Find(pCommunity->Id());
-
-			Box.HSplitBottom(32.0f, &Box, nullptr);
-			Box.HSplitBottom(24.0f, &Box, &Part);
-
-			CUIRect Name;
-			Part.VSplitLeft(100.0f, &Label, &Name);
-			Name.VSplitLeft(20.0f, nullptr, &Name);
-			if(pIcon != nullptr)
-			{
-				CUIRect Icon;
-				static char s_CommunityTooltipButtonId;
-				Name.VSplitLeft(2.5f * Name.h, &Icon, &Name);
-				m_CommunityIcons.Render(pIcon, Icon, true);
-				Ui()->DoButtonLogic(&s_CommunityTooltipButtonId, 0, &Icon, BUTTONFLAG_NONE);
-				Ui()->DoToolTip(&s_CommunityTooltipButtonId, &Icon, pCommunity->Name());
-			}
-
-			Ui()->DoLabel(&Label, Localize("Name"), 18.0f, TEXTALIGN_ML);
-			Ui()->DoLabel(&Name, pEntry->m_Info.m_aName, 18.0f, TEXTALIGN_ML);
-		}
-	}
-	else if(m_Popup == POPUP_LANGUAGE)
-	{
-		CUIRect Button;
-		Screen.Margin(150.0f, &Box);
-		Box.HSplitTop(20.0f, nullptr, &Box);
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Button);
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.VMargin(20.0f, &Box);
-		const bool Activated = RenderLanguageSelection(Box);
-		Button.VMargin(120.0f, &Button);
-
-		static CButtonContainer s_Button;
-		if(DoButton_Menu(&s_Button, Localize("Ok"), 0, &Button) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || Activated)
-			m_Popup = POPUP_FIRST_LAUNCH;
 	}
 	else if(m_Popup == POPUP_RENAME_DEMO)
 	{
@@ -1918,7 +1435,10 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		static CScrollRegion s_Scroll;
 		s_Mode.m_SelectionPopupContext.m_pScrollRegion = &s_Scroll;
 		const int OldIndex = aIndex[g_Config.m_ClVideoTeeLayer];
-		const int Index = Ui()->DoDropDown(&LayerRow, OldIndex, apModes, std::size(apModes), s_Mode);
+		const bool SupportsLayers = str_comp_nocase(g_Config.m_GfxBackend, "OpenGL") == 0;
+		const int Index = SupportsLayers ? Ui()->DoDropDown(&LayerRow, OldIndex, apModes, std::size(apModes), s_Mode) : 0;
+		if(!SupportsLayers)
+			Ui()->DoLabel(&LayerRow, Localize("Full scene (MP4)"), 12.0f, TEXTALIGN_ML);
 		if(Index >= 0 && Index < (int)std::size(aModes) && Index != OldIndex)
 			g_Config.m_ClVideoTeeLayer = aModes[Index];
 		const CVideoLayers Output{g_Config.m_ClVideoTeeLayer};
@@ -2044,294 +1564,6 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		Ui()->DoLabel(&Part, aBuf, 18.0f, TEXTALIGN_TL, MessageProps);
 	}
 #endif
-	else if(m_Popup == POPUP_FIRST_LAUNCH)
-	{
-		CUIRect Label, TextBox, Skip, Join;
-
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
-		Part.VMargin(80.0f, &Part);
-		Part.VSplitMid(&Skip, &Join);
-		Skip.VMargin(20.0f, &Skip);
-		Join.VMargin(20.0f, &Join);
-
-		static CButtonContainer s_JoinTutorialButton;
-		if(DoButton_Menu(&s_JoinTutorialButton, Localize("Join Tutorial Server"), 0, &Join) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
-		{
-			Client()->RequestDDNetInfo();
-			// bestclient
-			if(g_Config.m_BrIndicateFinished)
-				m_Popup = POPUP_POINTS;
-			else
-				FinishWelcomeToStylePicker();
-			// bestclient
-			JoinTutorial();
-		}
-
-		static CButtonContainer s_SkipTutorialButton;
-		if(DoButton_Menu(&s_SkipTutorialButton, Localize("Skip Tutorial"), 0, &Skip) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
-		{
-			Client()->RequestDDNetInfo();
-			m_JoinTutorial.m_Queued = false;
-			// bestclient
-			if(g_Config.m_BrIndicateFinished)
-				m_Popup = POPUP_POINTS;
-			else
-				FinishWelcomeToStylePicker();
-			// bestclient
-		}
-
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
-
-		Part.VSplitLeft(30.0f, nullptr, &Part);
-		str_format(aBuf, sizeof(aBuf), "%s\n(%s)",
-			Localize("Show DDNet map finishes in server browser"),
-			Localize("transmits your player name to info.ddnet.org"));
-
-		if(DoButton_CheckBox(&g_Config.m_BrIndicateFinished, aBuf, g_Config.m_BrIndicateFinished, &Part))
-			g_Config.m_BrIndicateFinished ^= 1;
-
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
-
-		Part.VSplitLeft(60.0f, nullptr, &Label);
-		Label.VSplitLeft(100.0f, nullptr, &TextBox);
-		TextBox.VSplitLeft(20.0f, nullptr, &TextBox);
-		TextBox.VSplitRight(60.0f, &TextBox, nullptr);
-		Ui()->DoLabel(&Label, Localize("Nickname"), 16.0f, TEXTALIGN_ML);
-		static CLineInput s_PlayerNameInput(g_Config.m_PlayerName, sizeof(g_Config.m_PlayerName));
-		s_PlayerNameInput.SetEmptyText(Client()->PlayerName());
-		Ui()->DoEditBox(&s_PlayerNameInput, &TextBox, 12.0f);
-	}
-	else if(m_Popup == POPUP_JOIN_TUTORIAL)
-	{
-		CUIRect ButtonBar, StatusLabel, ProgressLabel, ProgressIndicator;
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &ButtonBar);
-		ButtonBar.VMargin(120.0f, &ButtonBar);
-		Box.HSplitBottom(20.0f, &StatusLabel, nullptr);
-		StatusLabel.VMargin(20.0f, &StatusLabel);
-		StatusLabel.HSplitMid(&StatusLabel, &ProgressLabel);
-		ProgressLabel.VSplitLeft(50.0f, &ProgressIndicator, &ProgressLabel);
-
-		if(m_JoinTutorial.m_Status == CJoinTutorial::EStatus::REFRESHING)
-		{
-			if(ServerBrowser()->IsGettingServerlist() ||
-				Client()->InfoState() == IClient::EInfoState::LOADING)
-			{
-				// Still refreshing
-			}
-			else if(ServerBrowser()->IsServerlistError() ||
-				Client()->InfoState() == IClient::EInfoState::ERROR)
-			{
-				m_JoinTutorial.m_Status = CJoinTutorial::EStatus::SERVER_LIST_ERROR;
-			}
-			else
-			{
-				const char *pAddr = ServerBrowser()->GetTutorialServer();
-				if(pAddr)
-				{
-					Client()->Connect(pAddr);
-				}
-				else
-				{
-					m_JoinTutorial.m_Status = CJoinTutorial::EStatus::NO_TUTORIAL_AVAILABLE;
-				}
-			}
-		}
-
-		const char *pStatusLabel = nullptr;
-		switch(m_JoinTutorial.m_Status)
-		{
-		case CJoinTutorial::EStatus::REFRESHING:
-			pStatusLabel = Localize("Getting server list from master server");
-			break;
-		case CJoinTutorial::EStatus::SERVER_LIST_ERROR:
-			pStatusLabel = Localize("Could not get server list from master server");
-			break;
-		case CJoinTutorial::EStatus::NO_TUTORIAL_AVAILABLE:
-			pStatusLabel = Localize("There are no Tutorial servers available");
-			break;
-		}
-		if(pStatusLabel != nullptr)
-		{
-			Ui()->DoLabel(&StatusLabel, pStatusLabel, 20.0f, TEXTALIGN_ML);
-		}
-
-		const char *pProgressLabel = nullptr;
-		bool ProgressDeterminate = true;
-		const float LastStateChangeSeconds = std::chrono::duration_cast<std::chrono::duration<float>>(time_get_nanoseconds() - m_JoinTutorial.m_StateChange).count();
-		constexpr float RefreshDelay = 5.0f;
-
-		if(m_JoinTutorial.m_Status == CJoinTutorial::EStatus::REFRESHING)
-		{
-			pProgressLabel = Localize("Please wait…");
-			ProgressDeterminate = false;
-		}
-		else if(!m_JoinTutorial.m_TryRefresh)
-		{
-			if(!m_JoinTutorial.m_TriedRefresh)
-			{
-				m_JoinTutorial.m_TryRefresh = true;
-				m_JoinTutorial.m_StateChange = time_get_nanoseconds();
-			}
-			else if(m_JoinTutorial.m_LocalServerState == CJoinTutorial::ELocalServerState::NOT_TRIED)
-			{
-				m_JoinTutorial.m_LocalServerState = CJoinTutorial::ELocalServerState::TRY;
-				m_JoinTutorial.m_StateChange = time_get_nanoseconds();
-			}
-		}
-
-		if(m_JoinTutorial.m_TryRefresh)
-		{
-			if(LastStateChangeSeconds >= RefreshDelay)
-			{
-				// Activate internet tab before joining tutorial to make sure the server info
-				// for the tutorial servers is available.
-				GameClient()->m_Menus.SetMenuPage(CMenus::PAGE_INTERNET);
-				GameClient()->m_Menus.RefreshBrowserTab(true);
-				m_JoinTutorial.m_Status = CJoinTutorial::EStatus::REFRESHING;
-				m_JoinTutorial.m_TryRefresh = false;
-				m_JoinTutorial.m_TriedRefresh = true;
-				m_JoinTutorial.m_StateChange = time_get_nanoseconds();
-			}
-			else
-			{
-				pProgressLabel = Localize("Retrying…");
-			}
-		}
-
-		const auto &&ShowFinalErrorMessage = [&]() {
-			PopupMessage(Localize("Error joining Tutorial server"), Localize("Could not find a Tutorial server. Check your internet connection."), Localize("Ok"));
-		};
-		const auto &&RunServer = [&]() {
-			char aMotd[256];
-			str_copy(aMotd, "sv_motd \"");
-			char *pDst = aMotd + str_length(aMotd);
-			str_escape(&pDst, Localize("You're playing on a local server because no online Tutorial server could be found.\n\nYour record will only be saved locally."), aMotd + sizeof(aMotd) - 1);
-			str_append(aMotd, "\"");
-			if(GameClient()->m_LocalServer.RunServer({"sv_register 0", "sv_map Tutorial", aMotd}))
-			{
-				m_JoinTutorial.m_LocalServerState = CJoinTutorial::ELocalServerState::WAITING_START;
-				m_JoinTutorial.m_StateChange = time_get_nanoseconds();
-			}
-			else
-			{
-				ShowFinalErrorMessage();
-			}
-		};
-		if(m_JoinTutorial.m_LocalServerState == CJoinTutorial::ELocalServerState::TRY)
-		{
-			if(LastStateChangeSeconds >= RefreshDelay)
-			{
-				if(GameClient()->m_LocalServer.IsServerRunning())
-				{
-					GameClient()->m_LocalServer.KillServer();
-					m_JoinTutorial.m_LocalServerState = CJoinTutorial::ELocalServerState::WAITING_STOP;
-					m_JoinTutorial.m_StateChange = time_get_nanoseconds();
-				}
-				else
-				{
-					RunServer();
-				}
-			}
-			else
-			{
-				pProgressLabel = Localize("Could not find online Tutorial server.\nStarting and connecting to local server…");
-			}
-		}
-		else if(m_JoinTutorial.m_LocalServerState == CJoinTutorial::ELocalServerState::WAITING_STOP)
-		{
-			if(LastStateChangeSeconds >= 5.0f)
-			{
-				ShowFinalErrorMessage();
-			}
-			else
-			{
-				if(!GameClient()->m_LocalServer.IsServerRunning())
-				{
-					RunServer();
-				}
-
-				pProgressLabel = Localize("Waiting for local server to stop…");
-				ProgressDeterminate = false;
-			}
-		}
-		else if(m_JoinTutorial.m_LocalServerState == CJoinTutorial::ELocalServerState::WAITING_START)
-		{
-			if(LastStateChangeSeconds >= 5.0f && !GameClient()->m_LocalServer.IsStarting())
-			{
-				ShowFinalErrorMessage();
-			}
-			else
-			{
-				if(LastStateChangeSeconds >= 2.0f &&
-					GameClient()->m_LocalServer.IsServerRunning())
-				{
-					GameClient()->m_LocalServer.Connect();
-				}
-
-				pProgressLabel = Localize("Waiting for local server to start…");
-				ProgressDeterminate = false;
-			}
-		}
-
-		if(pProgressLabel != nullptr)
-		{
-			Ui()->RenderProgressSpinner(ProgressIndicator.Center(), 12.0f, {.m_Progress = ProgressDeterminate ? (LastStateChangeSeconds / RefreshDelay) : -1.0f});
-			Ui()->DoLabel(&ProgressLabel, pProgressLabel, 20.0f, TEXTALIGN_ML);
-		}
-
-		static CButtonContainer s_Button;
-		if(DoButton_Menu(&s_Button, Localize("Cancel"), 0, &ButtonBar) ||
-			Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) ||
-			Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
-		{
-			GameClient()->m_LocalServer.CancelConnect();
-			FinishWelcomeToStylePicker(); // bestclient
-		}
-	}
-	else if(m_Popup == POPUP_POINTS)
-	{
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Part);
-		Part.VMargin(120.0f, &Part);
-
-		if(Client()->InfoState() == IClient::EInfoState::SUCCESS && Client()->Points() > 50)
-		{
-			CUIRect Yes, No;
-			Part.VSplitMid(&No, &Yes, 40.0f);
-			static CButtonContainer s_ButtonNo;
-			if(DoButton_Menu(&s_ButtonNo, Localize("No"), 0, &No) ||
-				Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
-			{
-				m_Popup = POPUP_FIRST_LAUNCH;
-			}
-
-			static CButtonContainer s_ButtonYes;
-			if(DoButton_Menu(&s_ButtonYes, Localize("Yes"), 0, &Yes) ||
-				Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
-			{
-				FinishWelcomeToStylePicker(); // bestclient
-			}
-		}
-		else
-		{
-			static CButtonContainer s_Button;
-			if(DoButton_Menu(&s_Button, Localize("Cancel"), 0, &Part) ||
-				Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) ||
-				Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) ||
-				Client()->InfoState() == IClient::EInfoState::SUCCESS)
-			{
-				FinishWelcomeToStylePicker(); // bestclient
-			}
-			if(Client()->InfoState() == IClient::EInfoState::ERROR)
-			{
-				PopupMessage(Localize("Error checking player name"), Localize("Could not check for existing player with your name. Check your internet connection."), Localize("Ok"));
-			}
-		}
-	}
 	else if(m_Popup == POPUP_WARNING)
 	{
 		Box.HSplitBottom(20.f, &Box, &Part);
@@ -2393,12 +1625,6 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		Ui()->DoLabel(&Label, Localize("Name"), 18.0f, TEXTALIGN_ML);
 		Ui()->DoClearableEditBox(&m_SkinNameInput, &TextBox, 12.0f);
 	}
-	// bestclient
-	else if(m_Popup == POPUP_STYLE_PICKER)
-	{
-		RenderPopupStylePicker(Box);
-	}
-	// bestclient
 	else
 	{
 		Box.HSplitBottom(20.f, &Box, &Part);
@@ -2479,7 +1705,6 @@ void CMenus::RenderPopupConnecting(CUIRect Screen)
 	{
 		Client()->Disconnect();
 		Ui()->SetActiveItem(nullptr);
-		RefreshBrowserTab(true);
 	}
 }
 
@@ -2595,7 +1820,6 @@ void CMenus::RenderPopupLoading(CUIRect Screen)
 	{
 		Client()->Disconnect();
 		Ui()->SetActiveItem(nullptr);
-		RefreshBrowserTab(true);
 	}
 }
 
@@ -2659,21 +1883,6 @@ void CMenus::SetActive(bool Active)
 	}
 }
 
-void CMenus::OnShutdown()
-{
-	m_CommunityIcons.Shutdown();
-	// bestclient
-	m_ServerMapPreview.Shutdown();
-	m_AssetCatalog.Shutdown(*this);
-	// bestclient
-}
-
-// bestclient
-void CMenus::OnUpdate()
-{
-	m_AssetCatalog.Update(*this);
-}
-// bestclient
 
 bool CMenus::OnCursorMove(float x, float y, IInput::ECursorType CursorType)
 {
@@ -2790,11 +1999,8 @@ void CMenus::OnRender()
 		else if(Client()->State() != IClient::STATE_DEMOPLAYBACK && !ShowAspectConfirmOverlay)
 		{
 			Ui()->ClearHotkeys();
-			m_ServerMapPreview.Clear();
 			return;
 		}
-		else if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
-			m_ServerMapPreview.Clear();
 		// bestclient
 	}
 
@@ -2988,96 +2194,10 @@ const CMenus::CMenuImage *CMenus::FindMenuImage(const char *pName)
 
 void CMenus::SetMenuPage(int NewPage)
 {
-	const int OldPage = m_MenuPage;
-	if(NewPage >= PAGE_INTERNET && NewPage <= PAGE_FAVORITE_COMMUNITY_5)
-		NewPage = PAGE_DEMOS;
-	m_MenuPage = NewPage;
-	if(NewPage >= PAGE_INTERNET && NewPage <= PAGE_FAVORITE_COMMUNITY_5)
-	{
-		g_Config.m_UiPage = NewPage;
-		bool ForceRefresh = false;
-		if(m_ForceRefreshLanPage && NewPage == PAGE_LAN)
-		{
-			ForceRefresh = true;
-			m_ForceRefreshLanPage = false;
-		}
-		if(OldPage != NewPage || ForceRefresh)
-		{
-			RefreshBrowserTab(ForceRefresh);
-		}
-	}
-}
-
-void CMenus::RefreshBrowserTab(bool Force)
-{
-	if(g_Config.m_UiPage == PAGE_INTERNET)
-	{
-		if(Force || ServerBrowser()->GetCurrentType() != IServerBrowser::TYPE_INTERNET)
-		{
-			if(Force || ServerBrowser()->GetCurrentType() == IServerBrowser::TYPE_LAN)
-			{
-				Client()->RequestDDNetInfo();
-			}
-			ServerBrowser()->Refresh(IServerBrowser::TYPE_INTERNET);
-			UpdateCommunityCache(true);
-		}
-	}
-	else if(g_Config.m_UiPage == PAGE_LAN)
-	{
-		if(Force || ServerBrowser()->GetCurrentType() != IServerBrowser::TYPE_LAN)
-		{
-			ServerBrowser()->Refresh(IServerBrowser::TYPE_LAN);
-			UpdateCommunityCache(true);
-		}
-	}
-	else if(g_Config.m_UiPage == PAGE_FAVORITES)
-	{
-		if(Force || ServerBrowser()->GetCurrentType() != IServerBrowser::TYPE_FAVORITES)
-		{
-			if(Force || ServerBrowser()->GetCurrentType() == IServerBrowser::TYPE_LAN)
-			{
-				Client()->RequestDDNetInfo();
-			}
-			ServerBrowser()->Refresh(IServerBrowser::TYPE_FAVORITES);
-			UpdateCommunityCache(true);
-		}
-	}
-	else if(g_Config.m_UiPage >= PAGE_FAVORITE_COMMUNITY_1 && g_Config.m_UiPage <= PAGE_FAVORITE_COMMUNITY_5)
-	{
-		const int BrowserType = g_Config.m_UiPage - PAGE_FAVORITE_COMMUNITY_1 + IServerBrowser::TYPE_FAVORITE_COMMUNITY_1;
-		if(Force || ServerBrowser()->GetCurrentType() != BrowserType)
-		{
-			if(Force || ServerBrowser()->GetCurrentType() == IServerBrowser::TYPE_LAN)
-			{
-				Client()->RequestDDNetInfo();
-			}
-			ServerBrowser()->Refresh(BrowserType);
-			UpdateCommunityCache(true);
-		}
-	}
-}
-
-void CMenus::ForceRefreshLanPage()
-{
-	m_ForceRefreshLanPage = true;
-}
-
-void CMenus::SetShowStart(bool ShowStart)
-{
-	m_ShowStart = ShowStart;
+	m_MenuPage = NewPage == PAGE_SETTINGS ? PAGE_SETTINGS : PAGE_DEMOS;
 }
 
 void CMenus::ShowQuitPopup()
 {
 	m_Popup = POPUP_QUIT;
-}
-
-void CMenus::JoinTutorial()
-{
-	m_JoinTutorial.m_Queued = true;
-	m_JoinTutorial.m_Status = CJoinTutorial::EStatus::REFRESHING;
-	m_JoinTutorial.m_TryRefresh = false;
-	m_JoinTutorial.m_TriedRefresh = false;
-	m_JoinTutorial.m_LocalServerState = CJoinTutorial::ELocalServerState::NOT_TRIED;
-	m_JoinTutorial.m_StateChange = time_get_nanoseconds();
 }

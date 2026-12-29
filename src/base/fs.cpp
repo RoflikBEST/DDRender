@@ -366,7 +366,8 @@ int fs_executable_path(char *buffer, int buffer_size)
 	// https://stackoverflow.com/a/1024937
 #if defined(CONF_FAMILY_WINDOWS)
 	wchar_t wide_path[IO_MAX_PATH_LENGTH];
-	if(GetModuleFileNameW(nullptr, wide_path, std::size(wide_path)) == 0 || GetLastError() != ERROR_SUCCESS)
+	const DWORD Length = GetModuleFileNameW(nullptr, wide_path, std::size(wide_path));
+	if(Length == 0 || Length >= std::size(wide_path))
 	{
 		buffer[0] = '\0';
 		return -1;

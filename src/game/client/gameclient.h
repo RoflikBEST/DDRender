@@ -30,28 +30,16 @@
 // components
 #include "components/background.h"
 #include "components/bestclient/3d_particles.h" // bestclient
-#include "components/bestclient/admin_panel.h" // bestclient
 #include "components/bestclient/aspect_ratio.h" // bestclient
 #include "components/bestclient/bestclient.h" // bestclient
-#include "components/bestclient/browser_utils.h" // bestclient
-#include "components/bestclient/config_presets.h" // bestclient
 #include "components/bestclient/demo_tee_editor.h" // bestclient
-#include "components/bestclient/edgehelper.h" // bestclient
-#include "components/bestclient/ego_finished_maps.h" // bestclient
 #include "components/bestclient/ego_tiles_prediction.h" // bestclient
-#include "components/bestclient/fast_actions.h" // bestclient
 #include "components/bestclient/fast_practice.h" // bestclient
-#include "components/bestclient/finish_prediction.h" // bestclient
 #include "components/bestclient/flying_name_plates.h" // bestclient
 #include "components/bestclient/gradient.h" // bestclient
 #include "components/bestclient/jelly_tee.h" // bestclient
-#include "components/bestclient/keystrokes.h" // bestclient
-#include "components/bestclient/legit_finished_maps.h" // bestclient
-#include "components/bestclient/music_player.h" // bestclient
 #include "components/bestclient/optimizer.h" // bestclient
 #include "components/bestclient/process_priority.h" // bestclient
-#include "components/bestclient/quick_binds.h" // bestclient
-#include "components/bestclient/rollback_demo.h" // bestclient
 #include "components/bestclient/snap_tap.h" // bestclient
 // bestclient
 #include "components/bestclient/fx/components.h"
@@ -59,19 +47,13 @@
 // bestclient
 #include "components/bestclient/automargin.h" // bestclient
 #include "components/bestclient/chat_bubbles.h" // bestclient
-#include "components/bestclient/clientindicator/client_indicator.h" // bestclient
 #include "components/bestclient/cloud_input.h" // bestclient
 #include "components/bestclient/cursor_trail.h" // bestclient
 #include "components/bestclient/hud_editor.h" // bestclient
 #include "components/bestclient/meow_input.h" // bestclient
 #include "components/bestclient/next_input.h" // bestclient
-#include "components/bestclient/physicball.h" // bestclient
-#include "components/bestclient/show_points.h" // bestclient
 #include "components/bestclient/snow_input.h" // bestclient
-#include "components/bestclient/spec_pause_radio.h" // bestclient
-#include "components/bestclient/twitch_chat.h" // bestclient
 #include "components/bestclient/ui_animations.h" // bestclient
-#include "components/bestclient/voice/voice.h" // bestclient
 // bestclient
 #include "components/bestclient/translate.h" // bestclient
 // bestclient
@@ -89,16 +71,13 @@
 #include "components/emoticon.h"
 #include "components/flow.h"
 #include "components/freezebars.h"
-#include "components/ghost.h"
 #include "components/hud.h"
 #include "components/important_alert.h"
 #include "components/infomessages.h"
 #include "components/items.h"
 #include "components/key_binder.h"
 // bestclient
-#include <game/client/components/bestclient/training/training_client.h>
 // bestclient
-#include "components/local_server.h"
 #include "components/mapimages.h"
 #include "components/maplayers.h"
 #include "components/mapsounds.h"
@@ -108,30 +87,16 @@
 #include "components/nameplates.h"
 #include "components/particles.h"
 #include "components/players.h"
-#include "components/race_demo.h"
 #include "components/scoreboard.h"
 #include "components/skins.h"
 #include "components/skins7.h"
 #include "components/sounds.h"
 #include "components/spectator.h"
 #include "components/statboard.h"
-#include "components/tclient/bg_draw.h"
 #include "components/tclient/bindchat.h"
 #include "components/tclient/bindwheel.h"
-#include "components/tclient/custom_communities.h"
-#include "components/tclient/mod.h"
-#include "components/tclient/moving_tiles.h"
-#include "components/tclient/mumble.h"
-#include "components/tclient/outlines.h"
-#include "components/tclient/pet.h"
-#include "components/tclient/player_indicator.h"
 #include "components/tclient/rainbow.h"
-#include "components/tclient/scripting.h"
-#include "components/tclient/skinprofiles.h"
-#include "components/tclient/statusbar.h"
 #include "components/tclient/tclient.h"
-#include "components/tclient/trails.h"
-#include "components/tclient/warlist.h"
 #include "components/touch_controls.h"
 #include "components/voting.h"
 
@@ -242,21 +207,12 @@ public:
 	CFlow m_Flow;
 	CHud m_Hud;
 	CBestClient m_BestClient; // bestclient
-	CBcConfigPresets m_BcConfigPresets; // bestclient
 	CEgoTilesPrediction m_EgoTilesPrediction; // bestclient
-	CSpecPauseRadio m_SpecPauseRadio; // bestclient
-	CShowPoints m_ShowPoints; // bestclient
-	CClientIndicator m_ClientIndicator; // bestclient
-	CVoiceChat m_VoiceChat; // bestclient
-	CAdminPanel m_AdminPanel; // bestclient
 	CAspectRatio m_AspectRatio; // bestclient
 	C3DParticles m_3DParticles; // bestclient
 	CJellyTee m_JellyTee; // bestclient
 	CBcGradient m_BcGradient; // bestclient
 	CFlyingNamePlates m_FlyingNamePlates; // bestclient
-	CQuickBinds m_QuickBinds; // bestclient
-	CRollbackDemo m_RollbackDemo; // bestclient
-	CFastActions m_FastActions; // bestclient
 	CSnapTap m_SnapTap; // bestclient
 	CCloudInput m_CloudInput; // bestclient
 	BcInputs::CMeowInput m_MeowInput; // bestclient
@@ -267,14 +223,6 @@ public:
 	CBcAutoMargin m_BcAutoMargin; // bestclient
 	COptimizer m_Optimizer; // bestclient
 	CProcessPriority m_ProcessPriority; // bestclient
-	CMusicPlayer m_MusicPlayer; // bestclient
-	CBrowserUtils m_BrowserUtils; // bestclient
-	CTwitchChat m_TwitchChat; // bestclient
-	CEgoFinishedMaps m_EgoFinishedMaps; // bestclient
-	CLegitFinishedMaps m_LegitFinishedMaps; // bestclient
-	CEdgeHelper m_EdgeHelper; // bestclient
-	CFinishPrediction m_FinishPrediction; // bestclient
-	CKeystrokes m_Keystrokes; // bestclient
 	// bestclient
 	CWeaponVfx m_WeaponVfx;
 	CFgfWeather m_FgfWeather;
@@ -294,7 +242,6 @@ public:
 	// bestclient
 	CHudEditor m_HudEditor; // bestclient
 	CChatBubbles m_ChatBubbles; // bestclient
-	CPhysicBalls m_PhysicBalls; // bestclient
 	CCursorTrail m_CursorTrail; // bestclient
 	CBcUiAnimations m_BcUiAnimations; // bestclient
 	CImportantAlert m_ImportantAlert;
@@ -324,35 +271,17 @@ public:
 
 	CMapSounds m_MapSounds;
 
-	CRaceDemo m_RaceDemo;
-	CGhost m_Ghost;
-	CLocalServer m_LocalServer;
 	// bestclient
-	CTrainingClient m_Training;
 	// bestclient
 
 	// TClient Components
-	CSkinProfiles m_SkinProfiles;
-	CStatusBar m_StatusBar;
 	CBindChat m_BindChat;
 	CBindWheel m_BindWheel;
 	// bestclient
 	CTranslate m_Translate; // bestclient
 	// bestclient
-	CBgDraw m_BgDraw;
 	CTClient m_TClient;
-	CTrails m_Trails;
-	CPet m_Pet;
-	CPlayerIndicator m_PlayerIndicator;
-	COutlines m_Outlines;
-	CMumble m_Mumble;
 	CRainbow m_Rainbow;
-	CWarList m_WarList;
-	CScripting m_Scripting;
-	CMod m_Mod;
-	CCustomCommunities m_CustomCommunities;
-	CMovingTiles m_MovingTilesBackground = CMovingTiles{false};
-	CMovingTiles m_MovingTilesForeground = CMovingTiles{true};
 
 	class CCompTiming
 	{
@@ -383,8 +312,6 @@ private:
 	class IStorage *m_pStorage;
 	class IDemoPlayer *m_pDemoPlayer;
 	class IFavorites *m_pFavorites;
-	class IServerBrowser *m_pServerBrowser;
-	class IEditor *m_pEditor;
 	class IFriends *m_pFriends;
 	class IFriends *m_pFoes;
 	class IDiscord *m_pDiscord;
@@ -401,8 +328,6 @@ private:
 	void ProcessEvents();
 	void UpdatePositions();
 
-	int m_EditorMovementDelay = 5;
-	void UpdateEditorIngameMoved();
 
 	int m_PredictedTick;
 	int m_aLastNewPredictedTick[NUM_DUMMIES];
@@ -460,14 +385,12 @@ public:
 	class IDemoPlayer *DemoPlayer() const { return m_pDemoPlayer; }
 	class IDemoRecorder *DemoRecorder(int Recorder) const { return Client()->DemoRecorder(Recorder); }
 	class IFavorites *Favorites() const { return m_pFavorites; }
-	class IServerBrowser *ServerBrowser() const { return m_pServerBrowser; }
 	class CRenderTools *RenderTools() { return &m_RenderTools; }
 	class CRenderMap *RenderMap() { return &m_RenderMap; }
 	class CLayers *Layers() { return &m_Layers; }
 	CCollision *Collision() { return &m_Collision; }
 	const CCollision *Collision() const { return &m_Collision; }
 	const CRaceHelper *RaceHelper() const { return &m_RaceHelper; }
-	class IEditor *Editor() { return m_pEditor; }
 	class IFriends *Friends() { return m_pFriends; }
 	class IFriends *Foes() { return m_pFoes; }
 #if defined(CONF_AUTOUPDATE)

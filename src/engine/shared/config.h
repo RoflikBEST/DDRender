@@ -265,8 +265,8 @@ class CConfigManager : public IConfigManager
 	IConsole *m_pConsole;
 	class IStorage *m_pStorage;
 
-	IOHANDLE m_aConfigFile[ConfigDomain::NUM];
-	bool m_aFailed[ConfigDomain::NUM];
+	IOHANDLE m_ConfigFile = nullptr;
+	bool m_Failed = false;
 
 	struct SCallback
 	{

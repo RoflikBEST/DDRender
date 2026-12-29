@@ -101,6 +101,10 @@ CVideo::CVideo(IGraphics *pGraphics, ISound *pSound, IStorage *pStorage, int Wid
 	m_LayerFrame.m_Magnification = g_Config.m_ClVideoMagnification;
 	m_Layers = g_Config.m_ClVideoTeeLayer != 0;
 	m_LayerFrame.m_Composite = !m_Layers && str_comp_nocase(g_Config.m_GfxBackend, "OpenGL") == 0;
+	// Vulkan reads the swapchain at its native size. The OpenGL export
+	// framebuffer already has the requested output dimensions.
+	m_SourceWidth = LayerFrame() ? Width : pGraphics->ScreenWidth();
+	m_SourceHeight = LayerFrame() ? Height : pGraphics->ScreenHeight();
 	auto &Output = m_LayerFrame.m_Output;
 	Output.m_Mode = g_Config.m_ClVideoTeeLayer;
 	m_Hevc = Output.Mp4() && g_Config.m_ClVideoHevc;
@@ -191,7 +195,7 @@ bool CVideo::Start()
 	m_CurVideoThreadIndex = 0;
 	m_CurAudioThreadIndex = 0;
 
-	const size_t VideoBufferSize = (size_t)(LayerFrame() ? 8 : 4) * m_Width * m_Height;
+	const size_t VideoBufferSize = (size_t)(LayerFrame() ? 8 : 4) * m_SourceWidth * m_SourceHeight;
 	m_vVideoBuffers.resize(m_VideoThreads);
 	for(size_t i = 0; i < m_VideoThreads; ++i)
 	{
@@ -443,7 +447,6 @@ void CVideo::NextVideoFrameThread()
 			}
 		}
 		m_VideoFrameIndex += 1;
-		if(LayerFrame() || m_VideoFrameIndex >= 2)
 		{
 			m_ProcessingVideoFrame.fetch_add(1);
 
@@ -487,7 +490,11 @@ void CVideo::NextVideoFrameThread()
 					}
 				}
 				else
+				{
 					UpdateVideoBufferFromGraphics(m_CurVideoThreadIndex);
+					if(m_Failed)
+						return;
+				}
 
 				pVideoThread->m_HasVideoFrame = true;
 				{
@@ -741,7 +748,7 @@ void CVideo::FillVideoFrame(size_t ThreadIndex)
 {
 	auto Convert = [&](COutputStream &Stream, std::vector<uint8_t> &vPixels, bool StraightAlpha) {
 		const int Height = Stream.m_pCodecContext->height;
-		const int Stride = (LayerFrame() ? 8 : 4) * m_Width;
+		const int Stride = (LayerFrame() ? 8 : 4) * m_SourceWidth;
 		if(StraightAlpha)
 		{
 			// Preserve the low-opacity edge samples when converting to straight alpha.
@@ -758,7 +765,7 @@ void CVideo::FillVideoFrame(size_t ThreadIndex)
 		const int Pitch = LayerFrame() ? -Stride : Stride;
 		AVFrame *pFrame = Stream.m_vpFrames[ThreadIndex];
 		if(av_frame_make_writable(pFrame) < 0 ||
-			sws_scale(Stream.m_vpSwsContexts[ThreadIndex], &pData, &Pitch, 0, Height, pFrame->data, pFrame->linesize) != Height)
+			sws_scale(Stream.m_vpSwsContexts[ThreadIndex], &pData, &Pitch, 0, m_SourceHeight, pFrame->data, pFrame->linesize) != Height)
 			m_Failed = true;
 	};
 	auto &Buffer = m_vVideoBuffers[ThreadIndex];
@@ -812,9 +819,14 @@ void CVideo::UpdateVideoBufferFromGraphics(size_t ThreadIndex)
 	uint32_t Width;
 	uint32_t Height;
 	CImageInfo::EImageFormat Format;
-	m_pGraphics->GetReadPresentedImageDataFuncUnsafe()(Width, Height, Format, m_vVideoBuffers[ThreadIndex].m_vBuffer);
-	dbg_assert((int)Width == m_Width && (int)Height == m_Height, "Size mismatch between video (%d x %d) and graphics (%d x %d)", m_Width, m_Height, Width, Height);
-	dbg_assert(Format == CImageInfo::FORMAT_RGBA, "Unexpected image format %d", (int)Format);
+	auto &vPixels = m_vVideoBuffers[ThreadIndex].m_vBuffer;
+	if(!m_pGraphics->GetReadPresentedImageDataFuncUnsafe()(Width, Height, Format, vPixels) ||
+		(int)Width != m_SourceWidth || (int)Height != m_SourceHeight || Format != CImageInfo::FORMAT_RGBA ||
+		vPixels.size() < (size_t)m_SourceWidth * m_SourceHeight * 4)
+	{
+		log_error("videorecorder", "Cannot read the video frame or the window size changed during recording");
+		m_Failed = true;
+	}
 }
 
 AVFrame *CVideo::AllocPicture(enum AVPixelFormat PixFmt, int Width, int Height)
@@ -909,7 +921,7 @@ bool CVideo::OpenVideo(COutputStream &Stream)
 
 	for(size_t i = 0; i < m_VideoThreads; ++i)
 	{
-		auto *pSws = sws_getContext(pContext->width, pContext->height, LayerFrame() ? AV_PIX_FMT_RGBA64 : AV_PIX_FMT_RGBA,
+		auto *pSws = sws_getContext(m_SourceWidth, m_SourceHeight, LayerFrame() ? AV_PIX_FMT_RGBA64 : AV_PIX_FMT_RGBA,
 			pContext->width, pContext->height, pContext->pix_fmt,
 			SWS_FULL_CHR_H_INT | SWS_FULL_CHR_H_INP | SWS_ACCURATE_RND | SWS_BITEXACT, nullptr, nullptr, nullptr);
 		if(!pSws)

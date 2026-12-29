@@ -115,10 +115,6 @@ bool CControls::IsInputDebounceAllowed() const
 	if(GameClient()->m_ConnectServerInfo.has_value() && IsEternalGoresInfo(&*GameClient()->m_ConnectServerInfo))
 		return true;
 
-	const IServerBrowser::CServerEntry *pEntry = ServerBrowser()->Find(Client()->ServerAddress());
-	if(pEntry && IsEternalGoresInfo(&pEntry->m_Info))
-		return true;
-
 	return IsEternalGoresGameType(GameClient()->m_GameInfo.m_aGameType);
 }
 
@@ -623,7 +619,7 @@ void CControls::OnRender()
 bool CControls::OnCursorMove(float x, float y, IInput::ECursorType CursorType)
 {
 	// bestclient
-	if(GameClient()->IsWorldPaused() && !GameClient()->m_Training.Active())
+	if(GameClient()->IsWorldPaused())
 		return false;
 	// bestclient
 

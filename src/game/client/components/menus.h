@@ -16,16 +16,9 @@
 #include <engine/textrender.h>
 
 #include <game/client/component.h>
-// bestclient
-#include <game/client/components/bestclient/asset_catalog.h>
-#include <game/client/components/bestclient/server_map_preview.h>
-// bestclient
-#include <game/client/components/community_icons.h>
-#include <game/client/components/menus_ingame_touch_controls.h>
+class CCommunityIcon;
 #include <game/client/components/menus_settings_controls.h>
-#include <game/client/components/menus_start.h>
 #include <game/client/components/skins7.h>
-#include <game/client/components/tclient/warlist.h>
 #include <game/client/lineinput.h>
 #include <game/client/ui.h>
 #include <game/voting.h>
@@ -42,7 +35,6 @@ class CDemoTeeEditor; // bestclient
 class CMenus : public CComponent
 {
 	friend class CDemoTeeEditor; // bestclient
-	friend class CAssetCatalog; // bestclient
 	static ColorRGBA ms_GuiColor;
 	static ColorRGBA ms_ColorTabbarInactiveOutgame;
 	static ColorRGBA ms_ColorTabbarActiveOutgame;
@@ -157,7 +149,6 @@ protected:
 	std::vector<SCustomCursor> m_vCursorList;
 	std::vector<SCustomArrow> m_vArrowList;
 	std::vector<SCustomAudioPack> m_vAudioPackList;
-	CAssetCatalog m_AssetCatalog; // bestclient
 
 	bool m_IsInit = false;
 
@@ -204,38 +195,9 @@ protected:
 	int m_MenuPage;
 	int m_GamePage;
 	int m_Popup;
-	bool m_ShowStart;
 	bool m_MenuActive;
 
 	bool m_DummyNamePlatePreview = false;
-
-	class CJoinTutorial
-	{
-	public:
-		bool m_Queued = false;
-		enum class EStatus
-		{
-			REFRESHING,
-			SERVER_LIST_ERROR,
-			NO_TUTORIAL_AVAILABLE,
-		};
-		EStatus m_Status = EStatus::REFRESHING;
-		bool m_TryRefresh = false;
-		bool m_TriedRefresh = false;
-		enum class ELocalServerState
-		{
-			NOT_TRIED,
-			TRY,
-			WAITING_STOP,
-			WAITING_START,
-		};
-		ELocalServerState m_LocalServerState = ELocalServerState::NOT_TRIED;
-		std::chrono::nanoseconds m_StateChange = std::chrono::nanoseconds(0);
-	};
-	CJoinTutorial m_JoinTutorial;
-
-	bool m_CreateDefaultFavoriteCommunities = false;
-	bool m_ForceRefreshLanPage = false;
 
 	char m_aNextServer[256];
 
@@ -265,8 +227,6 @@ protected:
 	char m_aMessageBody[512];
 	char m_aMessageButton[512];
 
-	CUIElement m_RefreshButton;
-	CUIElement m_ConnectButton;
 
 	// generic popups
 	typedef void (CMenus::*FPopupButtonCallback)();
@@ -525,7 +485,6 @@ protected:
 	void PopupConfirmDemoReplaceVideo();
 #endif
 	void RenderMenubar(CUIRect Box, IClient::EClientState ClientState);
-	void RenderNews(CUIRect MainView);
 	static void ConchainBackgroundEntities(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainUpdateMusicState(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	void UpdateMusicState();
@@ -559,79 +518,7 @@ protected:
 	static void ConchainDemoPlay(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainDemoSpeed(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 
-	// found in menus_ingame.cpp
 	STextContainerIndex m_MotdTextContainerIndex;
-	void RenderGame(CUIRect MainView);
-	void PopupConfirmDisconnect();
-	void PopupConfirmDisconnectDummy();
-	void PopupConfirmDiscardTouchControlsChanges();
-	void PopupConfirmResetTouchControls();
-	void PopupConfirmImportTouchControlsClipboard();
-	void PopupConfirmDeleteButton();
-	void PopupCancelDeselectButton();
-	void PopupConfirmSelectedNotVisible();
-	void PopupConfirmChangeSelectedButton();
-	void PopupCancelChangeSelectedButton();
-	void PopupConfirmTurnOffEditor();
-	void PopupConfirmOpenWiki();
-	void RenderPlayers(CUIRect MainView);
-	void RenderServerInfo(CUIRect MainView);
-	void RenderServerInfoMotd(CUIRect Motd);
-	void RenderServerControl(CUIRect MainView);
-	bool RenderServerControlKick(CUIRect MainView, bool FilterSpectators, bool UpdateScroll);
-	bool RenderServerControlServer(CUIRect MainView, bool UpdateScroll);
-	void RenderIngameHint();
-
-	// found in menus_browser.cpp
-	int m_SelectedIndex;
-	bool m_ServerBrowserShouldRevealSelection;
-	std::vector<CUIElement *> m_avpServerBrowserUiElements[IServerBrowser::NUM_TYPES];
-	std::vector<char> m_vServerbrowserElementIds[IServerBrowser::NUM_TYPES];
-	void RenderServerbrowserServerList(CUIRect View, bool &WasListboxItemActivated);
-	void RenderServerbrowserStatusBox(CUIRect StatusBox, bool WasListboxItemActivated);
-	void PopupConfirmSwitchServer();
-	// bestclient
-	void ToggleBestClientServerFilter();
-	// bestclient
-	void RenderServerbrowserFilters(CUIRect View);
-	void ResetServerbrowserFilters();
-	void RenderServerbrowserDDNetFilter(CUIRect View,
-		IFilterList &Filter,
-		float ItemHeight, int MaxItems, int ItemsPerRow,
-		CScrollRegion &ScrollRegion, std::vector<unsigned char> &vItemIds,
-		bool UpdateCommunityCacheOnChange,
-		const std::function<const char *(int ItemIndex)> &GetItemName,
-		const std::function<void(int ItemIndex, CUIRect Item, const void *pItemId, bool Active)> &RenderItem);
-	void RenderServerbrowserCommunitiesFilter(CUIRect View);
-	void RenderServerbrowserCountriesFilter(CUIRect View);
-	void RenderServerbrowserTypesFilter(CUIRect View);
-	struct SPopupCountrySelectionContext
-	{
-		CMenus *m_pMenus;
-		int m_Selection;
-		bool m_New;
-	};
-	static CUi::EPopupMenuFunctionResult PopupCountrySelection(void *pContext, CUIRect View, bool Active);
-	void RenderServerbrowserInfo(CUIRect View);
-	void RenderServerbrowserInfoScoreboard(CUIRect View, const CServerInfo *pSelectedServer);
-	// bestclient
-	void RenderServerbrowserBestClient(CUIRect View);
-	// bestclient
-	void RenderServerbrowserFriends(CUIRect View);
-	void FriendlistOnUpdate();
-	void PopupConfirmRemoveFriend();
-	void RenderServerbrowserTabBar(CUIRect TabBar);
-	void RenderServerbrowserToolBox(CUIRect ToolBox);
-	void RenderServerbrowser(CUIRect MainView);
-	template<typename F>
-	bool PrintHighlighted(const char *pName, F &&PrintFn);
-	CTeeRenderInfo GetTeeRenderInfo(vec2 Size, const char *pSkinName, bool CustomSkinColors, int CustomSkinColorBody, int CustomSkinColorFeet) const;
-	static void ConchainFriendlistUpdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
-	static void ConchainFavoritesUpdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
-	static void ConchainCommunitiesUpdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
-	static void ConchainUiPageUpdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
-	void UpdateCommunityCache(bool Force);
-
 	// found in menus_settings.cpp
 	void RenderSettings(CUIRect MainView);
 	bool RenderHslaScrollbars(CUIRect *pRect, unsigned int *pColor, bool Alpha, float DarkestLight);
@@ -654,7 +541,6 @@ protected:
 	void ResetSettingsControls();
 
 	// found in menus_settings_credits.cpp
-	void RenderSettingsCredits(CUIRect MainView);
 
 	// found in menus_settings_ddnet.cpp
 	void RenderSettingsDDNet(CUIRect MainView);
@@ -771,8 +657,6 @@ public:
 	bool IsActive() const { return m_MenuActive; }
 	void SetActive(bool Active);
 	// bestclient
-	void ReturnToTraining();
-	void RenderTraining(CUIRect MainView);
 	// bestclient
 
 	void OnInterfacesInit(CGameClient *pClient) override;
@@ -780,11 +664,9 @@ public:
 
 	void OnStateChange(int NewState, int OldState) override;
 	void OnWindowResize() override;
-	void OnUpdate() override; // bestclient
 	void OnRender() override;
 	bool OnInput(const IInput::CEvent &Event) override;
 	bool OnCursorMove(float x, float y, IInput::ECursorType CursorType) override;
-	void OnShutdown() override;
 
 	enum
 	{
@@ -805,23 +687,16 @@ public:
 		PAGE_SETTINGS,
 		PAGE_NETWORK,
 		PAGE_GHOST,
-		PAGE_CHANGELOG, // bestclient
 
 		PAGE_LENGTH,
 	};
 
 	// bestclient
 	int Popup() const { return m_Popup; }
-	CServerMapPreview &ServerMapPreview() { return m_ServerMapPreview; }
 	bool IsIngameGamePage() const { return m_MenuActive && Client()->State() == IClient::STATE_ONLINE && m_GamePage == PAGE_GAME; }
-	bool IsServerBrowserPageActive() const
-	{
-		return (Client()->State() == IClient::STATE_OFFLINE && m_MenuPage >= PAGE_INTERNET && m_MenuPage <= PAGE_FAVORITE_COMMUNITY_5) ||
-		       (Client()->State() == IClient::STATE_ONLINE && m_GamePage == PAGE_NETWORK);
-	}
 	bool IsMainMenuOpen() const
 	{
-		return Client()->State() == IClient::STATE_OFFLINE && m_ShowStart && m_Popup == POPUP_NONE && g_Config.m_ClEditor == 0;
+		return false;
 	}
 	// bestclient
 
@@ -878,7 +753,6 @@ public:
 		SMALL_TAB_BROWSER_BESTCLIENT,
 		// bestclient
 		SMALL_TAB_BROWSER_FRIENDS,
-		SMALL_TAB_CHANGELOG, // bestclient
 
 		SMALL_TAB_LENGTH,
 	};
@@ -898,43 +772,6 @@ public:
 
 	const char *GetCurrentDemoFolder() const { return m_aCurrentDemoFolder; }
 
-	// Ghost
-	struct CGhostItem
-	{
-		char m_aFilename[IO_MAX_PATH_LENGTH];
-		char m_aPlayer[MAX_NAME_LENGTH];
-
-		bool m_Failed;
-		int m_Time;
-		int m_Slot;
-		bool m_Own;
-		time_t m_Date;
-
-		CGhostItem() :
-			m_Slot(-1), m_Own(false) { m_aFilename[0] = 0; }
-
-		bool Active() const { return m_Slot != -1; }
-		bool HasFile() const { return m_aFilename[0]; }
-	};
-
-	enum
-	{
-		GHOST_SORT_NONE = -1,
-		GHOST_SORT_NAME,
-		GHOST_SORT_TIME,
-		GHOST_SORT_DATE,
-	};
-
-	std::vector<CGhostItem> m_vGhosts;
-
-	std::chrono::nanoseconds m_GhostPopulateStartTime{0};
-
-	void GhostlistPopulate();
-	CGhostItem *GetOwnGhost();
-	void UpdateOwnGhost(CGhostItem Item);
-	void DeleteGhostItem(int Index);
-	void SortGhostlist();
-
 	bool CanDisplayWarning() const;
 
 	void PopupWarning(const char *pTopic, const char *pBody, const char *pButton, std::chrono::nanoseconds Duration);
@@ -949,9 +786,6 @@ public:
 		POPUP_NONE = 0,
 		POPUP_MESSAGE, // generic message popup (one button)
 		POPUP_CONFIRM, // generic confirmation popup (two buttons)
-		POPUP_FIRST_LAUNCH,
-		POPUP_JOIN_TUTORIAL,
-		POPUP_POINTS,
 		POPUP_DISCONNECTED,
 		POPUP_LANGUAGE,
 		POPUP_RENAME_DEMO,
@@ -962,7 +796,6 @@ public:
 		POPUP_RESTART,
 		POPUP_WARNING,
 		POPUP_SAVE_SKIN,
-		POPUP_STYLE_PICKER, // bestclient
 	};
 
 	enum
@@ -973,45 +806,22 @@ public:
 	};
 
 	void SetMenuPage(int NewPage);
-	void RefreshBrowserTab(bool Force);
-	void ForceRefreshLanPage();
-	void SetShowStart(bool ShowStart);
 	void ShowQuitPopup();
-	void JoinTutorial();
 	void Connect(const char *pAddress);
 
 private:
-	CCommunityIcons m_CommunityIcons;
-	// bestclient
-	CServerMapPreview m_ServerMapPreview;
-	// bestclient
-	CMenusIngameTouchControls m_MenusIngameTouchControls;
-	friend CMenusIngameTouchControls;
 	CMenusSettingsControls m_MenusSettingsControls;
 	friend CMenusSettingsControls;
-	CMenusStart m_MenusStart;
 
-	static int GhostlistFetchCallback(const CFsFileInfo *pInfo, int IsDir, int StorageType, void *pUser);
 
 	// found in menus_ingame.cpp
 	void RenderInGameNetwork(CUIRect MainView);
 	void RenderGhost(CUIRect MainView);
 
 	// TClient: found in menus_tclient.cpp
-	void RenderSettingsTClient(CUIRect MainView);
-	void RenderSettingsTClientSettings(CUIRect MainView);
-	void RenderSettingsTClientBindWheel(CUIRect MainView);
-	void RenderSettingsTClientChatBinds(CUIRect MainView);
-	void RenderSettingsTClientWarList(CUIRect MainView);
-	void RenderSettingsTClientInfo(CUIRect MainView);
-	void RenderSettingsTClientStatusBar(CUIRect MainView);
-	void RenderSettingsTClientProfiles(CUIRect MainView);
-	void RenderSettingsTClientConfigs(CUIRect MainView);
 	void RenderTeeCute(const CAnimState *pAnim, const CTeeRenderInfo *pInfo, int Emote, vec2 Dir, vec2 Pos, bool CuteEyes, float Alpha = 1.0f);
 
 	// TClient
-	const CWarType *m_pRemoveWarType = nullptr;
-	void PopupConfirmRemoveWarType();
 	void RenderDevSkin(vec2 RenderPos, float Size, const char *pSkinName, const char *pBackupSkin, bool CustomColors, int FeetColor, int BodyColor, int Emote, bool Rainbow, bool Cute,
 		ColorRGBA ColorFeet = ColorRGBA(0, 0, 0, 0), ColorRGBA ColorBody = ColorRGBA(0, 0, 0, 0));
 	void RenderFontIcon(CUIRect Rect, const char *pText, float Size, int Align);
@@ -1022,18 +832,9 @@ private:
 	void RenderSettingsBestClient(CUIRect MainView);
 	void RenderSettingsBestClientVisuals(CUIRect MainView);
 	void RenderAnimatedSkinSettings(CUIRect View); // bestclient
-	void RenderSettingsBestClientGameplay(CUIRect MainView);
-	void RenderSettingsBestClientOthers(CUIRect MainView);
 	// bestclient
-	void RenderSettingsBestClientFun(CUIRect MainView);
 	// bestclient
-	void RenderSettingsBestClientInfo(CUIRect MainView); // bestclient
-	void RenderChangelog(CUIRect MainView); // bestclient
-	void RenderSettingsBestClientConfigPresets(CUIRect MainView); // bestclient
-	void RenderPopupStylePicker(CUIRect Box); // bestclient
-	void FinishWelcomeToStylePicker(); // bestclient
 	// bestclient
-	void OpenBestClientFun();
 	// bestclient
 	float m_MenuTabAlpha = 1.0f;
 	enum
@@ -1155,18 +956,9 @@ private:
 	static CUi::EPopupMenuFunctionResult AssetsEditorPopupColorEditor(void *pContext, CUIRect View, bool Active);
 	// bestclient
 public:
-	void CloseBestClientFun();
 	void RefreshGameAssets(); // bestclient
 	void RefreshCatalogAssetList(const char *pCategory); // bestclient
-	void SetBestClientSettingsTab(int Tab);
-	int GetBestClientSettingsTab() const;
-	void SetTClientSettingsTab(int Tab);
-	int GetTClientSettingsTab() const;
-	void RenderSettingsNavNewStyle(CUIRect &TabBar);
 	void RenderSettingsPage(CUIRect MainView);
-	void RenderSettingsPageAt(CUIRect MainView, int SettingsPage, int TClientTab, int BestClientTab);
-	void RenderSettingsContentNewStyle(CUIRect MainView);
-	void RenderSettingsContentLegacyStyle(CUIRect MainView);
 	// bestclient
 };
 #endif

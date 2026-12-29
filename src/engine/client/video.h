@@ -91,6 +91,8 @@ private:
 
 	int m_Width;
 	int m_Height;
+	int m_SourceWidth;
+	int m_SourceHeight;
 	char m_aName[IO_MAX_PATH_LENGTH];
 	char m_aTeeName[IO_MAX_PATH_LENGTH] = {};
 	char m_aMapName[IO_MAX_PATH_LENGTH] = {};

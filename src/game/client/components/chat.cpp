@@ -1309,10 +1309,6 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 				m_aLastSoundPlayed[CHAT_HIGHLIGHT] = Now;
 			}
 
-			if(g_Config.m_ClEditor)
-			{
-				GameClient()->Editor()->UpdateMentions();
-			}
 		}
 	}
 	else if(Team != TEAM_WHISPER_SEND)
@@ -1335,7 +1331,6 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 	}
 
 	// TClient
-	GameClient()->m_Translate.AutoTranslate(CurrentLine);
 }
 
 void CChat::OnPrepareLines(float y)
@@ -1526,8 +1521,6 @@ void CChat::OnPrepareLines(float y)
 			NameColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageSystemColor));
 		else if(Line.m_ClientId == CLIENT_MSG)
 			NameColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageClientColor));
-		else if(Line.m_ClientId >= 0 && g_Config.m_TcWarList && g_Config.m_TcWarListChat && GameClient()->m_WarList.GetAnyWar(Line.m_ClientId)) // TClient
-			NameColor = GameClient()->m_WarList.GetPriorityColor(Line.m_ClientId);
 		else if(Line.m_Team)
 			NameColor = CalculateNameColor(ColorHSLA(g_Config.m_ClMessageTeamColor));
 		else if(Line.m_NameColor == TEAM_RED)
@@ -1796,8 +1789,6 @@ void CChat::OnRender()
 	// bestclient
 
 	// bestclient
-	if(!EditorPreview && g_Config.m_ClFocusMode && g_Config.m_ClFocusModeHideChat)
-		return;
 	// bestclient
 
 	y -= ScaledFontSize;
@@ -2025,12 +2016,6 @@ void CChat::SendChat(int Team, const char *pLine)
 	if(*str_utf8_skip_whitespaces(pLine) == '\0')
 		return;
 
-	// bestclient
-	if(GameClient()->m_FastPractice.ConsumePracticeChatCommand(Team, pLine))
-		return;
-	if(GameClient()->m_VoiceChat.TryHandleChatCommand(pLine))
-		return;
-	// bestclient
 
 	m_LastChatSend = time();
 

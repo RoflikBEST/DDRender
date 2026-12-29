@@ -116,13 +116,6 @@ bool CSnapTap::IsBlockedByCommunity() const
 	else if(GameClient()->m_ConnectServerInfo.has_value() && GameClient()->m_ConnectServerInfo->m_aCommunityId[0] != '\0')
 		pCommunityId = GameClient()->m_ConnectServerInfo->m_aCommunityId;
 
-	const auto *pEntry = ServerBrowser()->Find(Client()->ServerAddress());
-	if(pCommunityId == nullptr)
-	{
-		if(pEntry && pEntry->m_Info.m_aCommunityId[0] != '\0')
-			pCommunityId = pEntry->m_Info.m_aCommunityId;
-	}
-
 	if(pCommunityId != nullptr && str_comp_nocase(pCommunityId, IServerBrowser::COMMUNITY_DDNET) == 0)
 		return true;
 
@@ -130,8 +123,6 @@ bool CSnapTap::IsBlockedByCommunity() const
 		return true;
 	if(GameClient()->m_ConnectServerInfo.has_value() &&
 		(IsBlockedGameType(GameClient()->m_ConnectServerInfo->m_aGameType) || IsFoxNet(*GameClient()->m_ConnectServerInfo)))
-		return true;
-	if(pEntry && (IsBlockedGameType(pEntry->m_Info.m_aGameType) || IsFoxNet(pEntry->m_Info)))
 		return true;
 	if(IsBlockedGameType(GameClient()->m_GameInfo.m_aGameType))
 		return true;

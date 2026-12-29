@@ -20,7 +20,6 @@
 #include "components/effects.h"
 #include "components/emoticon.h"
 #include "components/freezebars.h"
-#include "components/ghost.h"
 #include "components/hud.h"
 #include "components/infomessages.h"
 #include "components/items.h"
@@ -33,7 +32,6 @@
 #include "components/nameplates.h"
 #include "components/particles.h"
 #include "components/players.h"
-#include "components/race_demo.h"
 #include "components/scoreboard.h"
 #include "components/skins.h"
 #include "components/skins7.h"
@@ -115,8 +113,6 @@ void CGameClient::OnConsoleInit()
 	m_pConsole = Kernel()->RequestInterface<IConsole>();
 	m_pStorage = Kernel()->RequestInterface<IStorage>();
 	m_pDemoPlayer = Kernel()->RequestInterface<IDemoPlayer>();
-	m_pServerBrowser = Kernel()->RequestInterface<IServerBrowser>();
-	m_pEditor = Kernel()->RequestInterface<IEditor>();
 	m_pFavorites = Kernel()->RequestInterface<IFavorites>();
 	m_pFriends = Kernel()->RequestInterface<IFriends>();
 	m_pFoes = Client()->Foes();
@@ -133,7 +129,6 @@ void CGameClient::OnConsoleInit()
 					      &m_CountryFlags,
 					      &m_MapImages,
 					      &m_Effects, // doesn't render anything, just updates effects
-					      &m_SkinProfiles, // TClient
 					      &m_Binds,
 					      &m_Binds.m_SpecialBinds,
 					      &m_Controls,
@@ -141,33 +136,22 @@ void CGameClient::OnConsoleInit()
 					      &m_Sounds,
 					      &m_Voting,
 					      &m_Particles, // doesn't render anything, just updates all the particles
-					      &m_RaceDemo,
 					      &m_Rainbow, // TClient
 					      &m_MapSounds,
 					      &m_Censor,
 					      &m_Background, // render instead of m_MapLayersBackground when g_Config.m_ClOverlayEntities == 100
 					      &m_MapLayersBackground, // first to render
-					      &m_BgDraw, // TClient
 					      &m_Particles.m_RenderTrail,
 					      &m_Particles.m_RenderTrailExtra,
 					      &m_Items,
-					      &m_Trails, // TClient
 					      &m_3DParticles, // bestclient
-					      &m_Ghost,
 					      &m_TClient, // TClient (Must be before chat and players)
 					      &m_JellyTee, // bestclient
 					      &m_BcGradient, // bestclient
 					      &m_FlyingNamePlates, // bestclient
 					      &m_Players,
-					      &m_MovingTilesBackground, // TClient
-					      &m_CloudInput, // bestclient
-					      &m_FastPractice, // bestclient
 					      &m_BcAutoMargin, // bestclient
 					      &m_MapLayersForeground,
-					      &m_MovingTilesForeground, // TClient
-					      &m_Outlines, // TClient
-					      &m_Mumble, // TClient
-					      &m_Pet, // TClient
 					      // bestclient
 					      &m_FgfWeather,
 					      &m_Lightning,
@@ -188,62 +172,33 @@ void CGameClient::OnConsoleInit()
 					      &m_Particles.m_RenderExplosions,
 					      &m_NamePlates,
 					      &m_ChatBubbles, // bestclient
-					      &m_PhysicBalls, // bestclient
 					      &m_CursorTrail, // bestclient
 					      &m_BcUiAnimations, // bestclient
 					      &m_Particles.m_RenderExtra,
 					      &m_Particles.m_RenderGeneral,
 					      &m_FreezeBars,
 					      &m_DamageInd,
-					      &m_PlayerIndicator, // TClient
-					      &m_Mod, // TClient
-					      &m_CustomCommunities, // TClient
-					      &m_MusicPlayer, // bestclient
-					      &m_BrowserUtils, // bestclient
-					      &m_TwitchChat, // bestclient
-					      &m_EgoFinishedMaps, // bestclient
-					      &m_LegitFinishedMaps, // bestclient
-					      &m_ShowPoints, // bestclient
-					      &m_ClientIndicator, // bestclient
-					      &m_VoiceChat, // bestclient
 					      &m_Hud,
 					      &m_BestClient, // bestclient
-					      &m_BcConfigPresets, // bestclient
-					      &m_Translate, // bestclient
 					      // bestclient
-					      &m_EgoTilesPrediction, // bestclient
-					      &m_QuickBinds, // bestclient
-					      &m_RollbackDemo, // bestclient
 					      &m_Spectator,
 					      &m_Emoticon,
-					      &m_SpecPauseRadio, // bestclient
-					      &m_BindChat, // TClient
 					      &m_BindWheel, // TClient
-					      &m_FastActions, // bestclient
-					      &m_SnapTap, // bestclient
 					      &m_Optimizer, // bestclient
 					      &m_ProcessPriority, // bestclient
-					      &m_WarList, // TClient
-					      &m_StatusBar, // TClient
 					      &m_InfoMessages,
 					      &m_Chat,
 					      &m_Broadcast,
 					      &m_ImportantAlert,
 					      &m_DebugHud,
 					      &m_TouchControls,
-					      &m_EdgeHelper, // bestclient
-					      &m_FinishPrediction, // bestclient
-					      &m_Keystrokes, // bestclient
 					      &m_Scoreboard,
 					      &m_Statboard,
 					      // bestclient
-					      &m_Training,
 					      // bestclient
 					      &m_Motd,
-					      &m_AdminPanel, // bestclient
 					      &m_AspectRatio, // bestclient
 					      &m_Menus,
-					      &m_Scripting, // TClient
 					      &m_KeyBinder,
 					      &m_GameConsole,
 					      &m_MenuBackground,
@@ -254,17 +209,13 @@ void CGameClient::OnConsoleInit()
 						  &m_HudEditor, // bestclient
 						  &m_Binds.m_SpecialBinds,
 						  &m_GameConsole,
-						  &m_Training, // bestclient
 						  &m_Chat, // chat has higher prio, due to that you can quit it by pressing esc
 						  &m_Scoreboard,
 						  &m_Motd, // for pressing esc to remove it
 						  &m_Spectator,
-						  &m_SpecPauseRadio, // bestclient
 						  &m_BindWheel, // TClient
-						  &m_FastActions, // bestclient
 						  &m_Emoticon,
 						  &m_ImportantAlert,
-						  &m_AdminPanel, // bestclient
 						  &m_Menus,
 						  &m_Controls,
 						  &m_TouchControls,
@@ -278,10 +229,6 @@ void CGameClient::OnConsoleInit()
 		Client.m_ClientId = ClientId;
 	}
 
-	// add basic console commands
-	Console()->Register("team", "i[team-id]", CFGFLAG_CLIENT, ConTeam, this, "Switch team");
-	Console()->Register("kill", "", CFGFLAG_CLIENT, ConKill, this, "Kill yourself to restart");
-	Console()->Register("ready_change", "", CFGFLAG_CLIENT, ConReadyChange7, this, "Change ready state (0.7 only)");
 
 	// register game commands to allow the client prediction to load settings from the map
 	Console()->Register("tune", "s[tuning] ?f[value]", CFGFLAG_GAME, ConTuneParam, this, "Tune variable to value");
@@ -291,7 +238,12 @@ void CGameClient::OnConsoleInit()
 	for(auto &pComponent : m_vpAll)
 		pComponent->OnInterfacesInit(this);
 
-	m_LocalServer.OnInterfacesInit(this);
+	// Prediction and HUD helpers are queried directly during demo playback.
+	// Keep them out of the console, input and rendering component lists.
+	m_FastPractice.OnInterfacesInit(this);
+	m_CloudInput.OnInterfacesInit(this);
+	m_SnapTap.OnInterfacesInit(this);
+	m_EgoTilesPrediction.OnInterfacesInit(this);
 
 	// let all the other components register their console commands
 	for(auto &pComponent : m_vpAll)
@@ -531,8 +483,6 @@ void CGameClient::OnInit()
 	m_GameWorld.Init(Collision(), m_aTuningList, &m_MapBugs);
 	OnReset();
 
-	// Set free binds to DDRace binds if it's active
-	m_Binds.SetDDRaceBinds(true);
 
 	// Aggressively try to grab window again since some Windows users report
 	// window not being focused after starting client.
@@ -634,7 +584,6 @@ void CGameClient::OnUpdate()
 	}
 	// bestclient
 
-	m_LocalServer.Update();
 }
 
 void CGameClient::OnInput(const IInput::CEvent &Event)
@@ -665,15 +614,6 @@ void CGameClient::OnDummySwap()
 
 int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 {
-	// bestclient
-	if(Dummy && m_Training.Active())
-	{
-		CNetObj_PlayerInput Neutral{};
-		Neutral.m_TargetY = -1;
-		mem_copy(pData, &Neutral, sizeof(Neutral));
-		return sizeof(Neutral);
-	}
-	// bestclient
 	if(!Dummy)
 	{
 		return m_Controls.SnapInput(pData);
@@ -775,7 +715,6 @@ void CGameClient::OnConnected()
 		// snap
 		Client()->Rcon("crashmeplx");
 
-		m_LocalServer.RconAuthIfPossible();
 	}
 }
 
@@ -788,7 +727,6 @@ void CGameClient::OnReset()
 	// bestclient
 	InvalidateSnapshot();
 
-	m_EditorMovementDelay = 5;
 
 	m_PredictedTick = -1;
 	std::fill(std::begin(m_aLastNewPredictedTick), std::end(m_aLastNewPredictedTick), -1);
@@ -894,8 +832,6 @@ void CGameClient::OnReset()
 		pComponent->OnReset();
 	Ui()->OnReset();
 
-	Editor()->ResetMentions();
-	Editor()->ResetIngameMoved();
 
 	Collision()->Unload();
 	Layers()->Unload();
@@ -1370,7 +1306,6 @@ bool CGameClient::Predict() const
 	// bestclient
 	return g_Config.m_ClPredict &&
 	       !IsWorldPaused() &&
-	       !m_Training.MovementLocked() && // bestclient
 	       Client()->State() != IClient::STATE_DEMOPLAYBACK &&
 	       !m_Snap.m_SpecInfo.m_Active &&
 	       m_Snap.m_pLocalCharacter;
@@ -1525,10 +1460,6 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 		return; // no need of all that stuff for the dummy
 	}
 
-	// bestclient
-	if(MsgId == NETMSGTYPE_SV_BROADCAST && m_Training.Receive(static_cast<CNetMsg_Sv_Broadcast *>(pRawMsg)->m_pMessage))
-		return;
-	// bestclient
 	// TODO: this should be done smarter
 	for(auto &pComponent : m_vpAll)
 		pComponent->OnMessage(MsgId, pRawMsg);
@@ -1587,8 +1518,6 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 		if(i <= VANILLA_MAX_CLIENTS)
 			m_Teams.m_NumDDRaceTeams = VANILLA_MAX_CLIENTS + 1;
 
-		m_Ghost.m_AllowRestart = true;
-		m_RaceDemo.m_AllowRestart = true;
 	}
 	else if(MsgId == NETMSGTYPE_SV_KILLMSG)
 	{
@@ -1708,7 +1637,6 @@ void CGameClient::OnShutdown()
 	for(auto &pComponent : m_vpAll)
 		pComponent->OnShutdown();
 
-	m_LocalServer.KillServer();
 }
 
 void CGameClient::OnEnterGame()
@@ -1735,8 +1663,6 @@ void CGameClient::OnStartRound()
 	// and it would be a mistake to reset stats after or during the pause
 	m_Statboard.OnReset();
 
-	// Restart automatic race demo recording
-	m_RaceDemo.OnReset();
 }
 
 void CGameClient::OnFlagGrab(int TeamId)
@@ -1839,7 +1765,6 @@ void CGameClient::OnRconType(bool UsernameReq)
 void CGameClient::OnRconLine(const char *pLine)
 {
 	m_GameConsole.PrintLine(CGameConsole::CONSOLETYPE_REMOTE, pLine);
-	m_AdminPanel.OnRconLine(pLine); // bestclient
 }
 
 void CGameClient::ProcessEvents()
@@ -2920,7 +2845,6 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 	// bestclient
 
 	// notify editor when local character moved
-	UpdateEditorIngameMoved();
 
 	// detect air jump for other players
 	for(int i = 0; i < MAX_CLIENTS; i++)
@@ -3042,23 +2966,6 @@ std::function<bool(int, int, int, int)> CGameClient::GetScoreComparator(bool Tim
 	return CompareTimeMillis;
 }
 
-void CGameClient::UpdateEditorIngameMoved()
-{
-	const bool LocalCharacterMoved = m_Snap.m_pLocalCharacter && m_Snap.m_pLocalPrevCharacter && (m_Snap.m_pLocalCharacter->m_X != m_Snap.m_pLocalPrevCharacter->m_X || m_Snap.m_pLocalCharacter->m_Y != m_Snap.m_pLocalPrevCharacter->m_Y);
-	if(!g_Config.m_ClEditor)
-	{
-		m_EditorMovementDelay = 5;
-	}
-	else if(m_EditorMovementDelay > 0 && !LocalCharacterMoved)
-	{
-		--m_EditorMovementDelay;
-	}
-	if(m_EditorMovementDelay == 0 && LocalCharacterMoved)
-	{
-		Editor()->OnIngameMoved();
-	}
-}
-
 // TClient
 bool CGameClient::GetDummyFastInput(CNetObj_PlayerInput &DummyFastInput, const CNetObj_PlayerInput *pDummyInputData, const CCharacter *pDummyChar, int LocalTee, int DummyTee) const
 {
@@ -3176,7 +3083,7 @@ void CGameClient::OnPredict()
 	}
 
 	// don't predict anything if we are paused
-	if(m_Training.MovementLocked() || (m_Snap.m_pGameInfoObj && m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED)) // bestclient
+	if((m_Snap.m_pGameInfoObj && m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED)) // bestclient
 	{
 		if(m_Snap.m_pLocalCharacter)
 		{
@@ -3227,7 +3134,6 @@ void CGameClient::OnPredict()
 		m_GameWorld.m_PredictedEvents.clear();
 	else
 		m_GameWorld.m_PredictedEvents = m_PredictedWorld.m_PredictedEvents;
-	m_Training.Predict(m_GameWorld);
 	// bestclient
 	m_PredictedWorld.CopyWorld(&m_GameWorld);
 
@@ -3867,8 +3773,6 @@ void CGameClient::OnPredict()
 
 	m_PredictedTick = FinalTickRegular;
 
-	if(m_NewPredictedTick)
-		m_Ghost.OnNewPredictedSnapshot();
 	m_FastPractice.SyncFromPrediction(); // bestclient
 }
 
@@ -4366,10 +4270,6 @@ void CGameClient::ConchainSpecialDummyInfoupdate(IConsole::IResult *pResult, voi
 
 void CGameClient::ConchainSpecialDummy(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData)
 {
-	// bestclient
-	if(pResult->NumArguments() && static_cast<CGameClient *>(pUserData)->m_Training.Active())
-		return;
-	// bestclient
 	pfnCallback(pResult, pCallbackUserData);
 	if(pResult->NumArguments())
 	{
@@ -5788,7 +5688,7 @@ static bool UnknownMapSettingCallback(const char *pCommand, void *pUser)
 void CGameClient::LoadMapSettings()
 {
 	// bestclient
-	m_MapBugs = m_Training.Active() ? m_Training.OriginalBugs() : CMapBugs::Create(Map()->BaseName(), Map()->Size(), Map()->Sha256());
+	m_MapBugs = CMapBugs::Create(Map()->BaseName(), Map()->Size(), Map()->Sha256());
 	// bestclient
 
 	// Reset Tunezones
@@ -6111,14 +6011,6 @@ bool CGameClient::CheckNewInput()
 void CGameClient::SetConnectInfo(const NETADDR *pAddress)
 {
 	m_ConnectServerInfo = std::nullopt;
-	if(!pAddress)
-		return;
-	const auto *pEntry = ServerBrowser()->Find(*pAddress);
-	if(!pEntry)
-		return;
-	m_ConnectServerInfo = pEntry->m_Info;
-	const CNetObj_GameInfoEx GameInfoEx = {.m_Version = 0};
-	m_GameInfo = GetGameInfo(&GameInfoEx, 0, &*m_ConnectServerInfo);
 }
 
 const char *CGameClient::GetComponentName(const CComponent *pComp) const
@@ -6133,8 +6025,6 @@ const char *CGameClient::GetComponentName(const CComponent *pComp) const
 		return "MapImages";
 	if(pComp == &m_Effects)
 		return "Effects";
-	if(pComp == &m_SkinProfiles)
-		return "SkinProfiles";
 	if(pComp == &m_Binds)
 		return "Binds";
 	if(pComp == &m_Controls)
@@ -6147,8 +6037,6 @@ const char *CGameClient::GetComponentName(const CComponent *pComp) const
 		return "Voting";
 	if(pComp == &m_Particles)
 		return "Particles";
-	if(pComp == &m_RaceDemo)
-		return "RaceDemo";
 	if(pComp == &m_Rainbow)
 		return "Rainbow";
 	if(pComp == &m_MapSounds)
@@ -6159,20 +6047,14 @@ const char *CGameClient::GetComponentName(const CComponent *pComp) const
 		return "Background";
 	if(pComp == &m_MapLayersBackground)
 		return "MapLayersBackground";
-	if(pComp == &m_BgDraw)
-		return "BgDraw";
 	if(pComp == &m_Particles.m_RenderTrail)
 		return "Particles.RenderTrail";
 	if(pComp == &m_Particles.m_RenderTrailExtra)
 		return "Particles.RenderTrailExtra";
 	if(pComp == &m_Items)
 		return "Items";
-	if(pComp == &m_Trails)
-		return "Trails";
 	if(pComp == &m_3DParticles)
 		return "3DParticles";
-	if(pComp == &m_Ghost)
-		return "Ghost";
 	if(pComp == &m_TClient)
 		return "TClient";
 	if(pComp == &m_JellyTee)
@@ -6183,8 +6065,6 @@ const char *CGameClient::GetComponentName(const CComponent *pComp) const
 		return "FlyingNamePlates";
 	if(pComp == &m_Players)
 		return "Players";
-	if(pComp == &m_MovingTilesBackground)
-		return "MovingTilesBg";
 	if(pComp == &m_CloudInput)
 		return "CloudInput";
 	if(pComp == &m_FastPractice)
@@ -6193,14 +6073,6 @@ const char *CGameClient::GetComponentName(const CComponent *pComp) const
 		return "BcAutoMargin";
 	if(pComp == &m_MapLayersForeground)
 		return "MapLayersForeground";
-	if(pComp == &m_MovingTilesForeground)
-		return "MovingTilesFg";
-	if(pComp == &m_Outlines)
-		return "Outlines";
-	if(pComp == &m_Mumble)
-		return "Mumble";
-	if(pComp == &m_Pet)
-		return "Pet";
 	if(pComp == &m_FgfWeather)
 		return "FgfWeather";
 	if(pComp == &m_Lightning)
@@ -6237,8 +6109,6 @@ const char *CGameClient::GetComponentName(const CComponent *pComp) const
 		return "NamePlates";
 	if(pComp == &m_ChatBubbles)
 		return "ChatBubbles";
-	if(pComp == &m_PhysicBalls)
-		return "PhysicBalls";
 	if(pComp == &m_CursorTrail)
 		return "CursorTrail";
 	if(pComp == &m_BcUiAnimations)
@@ -6251,62 +6121,28 @@ const char *CGameClient::GetComponentName(const CComponent *pComp) const
 		return "FreezeBars";
 	if(pComp == &m_DamageInd)
 		return "DamageInd";
-	if(pComp == &m_PlayerIndicator)
-		return "PlayerIndicator";
-	if(pComp == &m_Mod)
-		return "Mod";
-	if(pComp == &m_CustomCommunities)
-		return "CustomCommunities";
-	if(pComp == &m_MusicPlayer)
-		return "MusicPlayer";
-	if(pComp == &m_BrowserUtils)
-		return "BrowserUtils";
-	if(pComp == &m_TwitchChat)
-		return "TwitchChat";
-	if(pComp == &m_EgoFinishedMaps)
-		return "EgoFinishedMaps";
-	if(pComp == &m_ShowPoints)
-		return "ShowPoints";
-	if(pComp == &m_ClientIndicator)
-		return "ClientIndicator";
-	if(pComp == &m_VoiceChat)
-		return "VoiceChat";
 	if(pComp == &m_Hud)
 		return "Hud";
 	if(pComp == &m_BestClient)
 		return "BestClient";
-	if(pComp == &m_BcConfigPresets)
-		return "BcConfigPresets";
 	if(pComp == &m_Translate)
 		return "Translate";
 	if(pComp == &m_EgoTilesPrediction)
 		return "EgoTilesPrediction";
-	if(pComp == &m_QuickBinds)
-		return "QuickBinds";
-	if(pComp == &m_RollbackDemo)
-		return "RollbackDemo";
 	if(pComp == &m_Spectator)
 		return "Spectator";
 	if(pComp == &m_Emoticon)
 		return "Emoticon";
-	if(pComp == &m_SpecPauseRadio)
-		return "SpecPauseRadio";
 	if(pComp == &m_BindChat)
 		return "BindChat";
 	if(pComp == &m_BindWheel)
 		return "BindWheel";
-	if(pComp == &m_FastActions)
-		return "FastActions";
 	if(pComp == &m_SnapTap)
 		return "SnapTap";
 	if(pComp == &m_Optimizer)
 		return "Optimizer";
 	if(pComp == &m_ProcessPriority)
 		return "ProcessPriority";
-	if(pComp == &m_WarList)
-		return "WarList";
-	if(pComp == &m_StatusBar)
-		return "StatusBar";
 	if(pComp == &m_InfoMessages)
 		return "InfoMessages";
 	if(pComp == &m_Chat)
@@ -6319,26 +6155,16 @@ const char *CGameClient::GetComponentName(const CComponent *pComp) const
 		return "DebugHud";
 	if(pComp == &m_TouchControls)
 		return "TouchControls";
-	if(pComp == &m_EdgeHelper)
-		return "EdgeHelper";
-	if(pComp == &m_FinishPrediction)
-		return "FinishPrediction";
-	if(pComp == &m_Keystrokes)
-		return "Keystrokes";
 	if(pComp == &m_Scoreboard)
 		return "Scoreboard";
 	if(pComp == &m_Statboard)
 		return "Statboard";
 	if(pComp == &m_Motd)
 		return "Motd";
-	if(pComp == &m_AdminPanel)
-		return "AdminPanel";
 	if(pComp == &m_AspectRatio)
 		return "AspectRatio";
 	if(pComp == &m_Menus)
 		return "Menus";
-	if(pComp == &m_Scripting)
-		return "Scripting";
 	if(pComp == &m_KeyBinder)
 		return "KeyBinder";
 	if(pComp == &m_GameConsole)

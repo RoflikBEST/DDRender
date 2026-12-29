@@ -22,7 +22,7 @@ void CBindWheel::ConBindwheelExecuteHover(IConsole::IResult *pResult, void *pUse
 void CBindWheel::ConOpenBindwheel(IConsole::IResult *pResult, void *pUserData)
 {
 	CBindWheel *pThis = (CBindWheel *)pUserData;
-	if(pThis->Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(pThis->Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
 		if(pThis->GameClient()->m_Emoticon.IsActive())
 			pThis->m_Active = false;
@@ -147,6 +147,7 @@ bool CBindWheel::OnInput(const IInput::CEvent &Event)
 {
 	if(IsActive() && Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_ESCAPE)
 	{
+		m_WasActive = false;
 		OnRelease();
 		return true;
 	}
@@ -320,12 +321,12 @@ void CBindWheel::OnRender()
 
 void CBindWheel::ExecuteBind(int Bind)
 {
-	Console()->ExecuteLine(m_vBinds[Bind].m_aCommand, IConsole::CLIENT_ID_UNSPECIFIED);
+	if(Bind >= 0 && Bind < (int)m_vBinds.size())
+		Console()->ExecuteLine(m_vBinds[Bind].m_aCommand, IConsole::CLIENT_ID_UNSPECIFIED);
 }
 void CBindWheel::ExecuteHoveredBind()
 {
-	if(m_SelectedBind >= 0)
-		Console()->ExecuteLine(m_vBinds[m_SelectedBind].m_aCommand, IConsole::CLIENT_ID_UNSPECIFIED);
+	ExecuteBind(m_SelectedBind);
 }
 
 void CBindWheel::ConfigSaveCallback(IConfigManager *pConfigManager, void *pUserData)

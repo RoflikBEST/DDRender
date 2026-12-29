@@ -529,31 +529,13 @@ void CSpectator::OnRender()
 			TextRender()->TextColor(1.0f, 1.0f, 1.0f, PlayerSelected ? 1.0f : 0.5f);
 			TeeAlpha = 1.0f;
 		}
-		// bestclient
-		const int ClientIndicatorImage = g_Config.m_BcClientIndicatorInScoreboard ? GameClient()->m_ClientIndicator.PlayerIndicatorImage(pInfo->m_ClientId) : -1;
-		const bool ShowBestClientIndicator = ClientIndicatorImage >= 0;
-		const float BestClientIconSize = FontSize * (0.8f + 0.3f * g_Config.m_BcClientIndicatorInSoreboardSize / 100.0f);
-		const float BestClientIconSpacing = 4.0f;
-		const float BestClientIconReserve = ShowBestClientIndicator ? BestClientIconSize + BestClientIconSpacing : 0.0f;
-		// bestclient
 
 		CTextCursor NameCursor;
-		NameCursor.SetPosition(vec2(Width / 2.0f + x + 50.0f + BestClientIconReserve, Height / 2.0f + y + BoxMove + (LineHeight - FontSize) / 2.f));
+		NameCursor.SetPosition(vec2(Width / 2.0f + x + 50.0f, Height / 2.0f + y + BoxMove + (LineHeight - FontSize) / 2.f));
 		NameCursor.m_FontSize = FontSize;
 		NameCursor.m_Flags |= TEXTFLAG_ELLIPSIS_AT_END;
 		NameCursor.m_LineWidth = 180.0f;
 
-		// bestclient
-		if(ShowBestClientIndicator)
-		{
-			const CUIRect IconRect = {
-				Width / 2.0f + x + 50.0f,
-				Height / 2.0f + y + BoxMove + (LineHeight - BestClientIconSize) / 2.0f,
-				BestClientIconSize,
-				BestClientIconSize};
-			BestClientRenderIndicatorImage(Graphics(), IconRect, ClientIndicatorImage);
-		}
-		// bestclient
 
 		if(g_Config.m_ClShowIds)
 		{
@@ -562,11 +544,6 @@ void CSpectator::OnRender()
 			TextRender()->TextEx(&NameCursor, aClientId);
 		}
 
-		// TClient
-		if(pInfo && pInfo->m_ClientId > 0 && g_Config.m_TcWarList && g_Config.m_TcWarListSpectate && GameClient()->m_WarList.GetAnyWar(pInfo->m_ClientId))
-		{
-			TextRender()->TextColor(GameClient()->m_WarList.GetPriorityColor(pInfo->m_ClientId));
-		}
 
 		TextRender()->TextEx(&NameCursor, GameClient()->m_aClients[GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId].m_aName);
 

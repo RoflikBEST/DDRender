@@ -94,6 +94,18 @@ Demofile: %s
 Demos
 == Демо
 
+Effects
+== Эффекты
+
+Camera tilt
+== Наклон камеры
+
+Emote wheel
+== Колесо эмоций
+
+Bind wheel
+== Колесо биндов
+
 Disconnect
 == Отключиться
 

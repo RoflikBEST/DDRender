@@ -7,7 +7,6 @@
 #include <engine/shared/memheap.h>
 
 #include <game/client/component.h>
-#include <game/client/components/bestclient/vote_map_preview.h> // bestclient
 #include <game/client/ui_rect.h>
 #include <game/voting.h>
 
@@ -40,7 +39,6 @@ class CVoting : public CComponent
 	void RenderBars(CUIRect Bars) const;
 
 	// bestclient
-	CVoteMapPreview m_VoteMapPreview;
 	void RenderBackground(const CUIRect &Rect, int Corners, float Rounding, float ModuleAlpha, bool Preview);
 	// bestclient
 
@@ -54,8 +52,6 @@ public:
 	void OnMessage(int MsgType, void *pRawMsg) override;
 
 	// bestclient
-	void OnShutdown() override;
-	void OnUpdate() override;
 	// bestclient
 
 	void Render(bool ForcePreview = false); // bestclient

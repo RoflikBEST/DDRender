@@ -3,6 +3,8 @@
 
 #include "players.h"
 
+#include <game/client/components/bestclient/fx/own_tee.h>
+
 #include <base/color.h>
 #include <base/dbg.h>
 #include <base/math.h>
@@ -1168,13 +1170,13 @@ void CPlayers::RenderPlayer(
 				vec2(GameClient()->m_Snap.m_aCharacters[ClientId].m_Cur.m_X, GameClient()->m_Snap.m_aCharacters[ClientId].m_Cur.m_Y),
 				Client()->IntraGameTick(g_Config.m_ClDummy));
 
-		RenderTools()->RenderTee(&State, &RenderInfo, Player.m_Emote, Direction, ShadowPosition, g_Config.m_ClUnpredictedShadowAlpha / 100.f, Local, JellyDeform.m_BodyScale, JellyDeform.m_FeetScale, JellyDeform.m_BodyAngle, JellyDeform.m_FeetAngle); // bestclient
+		RenderTools()->RenderTee(&State, &RenderInfo, GameClient()->m_Emoticon.DemoExpression(ClientId, Player.m_Emote), Direction, ShadowPosition, g_Config.m_ClUnpredictedShadowAlpha / 100.f, Local, JellyDeform.m_BodyScale, JellyDeform.m_FeetScale, JellyDeform.m_BodyAngle, JellyDeform.m_FeetAngle); // bestclient
 	}
 
 	RenderInfo.m_EnchantmentTime = SkinGlintTime; // bestclient
-	if(ClientId >= 0 && ClientId == GameClient()->m_aLocalIds[0] && !RenderGhost && Client()->State() == IClient::STATE_ONLINE) // bestclient
+	if(!RenderGhost && BcIsOwnTee(GameClient(), ClientId))
 		GameClient()->m_BestClient.AnimatedSkin().Attach(RenderInfo); // bestclient
-	RenderTools()->RenderTee(&State, &RenderInfo, Player.m_Emote, Direction, Position, Alpha, Local, JellyDeform.m_BodyScale, JellyDeform.m_FeetScale, JellyDeform.m_BodyAngle, JellyDeform.m_FeetAngle); // bestclient
+	RenderTools()->RenderTee(&State, &RenderInfo, GameClient()->m_Emoticon.DemoExpression(ClientId, Player.m_Emote), Direction, Position, Alpha, Local, JellyDeform.m_BodyScale, JellyDeform.m_FeetScale, JellyDeform.m_BodyAngle, JellyDeform.m_FeetAngle); // bestclient
 
 	// bestclient
 	if(ClientId >= 0 && Client()->State() == IClient::STATE_DEMOPLAYBACK && ClientId == GameClient()->m_DemoTeeEditor.SelectedClientId() &&
