@@ -1,0 +1,14 @@
+prefix=/c/ffmpeg-msvc
+exec_prefix=${prefix}
+libdir=/c/ffmpeg-msvc/lib
+includedir=/c/ffmpeg-msvc/include
+
+Name: libavformat
+Description: FFmpeg container format library
+Version: 62.12.104
+Requires: libavcodec >= 62.28.104, libswresample >= 6.3.104, libavutil >= 60.26.104
+Requires.private: 
+Conflicts:
+Libs: -L${libdir}  -lavformat ws2_32.lib
+Libs.private: 
+Cflags: -I${includedir}

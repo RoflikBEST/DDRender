@@ -3,6 +3,11 @@
 #include "binds.h"
 
 #include <base/dbg.h>
+#include <base/fs.h>
+#include <base/io.h>
+#include <engine/shared/linereader.h>
+#include <charconv>
+#include <string>
 #include <base/log.h>
 #include <base/mem.h>
 #include <base/str.h>
@@ -129,6 +134,14 @@ bool CBinds::OnInput(const IInput::CEvent &Event)
 
 	if(Event.m_Flags & IInput::FLAG_PRESS)
 	{
+		// bestclient
+		if(Input()->ShiftIsPressed() && !Input()->ModifierIsPressed() && (Event.m_Key == KEY_S || Event.m_Key == KEY_P))
+		{
+			const bool Chord = Input()->KeyIsPressed(KEY_S) && Input()->KeyIsPressed(KEY_P);
+			if(Chord || g_Config.m_BcProfiler)
+				return false;
+		}
+		// bestclient
 		auto ActiveBind = std::find_if(m_vActiveBinds.begin(), m_vActiveBinds.end(), [&](const CBindSlot &Bind) {
 			return Event.m_Key == Bind.m_Key;
 		});
@@ -136,9 +149,7 @@ bool CBinds::OnInput(const IInput::CEvent &Event)
 		{
 			m_HandlingNewBind = true;
 			const auto &&OnKeyPress = [&](int Mask) {
-				// Have to copy bind because it can unbind itself during ExecuteLineStroked
-				const std::string BindCopy = m_aapKeyBindings[Mask][Event.m_Key];
-				Console()->ExecuteLineStroked(true, BindCopy.c_str(), IConsole::CLIENT_ID_UNSPECIFIED);
+				Console()->ExecuteLineStroked(1, m_aapKeyBindings[Mask][Event.m_Key], IConsole::CLIENT_ID_UNSPECIFIED);
 				m_vActiveBinds.emplace_back(Event.m_Key, Mask);
 			};
 
@@ -162,9 +173,7 @@ bool CBinds::OnInput(const IInput::CEvent &Event)
 			// Have to check for nullptr again because the previous execute can unbind itself
 			if(m_aapKeyBindings[ActiveBind->m_ModifierMask][ActiveBind->m_Key])
 			{
-				// Have to copy bind because it can unbind itself during ExecuteLineStroked
-				const std::string BindCopy = m_aapKeyBindings[ActiveBind->m_ModifierMask][ActiveBind->m_Key];
-				Console()->ExecuteLineStroked(true, BindCopy.c_str(), IConsole::CLIENT_ID_UNSPECIFIED);
+				Console()->ExecuteLineStroked(1, m_aapKeyBindings[ActiveBind->m_ModifierMask][ActiveBind->m_Key], IConsole::CLIENT_ID_UNSPECIFIED);
 			}
 			Handled = true;
 		}
@@ -175,7 +184,8 @@ bool CBinds::OnInput(const IInput::CEvent &Event)
 		const auto &&OnKeyRelease = [&](const CBindSlot &Bind) {
 			// Prevent binds from being deactivated while chat, console and menus are open, as these components will
 			// still allow key release events to be forwarded to this component, so the active binds can be cleared.
-			if(GameClient()->m_GameConsole.IsActive() ||
+			if(GameClient()->m_Chat.IsActive() ||
+				GameClient()->m_GameConsole.IsActive() ||
 				GameClient()->m_Menus.IsActive())
 			{
 				return;
@@ -185,9 +195,7 @@ bool CBinds::OnInput(const IInput::CEvent &Event)
 			{
 				return;
 			}
-			// Have to copy bind because it can unbind itself during ExecuteLineStroked
-			const std::string BindCopy = m_aapKeyBindings[Bind.m_ModifierMask][Bind.m_Key];
-			Console()->ExecuteLineStroked(false, BindCopy.c_str(), IConsole::CLIENT_ID_UNSPECIFIED);
+			Console()->ExecuteLineStroked(0, m_aapKeyBindings[Bind.m_ModifierMask][Bind.m_Key], IConsole::CLIENT_ID_UNSPECIFIED);
 		};
 
 		// Release active bind that uses this primary key
@@ -270,19 +278,47 @@ void CBinds::SetDefaults()
 	UnbindAll();
 
 	Bind(KEY_F1, "toggle_local_console");
+	Bind(KEY_F2, "toggle_remote_console");
 	Bind(KEY_TAB, "+scoreboard");
 	Bind(KEY_EQUALS, "+statboard");
 	Bind(KEY_F10, "screenshot");
 
-	Bind(KEY_U, "+show_chat");
-	Bind(KEY_RSHIFT, "+spectate");
-	Bind(KEY_MOUSE_3, "+spectate");
-	Bind(KEY_LEFTBRACKET, "spectate_previous");
-	Bind(KEY_RIGHTBRACKET, "spectate_next");
+	Bind(KEY_A, "+left");
+	Bind(KEY_D, "+right");
 
-	Bind(KEY_KP_PLUS, "zoom+");
-	Bind(KEY_KP_MINUS, "zoom-");
-	Bind(KEY_KP_MULTIPLY, "zoom");
+	Bind(KEY_SPACE, "+jump");
+	Bind(KEY_MOUSE_1, "+fire");
+	Bind(KEY_MOUSE_2, "+hook");
+	Bind(KEY_LSHIFT, "+emote");
+	Bind(KEY_Q, "+bindwheel");
+	Bind(KEY_RETURN, "+show_chat; chat all");
+	Bind(KEY_RIGHT, "spectate_next");
+	Bind(KEY_LEFT, "spectate_previous");
+	Bind(KEY_RSHIFT, "+spectate");
+
+	Bind(KEY_1, "+weapon1");
+	Bind(KEY_2, "+weapon2");
+	Bind(KEY_3, "+weapon3");
+	Bind(KEY_4, "+weapon4");
+	Bind(KEY_5, "+weapon5");
+
+	Bind(KEY_MOUSE_WHEEL_UP, "+prevweapon");
+	Bind(KEY_MOUSE_WHEEL_DOWN, "+nextweapon");
+
+	Bind(KEY_T, "+show_chat; chat all");
+	Bind(KEY_Y, "+show_chat; chat team");
+	Bind(KEY_U, "+show_chat");
+	Bind(KEY_I, "+show_chat; chat all /c ");
+
+	Bind(KEY_F3, "vote yes");
+	Bind(KEY_F4, "vote no");
+
+	Bind(KEY_K, "kill");
+	Bind(KEY_Q, "say /spec");
+	Bind(KEY_P, "say /pause");
+
+	g_Config.m_ClDDRaceBindsSet = 0;
+	SetDDRaceBinds(false);
 }
 
 void CBinds::OnConsoleInit()
@@ -479,4 +515,222 @@ void CBinds::ConfigSaveCallback(IConfigManager *pConfigManager, void *pUserData)
 			free(pBuf);
 		}
 	}
+}
+
+// DDRace
+
+// Read the config writer's quoted fields as data, never as console input.
+static bool ReadControlToken(const char *&p, std::string &Out)
+{
+	p = str_skip_whitespaces_const(p);
+	Out.clear();
+	if(!*p)
+		return false;
+	if(*p != '"')
+	{
+		while(*p && *p != ' ' && *p != '\t')
+			Out += *p++;
+		return true;
+	}
+	++p;
+	while(*p && *p != '"')
+	{
+		if(*p == '\\' && (p[1] == '\\' || p[1] == '"'))
+			++p;
+		Out += *p++;
+	}
+	if(!*p)
+		return false;
+	++p;
+	return true;
+}
+
+static bool ParseControlNumber(const std::string &Text, int &Value)
+{
+	const char *pEnd = Text.data() + Text.size();
+	const auto Result = std::from_chars(Text.data(), pEnd, Value);
+	return Result.ec == std::errc() && Result.ptr == pEnd;
+}
+
+template<typename F>
+static void SyncDemoControls(CGameClient *pGame, F ApplyBind)
+{
+	char aDir[IO_MAX_PATH_LENGTH];
+	if(fs_storage_path("DDNet", aDir, sizeof(aDir)))
+		return;
+	struct CControl
+	{
+		const char *m_pName;
+		int *m_pValue;
+		int m_Min, m_Max;
+	};
+	const CControl aControls[] = {
+		{"cl_demo_keyboard_shortcuts", &g_Config.m_ClDemoKeyboardShortcuts, 0, 1},
+		{"cl_spectator_mouseclicks", &g_Config.m_ClSpectatorMouseclicks, 0, 1},
+		{"cl_spec_cursor", &g_Config.m_ClSpecCursor, 0, 1},
+		{"cl_spec_auto_sync", &g_Config.m_ClSpecAutoSync, 0, 1},
+		{"cl_mouse_deadzone", &g_Config.m_ClMouseDeadzone, 0, 3000},
+		{"cl_mouse_followfactor", &g_Config.m_ClMouseFollowfactor, 0, 200},
+		{"cl_mouse_max_distance", &g_Config.m_ClMouseMaxDistance, 0, 5000},
+		{"cl_mouse_min_distance", &g_Config.m_ClMouseMinDistance, 0, 5000},
+		{"cl_smooth_spectating_time", &g_Config.m_ClSmoothSpectatingTime, 0, 5000},
+		// Zoom and easing belong to the local demo editor. Keep importing the input bindings.
+		{"cl_limit_max_zoom_level", &g_Config.m_ClLimitMaxZoomLevel, 0, 1},
+		{"inp_mousesens", &g_Config.m_InpMousesens, 1, 100000},
+		{"ui_mousesens", &g_Config.m_UiMousesens, 1, 100000},
+		{"inp_translated_keys", &g_Config.m_InpTranslatedKeys, 0, 1},
+		{"inp_ignored_modifiers", &g_Config.m_InpIgnoredModifiers, 0, 65536},
+		{"inp_controller_enable", &g_Config.m_InpControllerEnable, 0, 1},
+		{"inp_controller_sens", &g_Config.m_InpControllerSens, 1, 100000},
+		{"inp_controller_x", &g_Config.m_InpControllerX, 0, 12},
+		{"inp_controller_y", &g_Config.m_InpControllerY, 0, 12},
+		{"inp_controller_absolute", &g_Config.m_InpControllerAbsolute, 0, 1},
+		{"inp_controller_tolerance", &g_Config.m_InpControllerTolerance, 0, 50},
+		{"ui_controller_sens", &g_Config.m_UiControllerSens, 1, 100000},
+		{"bc_freeview_numpad", &g_Config.m_BcFreeviewNumpad, 0, 1},
+		{"bc_freeview_speed", &g_Config.m_BcFreeviewSpeed, 1, 1000},
+		{"bc_freeview_smoothness", &g_Config.m_BcFreeviewSmoothness, 1, 100},
+		{"bc_cinematic_camera", &g_Config.m_BcCinematicCamera, 0, 1},
+		{"bc_cinematic_camera_strength", &g_Config.m_BcCinematicCameraStrength, 0, 100},
+		{"bc_camera_drift_amount", &g_Config.m_BcCameraDriftAmount, 1, 200},
+		{"bc_camera_drift_reverse", &g_Config.m_BcCameraDriftReverse, 0, 1},
+		{"bc_dynamic_camera_strength", &g_Config.m_BcDynamicCameraStrength, 1, 30},
+		{"bc_dynamic_camera_speed", &g_Config.m_BcDynamicCameraSpeed, 1, 10},
+		{"tc_cursor_in_spec_alpha", &g_Config.m_TcRenderCursorSpecAlpha, 0, 100},
+		{"tc_cursor_scale", &g_Config.m_TcCursorScale, 0, 500},
+	};
+	bool Wheel = false;
+	bool Actions = false;
+	for(const char *pFile : {"settings_ddnet.cfg", "settings_tclient.cfg", "settings_BestClient.cfg"})
+	{
+		char aPath[IO_MAX_PATH_LENGTH];
+		str_format(aPath, sizeof(aPath), "%s/%s", aDir, pFile);
+		CLineReader Reader;
+		if(!Reader.OpenFile(io_open(aPath, IOFLAG_READ)))
+			continue;
+		if(str_comp(pFile, "settings_ddnet.cfg") == 0)
+			g_Config.m_ClDemoKeyboardShortcuts = 1; // Default values are omitted by the writer.
+		int Binds = 0, Controls = 0;
+		std::string Key, Arg, Value;
+		while(const char *p = Reader.Get())
+		{
+			if(!ReadControlToken(p, Key))
+				continue;
+			if(Key == "unbindall" && !*str_skip_whitespaces_const(p))
+			{
+				pGame->m_Binds.UnbindAll();
+				continue;
+			}
+			if(!ReadControlToken(p, Arg))
+				continue;
+			if(Key == "bind" || Key == "unbind")
+			{
+				Value.clear();
+				if(Key == "bind" && !ReadControlToken(p, Value))
+					continue;
+				if(!*str_skip_whitespaces_const(p) && ApplyBind(Arg.c_str(), Value.c_str()))
+					++Binds;
+			}
+			else if(Key == "add_bindwheel" || Key == "bindwheel" || Key == "fa" || Key == "add_fa")
+			{
+				const bool IsWheel = Key == "add_bindwheel" || Key == "bindwheel";
+				const bool Indexed = Key == "fa" || Key == "bindwheel";
+				int Index = -1;
+				if(Indexed && (!ParseControlNumber(Arg, Index) || Index < 0 ||
+					Index >= (IsWheel ? (int)BINDWHEEL_MAX_BINDS : (int)FAST_ACTIONS_FIXED_SLOTS) || !ReadControlToken(p, Arg)))
+					continue;
+				if(!ReadControlToken(p, Value) || *str_skip_whitespaces_const(p))
+					continue;
+				auto Store = [&](auto &Component, bool &Started) {
+					if(!Started)
+						Component.RemoveAllBinds();
+					Started = true;
+					if(!Indexed)
+						Component.AddBind(Arg.c_str(), Value.c_str());
+					else
+					{
+						auto &v = Component.m_vBinds;
+						if(v.size() <= (size_t)Index)
+							v.resize(Index + 1);
+						str_copy(v[Index].m_aName, Arg.c_str());
+						str_copy(v[Index].m_aCommand, Value.c_str());
+					}
+				};
+				if(IsWheel)
+					Store(pGame->m_BindWheel, Wheel);
+				else
+					Store(pGame->m_FastActions, Actions);
+				++Controls;
+			}
+			else
+			{
+				int Number;
+				if(*str_skip_whitespaces_const(p) || !ParseControlNumber(Arg, Number))
+					continue;
+				for(const auto &Entry : aControls)
+					if(Key == Entry.m_pName && Number >= Entry.m_Min && Number <= Entry.m_Max)
+					{
+						*Entry.m_pValue = Number;
+						++Controls;
+						break;
+					}
+			}
+		}
+		log_info("ddrender", "%s: synchronized %d control settings and %d binds", pFile, Controls, Binds);
+	}
+}
+
+
+void CBinds::SetDDRaceBinds(bool FreeOnly)
+{
+	if(g_Config.m_ClDDRaceBindsSet < 1)
+	{
+		Bind(KEY_KP_PLUS, "zoom+", FreeOnly);
+		Bind(KEY_KP_MINUS, "zoom-", FreeOnly);
+		Bind(KEY_KP_MULTIPLY, "zoom", FreeOnly);
+		Bind(KEY_PAUSE, "say /pause", FreeOnly);
+		Bind(KEY_UP, "+jump", FreeOnly);
+		Bind(KEY_LEFT, "+left", FreeOnly);
+		Bind(KEY_RIGHT, "+right", FreeOnly);
+		Bind(KEY_LEFTBRACKET, "+prevweapon", FreeOnly);
+		Bind(KEY_RIGHTBRACKET, "+nextweapon", FreeOnly);
+		Bind(KEY_C, "say /rank", FreeOnly);
+		Bind(KEY_V, "say /info", FreeOnly);
+		Bind(KEY_B, "say /top5", FreeOnly);
+		Bind(KEY_S, "+showhookcoll", FreeOnly);
+		Bind(KEY_X, "toggle cl_dummy 0 1", FreeOnly);
+		Bind(KEY_H, "toggle cl_dummy_hammer 0 1", FreeOnly);
+		Bind(KEY_SLASH, "+show_chat; chat all /", FreeOnly);
+		Bind(KEY_KP_0, "say /emote normal 999999", FreeOnly);
+		Bind(KEY_KP_1, "say /emote happy 999999", FreeOnly);
+		Bind(KEY_KP_2, "say /emote angry 999999", FreeOnly);
+		Bind(KEY_KP_3, "say /emote pain 999999", FreeOnly);
+		Bind(KEY_KP_4, "say /emote surprise 999999", FreeOnly);
+		Bind(KEY_KP_5, "say /emote blink 999999", FreeOnly);
+		Bind(KEY_MINUS, "spectate_previous", FreeOnly);
+		Bind(KEY_EQUALS, "spectate_next", FreeOnly);
+	}
+
+	if(g_Config.m_ClDDRaceBindsSet < 2)
+	{
+		const bool DontModifySpectate = FreeOnly && str_comp(Get(KEY_MOUSE_3, KeyModifier::NONE), "+spectate") != 0;
+		Bind(KEY_MOUSE_3, "toggle_scoreboard_cursor; +spectate", DontModifySpectate);
+		Bind(KEY_LALT, "toggle_scoreboard_cursor", FreeOnly);
+	}
+
+	if(g_Config.m_ClDDRaceBindsSet < 3)
+	{
+		Bind(KEY_W, "+jump", FreeOnly);
+	}
+
+	g_Config.m_ClDDRaceBindsSet = 3;
+	// Only the startup pass follows local config loading. Do not override a manual reset.
+	if(FreeOnly)
+		SyncDemoControls(GameClient(), [this](const char *pKey, const char *pAction) {
+			const auto Slot = GetBindSlot(pKey);
+			if(!Slot.m_Key)
+				return false;
+			Bind(Slot.m_Key, pAction, false, Slot.m_ModifierMask);
+			return true;
+		});
 }

@@ -68,8 +68,29 @@ void CCommandProcessorFragment_SDL::Cmd_Shutdown(const SCommand_Shutdown *pComma
 
 void CCommandProcessorFragment_SDL::Cmd_Swap(const CCommandBuffer::SCommand_Swap *pCommand)
 {
-	if(m_GLContext)
-		SDL_GL_SwapWindow(m_pWindow);
+	if(!m_GLContext)
+		return;
+#if defined(CONF_FAMILY_WINDOWS)
+	const Uint32 Start = SDL_GetTicks();
+#endif
+	SDL_GL_SwapWindow(m_pWindow);
+#if defined(CONF_FAMILY_WINDOWS)
+	const Uint32 Elapsed = SDL_GetTicks() - Start;
+	if(Elapsed >= 120)
+		log_warn("gfx", "Slow OpenGL presentation: %u ms", Elapsed);
+	// Never resize from the graphics thread. A queued event lets the main
+	// thread check the current focus and recording state before falling back.
+	static int s_SlowSwaps = 0;
+	s_SlowSwaps = Elapsed >= 120 ? s_SlowSwaps + 1 : 0;
+	if(s_SlowSwaps == 3)
+	{
+		SDL_Event Event{};
+		Event.type = SDL_USEREVENT;
+		Event.user.code = 0x44445253; // DDRS
+		SDL_PushEvent(&Event);
+		s_SlowSwaps = 0;
+	}
+#endif
 }
 
 void CCommandProcessorFragment_SDL::Cmd_VSync(const CCommandBuffer::SCommand_VSync *pCommand)
@@ -135,7 +156,7 @@ void CCommandProcessor_SDL_GL::HandleError()
 	switch(m_Error.m_ErrorType)
 	{
 	case GFX_ERROR_TYPE_INIT:
-		m_Error.m_vErrors.emplace_back(SGfxErrorContainer::SError{true, Localizable("Failed during initialization. Try to change gfx_backend to OpenGL or Vulkan in settings_ddrender.cfg in the config directory and try again.", "Graphics error")});
+		m_Error.m_vErrors.emplace_back(SGfxErrorContainer::SError{true, Localizable("Failed during initialization. Try to change gfx_backend to OpenGL or Vulkan in settings_ddnet.cfg in the config directory and try again.", "Graphics error")});
 		break;
 	case GFX_ERROR_TYPE_OUT_OF_MEMORY_IMAGE:
 		[[fallthrough]];
@@ -159,7 +180,7 @@ void CCommandProcessor_SDL_GL::HandleError()
 	case GFX_ERROR_TYPE_UNKNOWN:
 		[[fallthrough]];
 	default:
-		m_Error.m_vErrors.emplace_back(SGfxErrorContainer::SError{true, Localizable("Unknown error. Try to change gfx_backend to OpenGL or Vulkan in settings_ddrender.cfg in the config directory and try again.", "Graphics error")});
+		m_Error.m_vErrors.emplace_back(SGfxErrorContainer::SError{true, Localizable("Unknown error. Try to change gfx_backend to OpenGL or Vulkan in settings_ddnet.cfg in the config directory and try again.", "Graphics error")});
 		break;
 	}
 }
@@ -1107,7 +1128,7 @@ int CGraphicsBackend_SDL_GL::Init(const char *pName, int *pScreen, int *pWidth, 
 	}
 
 	// set flags
-	int SdlFlags = SDL_WINDOW_INPUT_GRABBED | SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_MOUSE_FOCUS | SDL_WINDOW_ALLOW_HIGHDPI;
+	int SdlFlags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_HIDDEN;
 	SdlFlags |= (IsOpenGLFamilyBackend) ? SDL_WINDOW_OPENGL : SDL_WINDOW_VULKAN;
 	if(Flags & IGraphicsBackend::INITFLAG_RESIZABLE)
 		SdlFlags |= SDL_WINDOW_RESIZABLE;
@@ -1154,13 +1175,34 @@ int CGraphicsBackend_SDL_GL::Init(const char *pName, int *pScreen, int *pWidth, 
 		}
 	}
 
-	m_pWindow = SDL_CreateWindow(
-		pName,
-		SDL_WINDOWPOS_CENTERED_DISPLAY(*pScreen),
-		SDL_WINDOWPOS_CENTERED_DISPLAY(*pScreen),
-		*pWidth,
-		*pHeight,
-		SdlFlags);
+	// Use a normal borderless desktop window. Never switch monitor video modes.
+	SDL_Rect Bounds{};
+	const bool CoverDisplay = !SDL_getenv("DDRENDER_HEADLESS") && g_Config.m_ClRenderWindow != 0 &&
+		(g_Config.m_ClRenderWindow == 2 ? SDL_GetDisplayBounds(*pScreen, &Bounds) : SDL_GetDisplayUsableBounds(*pScreen, &Bounds)) == 0;
+	if(CoverDisplay)
+	{
+		// Keep the window inside the work area to avoid fullscreen promotion on Windows.
+		SdlFlags = (SdlFlags & ~(SDL_WINDOW_RESIZABLE | SDL_WINDOW_FULLSCREEN_DESKTOP)) | SDL_WINDOW_BORDERLESS;
+		SDL_Rect Monitor{};
+		if(SDL_GetDisplayBounds(*pScreen, &Monitor) == 0 && Bounds.h == Monitor.h && Bounds.w == Monitor.w)
+			--Bounds.h;
+		*pWidth = Bounds.w;
+		*pHeight = Bounds.h;
+	}
+	else if(!SDL_getenv("DDRENDER_HEADLESS"))
+	{
+		*pWidth = 1280;
+		*pHeight = 720;
+		SdlFlags = (SdlFlags & ~(SDL_WINDOW_BORDERLESS | SDL_WINDOW_FULLSCREEN_DESKTOP)) | SDL_WINDOW_RESIZABLE;
+	}
+	SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+	SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, "0");
+	SDL_SetHint(SDL_HINT_GRAB_KEYBOARD, "0");
+	SDL_SetHint(SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED, "1");
+	m_pWindow = SDL_CreateWindow(pName,
+		CoverDisplay ? Bounds.x : SDL_WINDOWPOS_CENTERED_DISPLAY(*pScreen),
+		CoverDisplay ? Bounds.y : SDL_WINDOWPOS_CENTERED_DISPLAY(*pScreen),
+		*pWidth, *pHeight, SdlFlags);
 
 	// set caption
 	if(m_pWindow == nullptr)
@@ -1366,6 +1408,11 @@ int CGraphicsBackend_SDL_GL::Init(const char *pName, int *pScreen, int *pWidth, 
 		CmdBuffer.Reset();
 	}
 
+	if(!SDL_getenv("DDRENDER_HEADLESS"))
+	{
+		SDL_ShowWindow(m_pWindow);
+	}
+	log_info("gfx", "DDRender window %u ready, %dx%d, flags=%x, desktop %dx%d at %d Hz", SDL_GetWindowID(m_pWindow), *pWidth, *pHeight, SDL_GetWindowFlags(m_pWindow), DisplayMode.w, DisplayMode.h, DisplayMode.refresh_rate);
 	return EGraphicsBackendErrorCodes::GRAPHICS_BACKEND_ERROR_CODE_NONE;
 }
 
@@ -1439,53 +1486,20 @@ void CGraphicsBackend_SDL_GL::Minimize()
 
 void CGraphicsBackend_SDL_GL::SetWindowParams(int FullscreenMode, bool IsBorderless)
 {
-	// The flags have to be kept consistent with flags set in the CGraphics_Threaded::IssueInit function!
-
-	if(FullscreenMode > 0)
-	{
-		bool IsDesktopFullscreen = FullscreenMode == 2;
-#ifndef CONF_FAMILY_WINDOWS
-		//  Windowed fullscreen is only available on Windows, use desktop fullscreen on other platforms
-		IsDesktopFullscreen |= FullscreenMode == 3;
-#endif
-		if(FullscreenMode == 1)
-		{
-#if defined(CONF_PLATFORM_MACOS) || defined(CONF_PLATFORM_HAIKU)
-			// Todo SDL: remove this when fixed (game freezes when losing focus in fullscreen)
-			SDL_SetWindowFullscreen(m_pWindow, SDL_WINDOW_FULLSCREEN_DESKTOP);
-#else
-			SDL_SetWindowFullscreen(m_pWindow, SDL_WINDOW_FULLSCREEN);
-#endif
-			SDL_SetWindowResizable(m_pWindow, SDL_FALSE);
-		}
-		else if(IsDesktopFullscreen)
-		{
-			SDL_SetWindowFullscreen(m_pWindow, SDL_WINDOW_FULLSCREEN_DESKTOP);
-			SDL_SetWindowResizable(m_pWindow, SDL_FALSE);
-		}
-		else // Windowed fullscreen
-		{
-			SDL_SetWindowFullscreen(m_pWindow, 0);
-			SDL_SetWindowBordered(m_pWindow, SDL_TRUE);
-			SDL_SetWindowResizable(m_pWindow, SDL_FALSE);
-			SDL_DisplayMode DpMode;
-			if(SDL_GetDesktopDisplayMode(g_Config.m_GfxScreen, &DpMode) < 0)
-			{
-				log_error("gfx", "Unable to get desktop display mode of screen %d: %s", g_Config.m_GfxScreen, SDL_GetError());
-			}
-			else
-			{
-				ResizeWindow(DpMode.w, DpMode.h, DpMode.refresh_rate);
-				SDL_SetWindowPosition(m_pWindow, SDL_WINDOWPOS_CENTERED_DISPLAY(g_Config.m_GfxScreen), SDL_WINDOWPOS_CENTERED_DISPLAY(g_Config.m_GfxScreen));
-			}
-		}
-	}
-	else // Windowed
-	{
-		SDL_SetWindowFullscreen(m_pWindow, 0);
-		SDL_SetWindowBordered(m_pWindow, SDL_bool(!IsBorderless));
-		SDL_SetWindowResizable(m_pWindow, SDL_TRUE);
-	}
+	SDL_Rect Area{};
+	const int Screen = SDL_GetWindowDisplayIndex(m_pWindow);
+	if(Screen < 0 || (FullscreenMode == 5 ? SDL_GetDisplayBounds(Screen, &Area) : SDL_GetDisplayUsableBounds(Screen, &Area)) != 0)
+		return;
+	SDL_Rect Monitor{};
+	if(FullscreenMode && SDL_GetDisplayBounds(Screen, &Monitor) == 0 && Area.h == Monitor.h && Area.w == Monitor.w)
+		--Area.h;
+	SDL_RestoreWindow(m_pWindow);
+	SDL_SetWindowBordered(m_pWindow, FullscreenMode ? SDL_FALSE : SDL_TRUE);
+	SDL_SetWindowResizable(m_pWindow, FullscreenMode ? SDL_FALSE : SDL_TRUE);
+	const int Width = FullscreenMode ? Area.w : std::min(1280, Area.w * 4 / 5);
+	const int Height = FullscreenMode ? Area.h : std::min(720, Area.h * 4 / 5);
+	SDL_SetWindowSize(m_pWindow, Width, Height);
+	SDL_SetWindowPosition(m_pWindow, Area.x + (Area.w - Width) / 2, Area.y + (Area.h - Height) / 2);
 }
 
 bool CGraphicsBackend_SDL_GL::SetWindowScreen(int Index, bool MoveToCenter, ivec2 *pDesktopSize)
@@ -1555,7 +1569,7 @@ void CGraphicsBackend_SDL_GL::SetWindowGrab(bool Grab)
 	if(!m_pWindow)
 		return;
 
-	SDL_SetWindowGrab(m_pWindow, Grab ? SDL_TRUE : SDL_FALSE);
+	SDL_SetWindowGrab(m_pWindow, SDL_FALSE);
 }
 
 bool CGraphicsBackend_SDL_GL::ResizeWindow(int w, int h, int RefreshRate)

@@ -2,6 +2,8 @@
 #define ENGINE_CLIENT_VIDEO_H
 
 #include <base/lock.h>
+#include <base/io.h>
+#include <base/fs.h>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -25,6 +27,7 @@ class COutputStream
 {
 public:
 	AVStream *m_pStream = nullptr;
+	AVFormatContext *m_pMuxer = nullptr;
 	AVCodecContext *m_pCodecContext = nullptr;
 
 	/* pts of the next frame that will be generated */
@@ -45,10 +48,12 @@ public:
 	~CVideo() override;
 
 	bool Start() override REQUIRES(!m_WriteLock);
-	void Stop() override;
+	bool Stop() override;
 	void Pause(bool Pause) override;
 	bool IsRecording() const override { return m_Recording; }
 
+	CLayerFrame *LayerFrame() override { return m_Layers || m_LayerFrame.m_Composite ? &m_LayerFrame : nullptr; }
+	bool Failed() const override { return m_Failed.load(); }
 	void NextVideoFrame() override;
 	void NextVideoFrameThread() override;
 
@@ -69,7 +74,7 @@ private:
 	void RunAudioThread(size_t ParentThreadIndex, size_t ThreadIndex) REQUIRES(!m_WriteLock);
 	void FillAudioFrame(size_t ThreadIndex);
 
-	bool OpenVideo();
+	bool OpenVideo(COutputStream &Stream);
 	bool OpenAudio();
 	AVFrame *AllocPicture(enum AVPixelFormat PixFmt, int Width, int Height);
 	AVFrame *AllocAudioFrame(enum AVSampleFormat SampleFmt, uint64_t ChannelLayout, int SampleRate, int NbSamples);
@@ -86,19 +91,33 @@ private:
 
 	int m_Width;
 	int m_Height;
-	char m_aName[256];
+	char m_aName[IO_MAX_PATH_LENGTH];
+	char m_aTeeName[IO_MAX_PATH_LENGTH] = {};
+	char m_aMapName[IO_MAX_PATH_LENGTH] = {};
+	char m_aTemporary[IO_MAX_PATH_LENGTH] = {};
+	char m_aTeeTemporary[IO_MAX_PATH_LENGTH] = {};
+	char m_aMapTemporary[IO_MAX_PATH_LENGTH] = {};
+	bool m_Layers = false;
+	bool m_Hevc = false;
+	CLayerFrame m_LayerFrame;
+	std::atomic<bool> m_Failed{false};
+	COutputStream m_TeeStream;
+	COutputStream m_MapStream;
+	AVFormatContext *m_pTeeFormat = nullptr;
+	AVFormatContext *m_pMapFormat = nullptr;
 	uint64_t m_VideoFrameIndex = 0;
 	uint64_t m_AudioFrameIndex = 0;
 
 	int m_FPS;
 	int64_t m_TickTime;
+	int64_t m_TimeRemainder = 0;
 	int64_t m_LocalStartTime;
 	float m_LocalTime;
 	int64_t m_Time;
 
 	bool m_Started;
 	bool m_Stopped;
-	bool m_Recording;
+	std::atomic<bool> m_Recording{false};
 
 	CLock m_WriteLock;
 	size_t m_VideoThreads = 2;
@@ -152,6 +171,9 @@ private:
 	{
 	public:
 		std::vector<uint8_t> m_vBuffer;
+		std::vector<uint8_t> m_vTee;
+		std::vector<uint8_t> m_vMap;
+		std::vector<uint8_t> m_vFront;
 	};
 	std::vector<CVideoBuffer> m_vVideoBuffers;
 	class CAudioBuffer

@@ -88,6 +88,7 @@ public:
 
 	// DDRace
 
+	void SetDDRaceBinds(bool FreeOnly);
 
 private:
 	char *m_aapKeyBindings[KeyModifier::COMBINATION_COUNT][KEY_LAST];

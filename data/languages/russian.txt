@@ -14,7 +14,7 @@
 == Осталось %i секунд
 
 %s wins!
-== %s победил(а)!
+== %s победил!
 
 Abort
 == Отмена
@@ -29,7 +29,7 @@ All
 == Все
 
 Are you sure that you want to quit?
-== Вы действительно хотите выйти?
+== Вы действительно желаете выйти?
 
 Automatically record demos
 == Записывать демо
@@ -239,7 +239,7 @@ No servers match your filter criteria
 == Нет серверов, подходящих под ваш фильтр
 
 Ok
-== Ок
+== ОК
 
 Parent Folder
 == Родительский каталог
@@ -821,7 +821,7 @@ Enable replays
 == Включить записи
 
 Gameplay
-== Игровой процесс
+== Геймплей
 
 Overlay entities
 == Наложение
@@ -1050,7 +1050,7 @@ Chat command
 == Чат-команда
 
 Discord
-== Дискорд
+== Discord
 
 https://ddnet.org/discord
 == https://ddnet.org/discord
@@ -2499,7 +2499,7 @@ There's an unsaved change in the touch controls editor, you might want to save i
 == В настройках сенсорного управления есть несохраненные изменения, возможно, вы хотите их сохранить.
 
 Info
-== Информация
+== Инфо
 
 Preview visibilities
 == Предпросмотр отображения
@@ -2691,7 +2691,7 @@ Joystick Relative Aim
 == Относительное прицеливание на джойстике
 
 Virtual joystick which only aims and moves the mouse pointer relatively.
-== Виртуальный джойстик, который только наводит прицел и мышь относительно движения
+== 
 
 Credits
 == Авторы
@@ -2719,92 +2719,130 @@ Join
 == Присоединиться
 
 not bound
-== Не назначено
+== 
 
 Show cursor
 == Показать курсор
 
-Home
-== Главная
+Export layers:
+== Слои:
 
-Enter or D
-== Enter или D
+MP4
+== MP4
 
-S
-== S
+Tee only
+== Только тишка
 
-Esc to quit
-== Esc — выход
+Tee + background
+== Тишка + фон
 
-Restart to apply your changes.
-== Перезапустите приложение, чтобы применить изменения.
+Layer background:
+== Фон слоя:
 
-[Demo player settings]
-Player
-== Плеер
+Alpha channel
+== Альфа
 
-Keyboard shortcuts in demo player
-== Горячие клавиши плеера
+Green
+== Зелёный
 
-Show pause/play indicator on change
-== Показывать индикатор паузы и воспроизведения
+MP4 codec:
+== Кодек MP4:
 
-Show speed meter on change
-== Показывать индикатор скорости при её изменении
+H.264
+== H.264
 
-Click to switch between following a player and free camera
-== Переключать слежение и свободную камеру щелчком
+HEVC (H.265 10-bit)
+== HEVC (H.265, 10 бит)
 
-Image
-== Изображение
+CRF (lower is better):
+== CRF (меньше — лучше):
 
-Playback device
-== Устройство воспроизведения
+Save background as MP4 instead of ProRes
+== Сохранить фон в MP4 вместо ProRes
 
-System default
-== По умолчанию в системе
+Replace existing output files? %s / %s
+== Заменить существующие файлы? %s / %s
 
-Export
-== Экспорт
+Export resolution
+== Разрешение видео
 
-Pause video rendering when demo playing pause
-== Приостанавливать экспорт вместе с демо
+Window size
+== Как в окне
 
-Interface
-== Интерфейс
+Camera magnification
+== Приближение камеры
 
-Unable to resolve the demo path
-== Не удалось определить путь к демо
+Maximum ProRes 4444 quality
+== Максимальное качество ProRes 4444
 
-Unable to save the demo cut
-== Не удалось сохранить фрагмент демо
+Maximized
+== Развёрнутое окно
 
-Enable playback audio
-== Включить звук предпросмотра
+Work area without borders
+== Рабочая область без рамок
 
-Limit max zoom level
-== Ограничивать максимальный масштаб
+Borderless monitor
+== На весь экран без рамок
 
 Smooth zoom
 == Плавность масштабирования
 
-Resolution
-== Разрешение
+Camera
+== Камера
 
-Camera selector: %s
-== Выбор камеры: %s
+Animation
+== Анимация
 
-Zoom in / out / reset: %s / %s / %s
-== Приблизить / отдалить / сбросить: %s / %s / %s
+Keyframes
+== ключей
 
-Back
-== Назад
+Add key
+== Добавить ключ
 
-(none)
-== (без фона)
+Update key
+== Обновить ключ
 
-(seasons)
-== (по сезону)
+Delete key
+== Удалить ключ
 
-(random)
-== (случайная)
+Follow tee
+== За тишкой
+
+Output folder
+== Папка сохранения
+
+Save failed
+== Ошибка записи
+
+Choose camera space before adding keys
+== Выбери режим до добавления ключей
+
+Check the output folder and path length
+== Проверь папку сохранения и длину пути
+
+Drag with RMB
+== Тяни ПКМ
+
+Full scene (MP4)
+== Вся сцена одним файлом (MP4)
+
+Background only
+== Только фон
+
+Map only
+== Только карта
+
+Tee + map
+== Тишка + карта
+
+Background + map + tee
+== Фон + карта + тишка
+
+Replace existing output files? %s / %s / %s
+== Заменить существующие файлы? %s / %s / %s
+
+Layers saved in '%s'
+== Слои сохранены в «%s»
+
+Tee background:
+== Фон тишки:

@@ -9,11 +9,13 @@
 
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
+#include <game/client/ui_listbox.h>
 #include <game/client/ui_scrollregion.h>
 #include <game/localization.h>
 
 #include <array>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -50,40 +52,57 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 		s_InitDisplayAllVideoModes = g_Config.m_GfxDisplayAllVideoModes;
 	}
 
-	CUIRect ModeLabel, ModeDropDown;
-	MainView.HSplitTop(22.0f, &ModeDropDown, &MainView);
-	ModeDropDown.VSplitMid(&ModeLabel, &ModeDropDown, 8.0f);
-	Ui()->DoLabel(&ModeLabel, Localize("Resolution"), 14.0f, TEXTALIGN_ML);
+	CUIRect ModeList, ModeLabel;
+	MainView.VSplitLeft(350.0f, &MainView, &ModeList);
+	ModeList.HSplitTop(24.0f, &ModeLabel, &ModeList);
+	MainView.VSplitLeft(340.0f, &MainView, nullptr);
 
-	static CUi::SDropDownState s_ModeDropDownState;
-	static CScrollRegion s_ModeDropDownScrollRegion;
-	s_ModeDropDownState.m_SelectionPopupContext.m_pScrollRegion = &s_ModeDropDownScrollRegion;
-	static std::vector<std::string> s_vModes;
-	s_vModes.clear();
-	str_format(aBuf, sizeof(aBuf), "%dx%d @ %d Hz", g_Config.m_GfxScreenWidth, g_Config.m_GfxScreenHeight, g_Config.m_GfxScreenRefreshRate);
-	s_vModes.emplace_back(aBuf);
-	int SelectedMode = 0;
+	// display mode list
+	static CListBox s_ListBox;
+	static const float sc_RowHeightResList = 22.0f;
+	static const float sc_FontSizeResListHeader = 12.0f;
+	static const float sc_FontSizeResList = 10.0f;
+
+	{
+		int G = std::gcd(g_Config.m_GfxScreenWidth, g_Config.m_GfxScreenHeight);
+		str_format(aBuf, sizeof(aBuf), "%s: %dx%d @%dhz (%d:%d)",
+			Localize("Current"),
+			(int)(g_Config.m_GfxScreenWidth * Graphics()->ScreenHiDPIScale()),
+			(int)(g_Config.m_GfxScreenHeight * Graphics()->ScreenHiDPIScale()),
+			g_Config.m_GfxScreenRefreshRate,
+			g_Config.m_GfxScreenWidth / G,
+			g_Config.m_GfxScreenHeight / G);
+		Ui()->DoLabel(&ModeLabel, aBuf, sc_FontSizeResListHeader, TEXTALIGN_MC);
+	}
+
+	int OldSelected = -1;
+	s_ListBox.SetActive(!Ui()->IsPopupOpen());
+	s_ListBox.DoStart(sc_RowHeightResList, s_NumNodes, 1, 3, OldSelected, &ModeList);
+
 	for(int i = 0; i < s_NumNodes; ++i)
 	{
-		const CVideoMode &Mode = s_aModes[i];
-		str_format(aBuf, sizeof(aBuf), "%dx%d @ %d Hz", Mode.m_CanvasWidth, Mode.m_CanvasHeight, Mode.m_RefreshRate);
-		s_vModes.emplace_back(aBuf);
-		if(g_Config.m_GfxScreenWidth == Mode.m_WindowWidth && g_Config.m_GfxScreenHeight == Mode.m_WindowHeight &&
-			g_Config.m_GfxScreenRefreshRate == Mode.m_RefreshRate)
-			SelectedMode = i + 1;
-	}
-	static std::vector<const char *> s_vpModes;
-	s_vpModes.clear();
-	for(const auto &Mode : s_vModes)
-		s_vpModes.push_back(Mode.c_str());
+		if(g_Config.m_GfxScreenWidth == s_aModes[i].m_WindowWidth &&
+			g_Config.m_GfxScreenHeight == s_aModes[i].m_WindowHeight &&
+			g_Config.m_GfxScreenRefreshRate == s_aModes[i].m_RefreshRate)
+		{
+			OldSelected = i;
+		}
 
-	const int NewMode = Ui()->DoDropDown(&ModeDropDown, SelectedMode, s_vpModes.data(), s_vpModes.size(), s_ModeDropDownState);
-	if(NewMode != SelectedMode && NewMode > 0)
+		const CListboxItem Item = s_ListBox.DoNextItem(&s_aModes[i], OldSelected == i);
+		if(!Item.m_Visible)
+			continue;
+
+		int G = std::gcd(s_aModes[i].m_WindowWidth, s_aModes[i].m_WindowHeight);
+		str_format(aBuf, sizeof(aBuf), " %dx%d @%dhz (%d:%d)", s_aModes[i].m_CanvasWidth, s_aModes[i].m_CanvasHeight, s_aModes[i].m_RefreshRate, s_aModes[i].m_WindowWidth / G, s_aModes[i].m_WindowHeight / G);
+		Ui()->DoLabel(&Item.m_Rect, aBuf, sc_FontSizeResList, TEXTALIGN_ML);
+	}
+
+	const int NewSelected = s_ListBox.DoEnd();
+	if(OldSelected != NewSelected)
 	{
-		const CVideoMode &Mode = s_aModes[NewMode - 1];
-		g_Config.m_GfxScreenWidth = Mode.m_WindowWidth;
-		g_Config.m_GfxScreenHeight = Mode.m_WindowHeight;
-		g_Config.m_GfxScreenRefreshRate = Mode.m_RefreshRate;
+		g_Config.m_GfxScreenWidth = s_aModes[NewSelected].m_WindowWidth;
+		g_Config.m_GfxScreenHeight = s_aModes[NewSelected].m_WindowHeight;
+		g_Config.m_GfxScreenRefreshRate = s_aModes[NewSelected].m_RefreshRate;
 		Graphics()->ResizeToScreen();
 	}
 
@@ -91,27 +110,19 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 	CUIRect WindowModeDropDown;
 	MainView.HSplitTop(20.0f, &WindowModeDropDown, &MainView);
 
-	const char *apWindowModes[] = {Localize("Windowed"), Localize("Windowed borderless"), Localize("Windowed fullscreen"), Localize("Desktop fullscreen"), Localize("Fullscreen")};
+	const char *apWindowModes[] = {Localize("Windowed"), Localize("Work area without borders"), Localize("Borderless monitor")};
 	static const int s_NumWindowMode = std::size(apWindowModes);
 
-	const int OldWindowMode = (g_Config.m_GfxFullscreen ? (g_Config.m_GfxFullscreen == 1 ? 4 : (g_Config.m_GfxFullscreen == 2 ? 3 : 2)) : (g_Config.m_GfxBorderless ? 1 : 0));
+	const int OldWindowMode = g_Config.m_ClRenderWindow;
 
 	static CUi::SDropDownState s_WindowModeDropDownState;
 	static CScrollRegion s_WindowModeDropDownScrollRegion;
 	s_WindowModeDropDownState.m_SelectionPopupContext.m_pScrollRegion = &s_WindowModeDropDownScrollRegion;
 	const int NewWindowMode = Ui()->DoDropDown(&WindowModeDropDown, OldWindowMode, apWindowModes, s_NumWindowMode, s_WindowModeDropDownState);
-	if(OldWindowMode != NewWindowMode)
+	if(OldWindowMode != NewWindowMode && NewWindowMode >= 0 && NewWindowMode < s_NumWindowMode)
 	{
-		if(NewWindowMode == 0)
-			Graphics()->SetWindowParams(0, false);
-		else if(NewWindowMode == 1)
-			Graphics()->SetWindowParams(0, true);
-		else if(NewWindowMode == 2)
-			Graphics()->SetWindowParams(3, false);
-		else if(NewWindowMode == 3)
-			Graphics()->SetWindowParams(2, false);
-		else if(NewWindowMode == 4)
-			Graphics()->SetWindowParams(1, false);
+		g_Config.m_ClRenderWindow = NewWindowMode;
+		Graphics()->SetWindowParams(NewWindowMode == 2 ? 5 : NewWindowMode == 1 ? 4 : 0, false);
 	}
 
 	if(Graphics()->GetNumScreens() > 1)
@@ -191,7 +202,12 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 
 	MainView.HSplitTop(20.0f, &Button, &MainView);
 	if(DoButton_CheckBox(&g_Config.m_GfxHighDetail, Localize("High Detail"), g_Config.m_GfxHighDetail, &Button))
+	{
 		g_Config.m_GfxHighDetail ^= 1;
+		// bestclient
+		GameClient()->m_Optimizer.OnGfxHighDetailToggled();
+		// bestclient
+	}
 	Ui()->DoToolTip(&g_Config.m_GfxHighDetail, &Button, Localize("Allows maps to render with more detail"));
 
 	MainView.HSplitTop(20.0f, &Button, &MainView);
@@ -204,7 +220,16 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 	str_append(aBuf, Localize("Hz", "Hertz"));
 	Ui()->DoScrollbarOption(&g_Config.m_GfxRefreshRate, &g_Config.m_GfxRefreshRate, &Button, Localize("Refresh Rate"), 10, 1000, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_INFINITE | CUi::SCROLLBAR_OPTION_NOCLAMPVALUE | CUi::SCROLLBAR_OPTION_DELAYUPDATE, aBuf);
 
-	MainView.HSplitTop(2.0f, nullptr, &MainView);
+	// bestclient
+	if(!g_Config.m_BcUiThemes)
+	{
+		MainView.HSplitTop(2.0f, nullptr, &MainView);
+		static CButtonContainer s_UiColorResetId;
+		DoLine_ColorPicker(&s_UiColorResetId, 25.0f, 13.0f, 2.0f, &MainView, Localize("UI Color"), &g_Config.m_UiColor, color_cast<ColorRGBA>(ColorHSLA(0xE4A046AFU, true)), false, nullptr, true);
+	}
+	// bestclient
+
+	// Backend list
 	struct SMenuBackendInfo
 	{
 		int m_Major = 0;

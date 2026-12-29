@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 
 typedef struct _json_value json_value;
 class IStorage;
@@ -64,6 +65,13 @@ public:
 	void SkipByFileTime(bool SkipByFileTime) { m_SkipByFileTime = SkipByFileTime; }
 	void IpResolve(IPRESOLVE IpResolve) { m_IpResolve = IpResolve; }
 	void FailOnErrorStatus(bool FailOnErrorStatus) { m_FailOnErrorStatus = FailOnErrorStatus; }
+	// bestclient
+	void VerifyPeer(bool VerifyPeer) { m_VerifyPeer = VerifyPeer; }
+	void CaInfoBlob(const char *pData, size_t DataSize) { m_CaInfoBlob.assign(pData, DataSize); }
+	void AllowHttp(bool AllowHttp) { m_AllowHttp = AllowHttp; }
+	void FollowRedirects(bool FollowRedirects) { m_FollowRedirects = FollowRedirects; }
+	void DirectConnection(bool DirectConnection) { m_DirectConnection = DirectConnection; }
+	// bestclient
 	// Download to memory only. Get the result via `Result*`.
 	void WriteToMemory();
 	// Download to filesystem and memory.
@@ -152,6 +160,13 @@ protected:
 	bool m_SkipByFileTime = true;
 	IPRESOLVE m_IpResolve = IPRESOLVE::WHATEVER;
 	bool m_FailOnErrorStatus = true;
+	// bestclient
+	bool m_VerifyPeer = true;
+	std::string m_CaInfoBlob;
+	bool m_AllowHttp = false;
+	bool m_FollowRedirects = true;
+	bool m_DirectConnection = false;
+	// bestclient
 	bool m_ValidateBeforeOverwrite = false;
 	std::optional<SHA256_DIGEST> m_ExpectedSha256 = std::nullopt;
 	int64_t m_IfModifiedSince = -1;

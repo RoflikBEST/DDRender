@@ -9,17 +9,13 @@
 #include "str.h"
 #include "windows.h"
 
+#include <algorithm> // bestclient
 #include <chrono>
 #include <iterator> // std::size
-#include <limits>
 #include <string_view>
 
 #if defined(CONF_WEBSOCKETS)
 #include <engine/shared/websockets.h>
-#endif
-
-#if defined(CONF_PLATFORM_EMSCRIPTEN)
-#include <emscripten.h>
 #endif
 
 #if defined(CONF_FAMILY_UNIX)
@@ -30,6 +26,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h> // bestclient
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 
@@ -315,28 +312,28 @@ void net_addr_str(const NETADDR *addr, char *string, int max_length, bool add_po
 	}
 }
 
-template<typename T>
-static int parse_uint(T *out, const char **str)
+static int parse_int(int *out, const char **str)
 {
-	static_assert(std::numeric_limits<T>::max() <= (std::numeric_limits<int>::max() - 9) / 10);
+	int i = 0;
 	*out = 0;
 	if(!str_isnum(**str))
 		return -1;
-	// A leading zero means octal to inet_aton and friends, reject it rather than
-	// read the same string as a different address than the system does
-	if(**str == '0' && str_isnum(*(*str + 1)))
-		return -1;
 
-	int i = 0;
-	while(str_isnum(**str))
+	i = **str - '0';
+	(*str)++;
+
+	while(true)
 	{
+		if(!str_isnum(**str))
+		{
+			*out = i;
+			return 0;
+		}
+
 		i = (i * 10) + (**str - '0');
-		if(i > std::numeric_limits<T>::max())
-			return -1;
 		(*str)++;
 	}
 
-	*out = i;
 	return 0;
 }
 
@@ -348,52 +345,37 @@ static int parse_char(char c, const char **str)
 	return 0;
 }
 
-// Applies the network types of a URL scheme to an address. The websocket types are
-// narrowed down to the address family of the address, unless it is not known yet.
-static void net_addr_apply_url_types(NETADDR *addr, int url_types)
+static int parse_uint8(unsigned char *out, const char **str)
 {
-	if(url_types & (NETTYPE_WEBSOCKET_IPV4 | NETTYPE_WEBSOCKET_IPV6))
-	{
-		if(addr->type & NETTYPE_IPV4)
-		{
-			addr->type = (addr->type & ~NETTYPE_IPV4) | NETTYPE_WEBSOCKET_IPV4;
-		}
-		else if(addr->type & NETTYPE_IPV6)
-		{
-			addr->type = (addr->type & ~NETTYPE_IPV6) | NETTYPE_WEBSOCKET_IPV6;
-		}
-		else
-		{
-			addr->type |= NETTYPE_WEBSOCKET_IPV4 | NETTYPE_WEBSOCKET_IPV6;
-		}
-	}
-	addr->type |= url_types & (NETTYPE_TW7 | NETTYPE_WEBSOCKET_TLS);
+	int i;
+	if(parse_int(&i, str) != 0)
+		return -1;
+	if(i < 0 || i > 0xff)
+		return -1;
+	*out = i;
+	return 0;
+}
+
+static int parse_uint16(unsigned short *out, const char **str)
+{
+	int i;
+	if(parse_int(&i, str) != 0)
+		return -1;
+	if(i < 0 || i > 0xffff)
+		return -1;
+	*out = i;
+	return 0;
 }
 
 int net_addr_from_url(NETADDR *addr, const char *string, char *host_buf, size_t host_buf_size)
 {
-	static const struct
-	{
-		const char *scheme;
-		int types;
-	} SCHEMES[] = {
-		{"tw-0.6+udp://", 0},
-		{"tw-0.7+udp://", NETTYPE_TW7},
-		{"ddnet-20+ws://", NETTYPE_WEBSOCKET_IPV4 | NETTYPE_WEBSOCKET_IPV6},
-		{"ddnet-20+wss://", NETTYPE_WEBSOCKET_IPV4 | NETTYPE_WEBSOCKET_IPV6 | NETTYPE_WEBSOCKET_TLS},
-	};
-
+	bool sixup = false;
 	mem_zero(addr, sizeof(*addr));
-	const char *str = nullptr;
-	int url_types = 0;
-	for(const auto &scheme : SCHEMES)
+	const char *str = str_startswith(string, "tw-0.6+udp://");
+	if(!str && (str = str_startswith(string, "tw-0.7+udp://")))
 	{
-		str = str_startswith(string, scheme.scheme);
-		if(str)
-		{
-			url_types = scheme.types;
-			break;
-		}
+		addr->type |= NETTYPE_TW7;
+		sixup = true;
 	}
 	if(!str)
 		return 1;
@@ -424,62 +406,14 @@ int net_addr_from_url(NETADDR *addr, const char *string, char *host_buf, size_t 
 	if(host_buf)
 		str_copy(host_buf, host, host_buf_size);
 
-	const int failure = net_addr_from_str(addr, host);
-	// The types of the scheme are also reported when the host is not an IP address,
-	// so that they can be applied to the address after resolving the hostname.
-	net_addr_apply_url_types(addr, url_types);
+	int failure = net_addr_from_str(addr, host);
+	if(failure)
+		return failure;
+
+	if(sixup)
+		addr->type |= NETTYPE_TW7;
 
 	return failure;
-}
-
-bool net_addr_from_url_lookup(NETADDR *addr, const char *string, int types)
-{
-	char host[128];
-	const int url_failure = net_addr_from_url(addr, string, host, sizeof(host));
-	if(url_failure == 0)
-		return true;
-
-	int url_types = 0;
-	if(url_failure > 0)
-	{
-		// A string with an unsupported scheme is not a hostname either,
-		// e.g. "ws://127.0.0.1:8303" would otherwise resolve the host "ws".
-		if(str_find(string, "://") != nullptr)
-			return false;
-		// Not a URL, so the entire string is the host.
-		str_copy(host, string);
-	}
-	else
-	{
-		url_types = addr->type;
-	}
-
-	if(net_host_lookup(host, addr, types) != 0)
-		return false;
-
-	net_addr_apply_url_types(addr, url_types);
-	return true;
-}
-
-void net_addr_url_str(const NETADDR *addr, char *string, int max_length, bool add_port)
-{
-	const char *scheme = "";
-	if(addr->type & NETTYPE_TW7)
-	{
-		scheme = "tw-0.7+udp://";
-	}
-	else if(addr->type & NETTYPE_WEBSOCKET_TLS)
-	{
-		scheme = "ddnet-20+wss://";
-	}
-	else if(addr->type & (NETTYPE_WEBSOCKET_IPV4 | NETTYPE_WEBSOCKET_IPV6))
-	{
-		scheme = "ddnet-20+ws://";
-	}
-
-	char addr_str[NETADDR_MAXSTRSIZE];
-	net_addr_str(addr, addr_str, sizeof(addr_str), add_port);
-	str_format(string, max_length, "%s%s", scheme, addr_str);
 }
 
 bool net_addr_is_local(const NETADDR *addr)
@@ -539,7 +473,7 @@ int net_addr_from_str(NETADDR *addr, const char *string)
 			if(*str == ':')
 			{
 				str++;
-				if(parse_uint(&addr->port, &str))
+				if(parse_uint16(&addr->port, &str))
 					return -1;
 			}
 			else
@@ -555,24 +489,24 @@ int net_addr_from_str(NETADDR *addr, const char *string)
 	else
 	{
 		/* ipv4 */
-		if(parse_uint(&addr->ip[0], &str))
+		if(parse_uint8(&addr->ip[0], &str))
 			return -1;
 		if(parse_char('.', &str))
 			return -1;
-		if(parse_uint(&addr->ip[1], &str))
+		if(parse_uint8(&addr->ip[1], &str))
 			return -1;
 		if(parse_char('.', &str))
 			return -1;
-		if(parse_uint(&addr->ip[2], &str))
+		if(parse_uint8(&addr->ip[2], &str))
 			return -1;
 		if(parse_char('.', &str))
 			return -1;
-		if(parse_uint(&addr->ip[3], &str))
+		if(parse_uint8(&addr->ip[3], &str))
 			return -1;
 		if(*str == ':')
 		{
 			str++;
-			if(parse_uint(&addr->port, &str))
+			if(parse_uint16(&addr->port, &str))
 				return -1;
 		}
 		if(*str != '\0')
@@ -648,10 +582,8 @@ static int net_host_lookup_fallback(const char *hostname, NETADDR *addr, int typ
 	return -1;
 }
 
-int net_host_lookup(const char *hostname, NETADDR *addr, int types)
+static int net_host_lookup_impl(const char *hostname, NETADDR *addr, int types)
 {
-	types &= ~(NETTYPE_WEBSOCKET_IPV4 | NETTYPE_WEBSOCKET_IPV6);
-
 	char host[256];
 	int port = 0;
 	if(priv_net_extract(hostname, host, sizeof(host), &port))
@@ -688,53 +620,34 @@ int net_host_lookup(const char *hostname, NETADDR *addr, int types)
 	return 0;
 }
 
-#if defined(CONF_PLATFORM_EMSCRIPTEN)
-static bool websocket_secure_default = false;
-static bool websocket_secure = false;
-
-void net_websocket_set_secure(bool secure)
+int net_host_lookup(const char *hostname, NETADDR *addr, int types)
 {
-	if(secure == websocket_secure)
+	const char *ws_hostname = str_startswith(hostname, "ws://");
+	if(ws_hostname)
 	{
-		return;
-	}
-	websocket_secure = secure;
-	MAIN_THREAD_EM_ASM({
-		var url = $0 ? "wss://" : "ws://";
-		(Module["websocket"] = Module["websocket"] || {})["url"] = url;
-		if(typeof SOCKFS == "undefined" || !SOCKFS.websocketArgs)
+		if((types & (NETTYPE_WEBSOCKET_IPV4 | NETTYPE_WEBSOCKET_IPV6)) == 0)
 		{
-			return;
+			return -1;
 		}
-		SOCKFS.websocketArgs["url"] = url;
-		// The URL is only used while establishing a connection. Existing connections
-		// were established with the previous scheme and would be reused for subsequent
-		// connections to the same address, so they must be closed.
-		for(var fd = 0; fd < FS.streams.length; fd++)
+		int result = net_host_lookup_impl(ws_hostname, addr, types & ~(NETTYPE_WEBSOCKET_IPV4 | NETTYPE_WEBSOCKET_IPV6));
+		if(result == 0)
 		{
-			var sock = SOCKFS.getSocket(fd);
-			if(sock)
+			if(addr->type == NETTYPE_IPV4)
 			{
-				sock.sock_ops.close(sock);
+				addr->type = NETTYPE_WEBSOCKET_IPV4;
 			}
-		} }, secure);
+			else if(addr->type == NETTYPE_IPV6)
+			{
+				addr->type = NETTYPE_WEBSOCKET_IPV6;
+			}
+		}
+		return result;
+	}
+	return net_host_lookup_impl(hostname, addr, types & ~(NETTYPE_WEBSOCKET_IPV4 | NETTYPE_WEBSOCKET_IPV6));
 }
-
-bool net_websocket_secure_default()
-{
-	return websocket_secure_default;
-}
-#endif
 
 void net_init()
 {
-#if defined(CONF_PLATFORM_EMSCRIPTEN)
-	websocket_secure_default = MAIN_THREAD_EM_ASM_INT({
-		var url = (Module["websocket"] && Module["websocket"]["url"]) || "";
-		return url.startsWith("wss") ? 1 : 0;
-	}) != 0;
-	websocket_secure = websocket_secure_default;
-#endif
 #if defined(CONF_FAMILY_WINDOWS)
 	WSADATA wsa_data;
 	dbg_assert(WSAStartup(MAKEWORD(1, 1), &wsa_data) == 0, "WSAStartup failure");
@@ -950,7 +863,7 @@ static int priv_net_create_socket(int domain, int type, const NETADDR *bindaddr,
 
 #if defined(CONF_FAMILY_UNIX)
 	// On TCP sockets set SO_REUSEADDR to fix port rebind on restart
-	if(type == SOCK_STREAM)
+	if(domain == AF_INET && type == SOCK_STREAM)
 	{
 		int reuse_addr = 1;
 		if(setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, (const char *)&reuse_addr, sizeof(reuse_addr)) != 0)
@@ -1491,10 +1404,101 @@ int net_tcp_connect(NETSOCKET sock, const NETADDR *a)
 int net_tcp_connect_non_blocking(NETSOCKET sock, NETADDR bindaddr)
 {
 	net_set_non_blocking(sock);
-	int res = net_tcp_connect(sock, &bindaddr);
-	net_set_blocking(sock);
-	return res;
+	return net_tcp_connect(sock, &bindaddr); // bestclient
 }
+
+// bestclient
+int net_tcp_set_nodelay(NETSOCKET sock)
+{
+	int flag = 1;
+	int result = -1;
+	if(sock->ipv4sock >= 0)
+		result = setsockopt(sock->ipv4sock, IPPROTO_TCP, TCP_NODELAY, (const char *)&flag, sizeof(flag));
+	if(sock->ipv6sock >= 0)
+		result = setsockopt(sock->ipv6sock, IPPROTO_TCP, TCP_NODELAY, (const char *)&flag, sizeof(flag));
+	return result;
+}
+
+int net_tcp_connect_poll(NETSOCKET sock)
+{
+	fd_set writefds;
+	FD_ZERO(&writefds);
+	int maxfd = -1;
+	if(sock->ipv4sock >= 0)
+	{
+		FD_SET(sock->ipv4sock, &writefds);
+		maxfd = sock->ipv4sock;
+	}
+	if(sock->ipv6sock >= 0)
+	{
+		FD_SET(sock->ipv6sock, &writefds);
+		maxfd = std::max(maxfd, sock->ipv6sock);
+	}
+	if(maxfd < 0)
+		return -1;
+
+	struct timeval tv = {};
+	int SelectResult = select(maxfd + 1, nullptr, &writefds, nullptr, &tv);
+	if(SelectResult <= 0)
+		return SelectResult;
+
+	int SockError = 0;
+	socklen_t Len = sizeof(SockError);
+	if(sock->ipv4sock >= 0 && FD_ISSET(sock->ipv4sock, &writefds) && getsockopt(sock->ipv4sock, SOL_SOCKET, SO_ERROR, (char *)&SockError, &Len) == 0)
+		return SockError == 0 ? 1 : -1;
+	if(sock->ipv6sock >= 0 && FD_ISSET(sock->ipv6sock, &writefds) && getsockopt(sock->ipv6sock, SOL_SOCKET, SO_ERROR, (char *)&SockError, &Len) == 0)
+		return SockError == 0 ? 1 : -1;
+	return -1;
+}
+// bestclient
+
+// bestclient
+int net_tcp_connect_timeout(NETSOCKET sock, const NETADDR *addr, int TimeoutMs)
+{
+	net_set_non_blocking(sock);
+	int Result = net_tcp_connect(sock, addr);
+	if(Result == 0)
+	{
+		net_set_blocking(sock);
+		return 0;
+	}
+
+	fd_set writefds;
+	FD_ZERO(&writefds);
+	int maxfd = -1;
+	if(sock->ipv4sock >= 0)
+	{
+		FD_SET(sock->ipv4sock, &writefds);
+		maxfd = sock->ipv4sock;
+	}
+	if(sock->ipv6sock >= 0)
+	{
+		FD_SET(sock->ipv6sock, &writefds);
+		maxfd = std::max(maxfd, sock->ipv6sock);
+	}
+	if(maxfd < 0)
+	{
+		net_set_blocking(sock);
+		return -1;
+	}
+
+	struct timeval tv;
+	tv.tv_sec = TimeoutMs / 1000;
+	tv.tv_usec = (TimeoutMs % 1000) * 1000;
+	int SelectResult = select(maxfd + 1, nullptr, &writefds, nullptr, &tv);
+	net_set_blocking(sock);
+	if(SelectResult <= 0)
+		return -1;
+
+	int SockError = 0;
+	socklen_t Len = sizeof(SockError);
+	if(sock->ipv4sock >= 0 && FD_ISSET(sock->ipv4sock, &writefds) && getsockopt(sock->ipv4sock, SOL_SOCKET, SO_ERROR, (char *)&SockError, &Len) == 0 && SockError == 0)
+		return 0;
+	if(sock->ipv6sock >= 0 && FD_ISSET(sock->ipv6sock, &writefds) && getsockopt(sock->ipv6sock, SOL_SOCKET, SO_ERROR, (char *)&SockError, &Len) == 0 && SockError == 0)
+		return 0;
+	return -1;
+}
+// bestclient
 
 int net_tcp_send(NETSOCKET sock, const void *data, int size)
 {

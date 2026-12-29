@@ -4,6 +4,7 @@
 
 #include <base/dbg.h>
 #include <base/io.h>
+#include <base/fs.h>
 #include <base/log.h>
 #include <base/str.h>
 #include <base/time.h>
@@ -20,6 +21,7 @@ extern "C" {
 #include <libswscale/swscale.h>
 };
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -94,7 +96,20 @@ CVideo::CVideo(IGraphics *pGraphics, ISound *pSound, IStorage *pStorage, int Wid
 
 	m_Width = Width;
 	m_Height = Height;
-	str_copy(m_aName, pName);
+	m_LayerFrame.m_Width = Width;
+	m_LayerFrame.m_Height = Height;
+	m_LayerFrame.m_Magnification = g_Config.m_ClVideoMagnification;
+	m_Layers = g_Config.m_ClVideoTeeLayer != 0;
+	m_LayerFrame.m_Composite = !m_Layers && str_comp_nocase(g_Config.m_GfxBackend, "OpenGL") == 0;
+	auto &Output = m_LayerFrame.m_Output;
+	Output.m_Mode = g_Config.m_ClVideoTeeLayer;
+	m_Hevc = Output.Mp4() && g_Config.m_ClVideoHevc;
+	m_LayerFrame.m_Green = Output.Tee() && g_Config.m_ClVideoTeeGreen != 0;
+	str_format(m_aName, sizeof(m_aName), "%s%s", pName, Output.Suffix(0));
+	if(Output.Pair())
+		str_format(m_aTeeName, sizeof(m_aTeeName), "%s%s", pName, Output.Suffix(1));
+	if(Output.Triple())
+		str_format(m_aMapName, sizeof(m_aMapName), "%s%s", pName, Output.Suffix(2));
 
 	m_FPS = g_Config.m_ClVideoRecorderFPS;
 	m_TickTime = time_freq() / m_FPS;
@@ -127,19 +142,29 @@ bool CVideo::Start()
 	m_AudioStream = {};
 	m_VideoStream = {};
 
-	char aWholePath[IO_MAX_PATH_LENGTH];
-	IOHANDLE File = m_pStorage->OpenFile(m_aName, IOFLAG_WRITE, IStorage::TYPE_SAVE, aWholePath, sizeof(aWholePath));
-	if(File)
+	if(m_Layers && (!m_LayerFrame.m_Output.Mp4() || m_LayerFrame.m_Output.Pair()) && !avcodec_find_encoder_by_name("prores_ks"))
 	{
-		io_close(File);
+		log_error("videorecorder", "ProRes is unavailable. Install the full FFmpeg runtime.");
+		return false;
 	}
-	else
+	if(m_Hevc && !avcodec_find_encoder_by_name("libx265"))
 	{
-		log_error("videorecorder", "Could not open file '%s'", aWholePath);
+		log_error("videorecorder", "HEVC is unavailable. Install the full FFmpeg runtime.");
 		return false;
 	}
 
-	const int FormatAllocResult = avformat_alloc_output_context2(&m_pFormatContext, nullptr, "mp4", aWholePath);
+	// Stage both files until the encoders and muxers finish. In particular,
+	// an unavailable encoder must not truncate an existing video.
+	const auto Job = (long long)time_get();
+	str_format(m_aTemporary, sizeof(m_aTemporary), "%s.%lld.partial", m_aName, Job);
+	if(m_LayerFrame.m_Output.Triple())
+		str_format(m_aMapTemporary, sizeof(m_aMapTemporary), "%s.%lld.partial", m_aMapName, Job);
+	if(m_LayerFrame.m_Output.Pair())
+		str_format(m_aTeeTemporary, sizeof(m_aTeeTemporary), "%s.%lld.partial", m_aTeeName, Job);
+	char aWholePath[IO_MAX_PATH_LENGTH];
+	str_copy(aWholePath, m_aTemporary);
+	const bool ProRes = str_endswith(m_aName, ".mov") != nullptr;
+	const int FormatAllocResult = avformat_alloc_output_context2(&m_pFormatContext, nullptr, ProRes ? "mov" : "mp4", aWholePath);
 	if(FormatAllocResult < 0 || !m_pFormatContext)
 	{
 		char aError[AV_ERROR_MAX_STRING_SIZE];
@@ -160,10 +185,13 @@ bool CVideo::Start()
 	m_AudioThreads = (std::thread::hardware_concurrency() / 2) + 2;
 #endif
 
+	// Bound raw and converted frames in flight, especially for two 4K plates.
+	m_VideoThreads = std::min<size_t>(m_VideoThreads, m_Width >= 2560 ? 2 : m_Layers ? 3 : 6);
+	m_AudioThreads = std::min<size_t>(m_AudioThreads, 4);
 	m_CurVideoThreadIndex = 0;
 	m_CurAudioThreadIndex = 0;
 
-	const size_t VideoBufferSize = (size_t)4 * m_Width * m_Height * sizeof(uint8_t);
+	const size_t VideoBufferSize = (size_t)(LayerFrame() ? 8 : 4) * m_Width * m_Height;
 	m_vVideoBuffers.resize(m_VideoThreads);
 	for(size_t i = 0; i < m_VideoThreads; ++i)
 	{
@@ -174,9 +202,23 @@ bool CVideo::Start()
 
 	/* Add the audio and video streams using the default format codecs
 	 * and initialize the codecs. */
+	char aWholeTeePath[IO_MAX_PATH_LENGTH] = {};
+	if(m_LayerFrame.m_Output.Triple())
+	{
+		if(avformat_alloc_output_context2(&m_pMapFormat, nullptr, "mov", m_aMapTemporary) < 0 ||
+			!m_pMapFormat || !AddStream(&m_MapStream, m_pMapFormat, &m_pVideoCodec, AV_CODEC_ID_PRORES))
+			return false;
+	}
+	if(m_LayerFrame.m_Output.Pair())
+	{
+		str_copy(aWholeTeePath, m_aTeeTemporary);
+		if(avformat_alloc_output_context2(&m_pTeeFormat, nullptr, "mov", aWholeTeePath) < 0 ||
+			!m_pTeeFormat || !AddStream(&m_TeeStream, m_pTeeFormat, &m_pVideoCodec, AV_CODEC_ID_PRORES))
+			return false;
+	}
 	if(m_pFormat->video_codec != AV_CODEC_ID_NONE)
 	{
-		if(!AddStream(&m_VideoStream, m_pFormatContext, &m_pVideoCodec, m_pFormat->video_codec))
+		if(!AddStream(&m_VideoStream, m_pFormatContext, &m_pVideoCodec, ProRes ? AV_CODEC_ID_PRORES : m_Hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264))
 			return false;
 	}
 	else
@@ -189,7 +231,7 @@ bool CVideo::Start()
 	{
 		if(m_pFormat->audio_codec != AV_CODEC_ID_NONE)
 		{
-			if(!AddStream(&m_AudioStream, m_pFormatContext, &m_pAudioCodec, m_pFormat->audio_codec))
+			if(!AddStream(&m_AudioStream, m_pFormatContext, &m_pAudioCodec, AV_CODEC_ID_AAC))
 				return false;
 		}
 		else
@@ -225,7 +267,7 @@ bool CVideo::Start()
 
 	/* Now that all the parameters are set, we can open the audio and
 	 * video codecs and allocate the necessary encode buffers. */
-	if(!OpenVideo())
+	if(!OpenVideo(m_VideoStream) || (m_pTeeFormat && !OpenVideo(m_TeeStream)) || (m_pMapFormat && !OpenVideo(m_MapStream)))
 		return false;
 
 	if(m_HasAudio && !OpenAudio())
@@ -244,24 +286,18 @@ bool CVideo::Start()
 		}
 	}
 
-	m_VideoStream.m_vpSwsContexts.reserve(m_VideoThreads);
-
-	for(size_t i = 0; i < m_VideoThreads; ++i)
+	if(m_pTeeFormat && (avio_open(&m_pTeeFormat->pb, aWholeTeePath, AVIO_FLAG_WRITE) < 0 ||
+		avformat_write_header(m_pTeeFormat, nullptr) < 0))
 	{
-		if(m_VideoStream.m_vpSwsContexts.size() <= i)
-			m_VideoStream.m_vpSwsContexts.emplace_back(nullptr);
+		log_error("videorecorder", "Could not open Tee output '%s'", aWholeTeePath);
+		return false;
+	}
 
-		if(!m_VideoStream.m_vpSwsContexts[i])
-		{
-			m_VideoStream.m_vpSwsContexts[i] = sws_getCachedContext(
-				m_VideoStream.m_vpSwsContexts[i],
-				m_VideoStream.m_pCodecContext->width, m_VideoStream.m_pCodecContext->height, AV_PIX_FMT_RGBA,
-				m_VideoStream.m_pCodecContext->width, m_VideoStream.m_pCodecContext->height, AV_PIX_FMT_YUV420P,
-				SWS_FULL_CHR_H_INT | SWS_FULL_CHR_H_INP | SWS_ACCURATE_RND | SWS_BITEXACT, nullptr, nullptr, nullptr);
-
-			const int *pMatrixCoefficients = sws_getCoefficients(COLOR_SPACE);
-			sws_setColorspaceDetails(m_VideoStream.m_vpSwsContexts[i], pMatrixCoefficients, 0, pMatrixCoefficients, 0, 0, 1 << 16, 1 << 16);
-		}
+	if(m_pMapFormat && (avio_open(&m_pMapFormat->pb, m_aMapTemporary, AVIO_FLAG_WRITE) < 0 ||
+		avformat_write_header(m_pMapFormat, nullptr) < 0))
+	{
+		log_error("videorecorder", "Could not open map output '%s'", m_aMapTemporary);
+		return false;
 	}
 
 	/* Write the stream header, if any. */
@@ -288,7 +324,7 @@ void CVideo::Pause(bool Pause)
 		m_Recording = !Pause;
 }
 
-void CVideo::Stop()
+bool CVideo::Stop()
 {
 	dbg_assert(!m_Stopped, "Already stopped");
 	m_Stopped = true;
@@ -324,13 +360,30 @@ void CVideo::Stop()
 
 	m_Recording = false;
 
-	FinishFrames(&m_VideoStream);
+	auto FinishLayer = [&](AVFormatContext *pFormat, COutputStream &Stream) {
+		if(!pFormat)
+			return;
+		if(m_Started)
+		{
+			FinishFrames(&Stream);
+			if(av_write_trailer(pFormat) < 0)
+				m_Failed = true;
+		}
+		CloseStream(&Stream);
+		if(avio_closep(&pFormat->pb) < 0)
+			m_Failed = true;
+		avformat_free_context(pFormat);
+	};
+	FinishLayer(m_pTeeFormat, m_TeeStream);
+	FinishLayer(m_pMapFormat, m_MapStream);
+	if(m_Started)
+		FinishFrames(&m_VideoStream);
 
-	if(m_HasAudio)
+	if(m_HasAudio && m_Started)
 		FinishFrames(&m_AudioStream);
 
-	if(m_pFormatContext && m_Started)
-		av_write_trailer(m_pFormatContext);
+	if(m_pFormatContext && m_Started && av_write_trailer(m_pFormatContext) < 0)
+		m_Failed = true;
 
 	CloseStream(&m_VideoStream);
 
@@ -339,25 +392,58 @@ void CVideo::Stop()
 
 	if(m_pFormatContext)
 	{
-		if(!(m_pFormat->flags & AVFMT_NOFILE))
-			avio_closep(&m_pFormatContext->pb);
+		if(!(m_pFormat->flags & AVFMT_NOFILE) && avio_closep(&m_pFormatContext->pb) < 0)
+			m_Failed = true;
 
 		avformat_free_context(m_pFormatContext);
 	}
 
+	bool Success = m_Started && !m_Failed && m_VideoFrameIndex > 0;
+	if(Success)
+	{
+		Success = fs_rename(m_aTemporary, m_aName) == 0;
+		if(Success && m_LayerFrame.m_Output.Triple())
+			Success = fs_rename(m_aMapTemporary, m_aMapName) == 0;
+		if(Success && m_LayerFrame.m_Output.Pair())
+			Success = fs_rename(m_aTeeTemporary, m_aTeeName) == 0;
+	}
+	if(!Success)
+	{
+		log_error("videorecorder", "Incomplete export. Check disk space and output paths. Staging files: %s %s %s",
+			m_aTemporary, m_aTeeTemporary, m_aMapTemporary);
+	}
 	ISound *volatile pSound = m_pSound;
 
 	pSound->PauseAudioDevice();
 	delete ms_pCurrentVideo;
 	pSound->UnpauseAudioDevice();
+	return Success;
 }
 
 void CVideo::NextVideoFrameThread()
 {
 	if(m_Recording)
 	{
+		if(LayerFrame())
+		{
+			if(m_LayerFrame.m_Failed)
+				m_Failed = true;
+			// A command buffer may flush multiple times during one frame.
+			if(!m_LayerFrame.m_Ready || m_Failed)
+				return;
+			m_LayerFrame.m_Ready = false;
+			const size_t Bytes = (size_t)m_Width * m_Height * 8;
+			const auto &Output = m_LayerFrame.m_Output;
+			if((Output.Tee() && m_LayerFrame.m_vTee.size() != Bytes) ||
+				(Output.Map() && (m_LayerFrame.m_vMap.size() != Bytes || (Output.Tee() && m_LayerFrame.m_vFront.size() != Bytes))) ||
+				((Output.Background() || m_LayerFrame.m_Composite) && m_LayerFrame.m_vBackground.size() != Bytes))
+			{
+				m_Failed = true;
+				return;
+			}
+		}
 		m_VideoFrameIndex += 1;
-		if(m_VideoFrameIndex >= 2)
+		if(LayerFrame() || m_VideoFrameIndex >= 2)
 		{
 			m_ProcessingVideoFrame.fetch_add(1);
 
@@ -386,7 +472,22 @@ void CVideo::NextVideoFrameThread()
 					pVideoThread->m_Cond.wait(Lock, [&pVideoThread]() -> bool { return !pVideoThread->m_HasVideoFrame; });
 				}
 
-				UpdateVideoBufferFromGraphics(m_CurVideoThreadIndex);
+				if(LayerFrame())
+				{
+					auto &Buffer = m_vVideoBuffers[m_CurVideoThreadIndex];
+					const auto &Output = m_LayerFrame.m_Output;
+					if(m_LayerFrame.m_Composite || Output.Background())
+						Buffer.m_vBuffer.swap(m_LayerFrame.m_vBackground);
+					if(Output.Tee())
+						(Output.Pair() ? Buffer.m_vTee : Buffer.m_vBuffer).swap(m_LayerFrame.m_vTee);
+					if(Output.Map())
+					{
+						(Output.Triple() ? Buffer.m_vMap : Buffer.m_vBuffer).swap(m_LayerFrame.m_vMap);
+						Buffer.m_vFront.swap(m_LayerFrame.m_vFront);
+					}
+				}
+				else
+					UpdateVideoBufferFromGraphics(m_CurVideoThreadIndex);
 
 				pVideoThread->m_HasVideoFrame = true;
 				{
@@ -407,7 +508,9 @@ void CVideo::NextVideoFrame()
 {
 	if(m_Recording)
 	{
-		m_Time += m_TickTime;
+		m_TimeRemainder += time_freq() % m_FPS;
+		m_Time += m_TickTime + m_TimeRemainder / m_FPS;
+		m_TimeRemainder %= m_FPS;
 		m_LocalTime = (m_Time - m_LocalStartTime) / (float)time_freq();
 	}
 }
@@ -608,6 +711,18 @@ void CVideo::RunVideoThread(size_t ParentThreadIndex, size_t ThreadIndex)
 #else
 					m_VideoStream.m_vpFrames[ThreadIndex]->pts = m_VideoStream.m_pCodecContext->frame_number;
 #endif
+					if(LayerFrame())
+						m_VideoStream.m_vpFrames[ThreadIndex]->pts = pThreadData->m_VideoFrameToFill - 1;
+					if(m_pTeeFormat)
+					{
+						m_TeeStream.m_vpFrames[ThreadIndex]->pts = m_VideoStream.m_vpFrames[ThreadIndex]->pts;
+						WriteFrame(&m_TeeStream, ThreadIndex);
+					}
+					if(m_pMapFormat)
+					{
+						m_MapStream.m_vpFrames[ThreadIndex]->pts = m_VideoStream.m_vpFrames[ThreadIndex]->pts;
+						WriteFrame(&m_MapStream, ThreadIndex);
+					}
 					WriteFrame(&m_VideoStream, ThreadIndex);
 				}
 
@@ -624,10 +739,72 @@ void CVideo::RunVideoThread(size_t ParentThreadIndex, size_t ThreadIndex)
 
 void CVideo::FillVideoFrame(size_t ThreadIndex)
 {
-	const int InLineSize = 4 * m_VideoStream.m_pCodecContext->width;
-	auto *pRGBAData = m_vVideoBuffers[ThreadIndex].m_vBuffer.data();
-	sws_scale(m_VideoStream.m_vpSwsContexts[ThreadIndex], (const uint8_t *const *)&pRGBAData, &InLineSize, 0,
-		m_VideoStream.m_pCodecContext->height, m_VideoStream.m_vpFrames[ThreadIndex]->data, m_VideoStream.m_vpFrames[ThreadIndex]->linesize);
+	auto Convert = [&](COutputStream &Stream, std::vector<uint8_t> &vPixels, bool StraightAlpha) {
+		const int Height = Stream.m_pCodecContext->height;
+		const int Stride = (LayerFrame() ? 8 : 4) * m_Width;
+		if(StraightAlpha)
+		{
+			// Preserve the low-opacity edge samples when converting to straight alpha.
+			auto *pRgba = reinterpret_cast<uint16_t *>(vPixels.data());
+			for(size_t i = 0; i < vPixels.size() / sizeof(uint16_t); i += 4)
+			{
+				const unsigned Alpha = pRgba[i + 3];
+				if(Alpha > 0 && Alpha < 65535)
+					for(int c = 0; c < 3; ++c)
+						pRgba[i + c] = (uint16_t)std::min(65535u, (pRgba[i + c] * 65535u + Alpha / 2) / Alpha);
+			}
+		}
+		const uint8_t *pData = vPixels.data() + (LayerFrame() ? (size_t)(m_Height - 1) * Stride : 0);
+		const int Pitch = LayerFrame() ? -Stride : Stride;
+		AVFrame *pFrame = Stream.m_vpFrames[ThreadIndex];
+		if(av_frame_make_writable(pFrame) < 0 ||
+			sws_scale(Stream.m_vpSwsContexts[ThreadIndex], &pData, &Pitch, 0, Height, pFrame->data, pFrame->linesize) != Height)
+			m_Failed = true;
+	};
+	auto &Buffer = m_vVideoBuffers[ThreadIndex];
+	const auto &Output = m_LayerFrame.m_Output;
+	auto &vTee = Output.Pair() ? Buffer.m_vTee : Buffer.m_vBuffer;
+	auto &vMap = Output.Triple() ? Buffer.m_vMap : Buffer.m_vBuffer;
+	if(Output.Map() && Output.Tee())
+	{
+		// Front over (tee over map) must equal corrected tee over (front over map).
+		// In premultiplied RGBA: T' = T * (1 - Fa) + F * Ta, with alpha Ta.
+		// Fully hidden pixels can be removed entirely. This preserves semi-
+		// transparent freeze without baking any scenery into the map.
+		const auto *pFront = reinterpret_cast<const uint16_t *>(Buffer.m_vFront.data());
+		auto *pMap = reinterpret_cast<uint16_t *>(vMap.data());
+		auto *pTee = Output.Tee() ? reinterpret_cast<uint16_t *>(vTee.data()) : nullptr;
+		for(size_t i = 0; i < vMap.size() / sizeof(uint16_t); i += 4)
+		{
+			if(!pFront[i + 3])
+				continue;
+			const unsigned Keep = 65535u - pFront[i + 3];
+			for(int c = 0; c < 4; ++c)
+				pMap[i + c] = (uint16_t)std::min(65535u, pFront[i + c] + (pMap[i + c] * Keep + 32767u) / 65535u);
+			if(pTee && pTee[i + 3])
+			{
+				if(Keep == 0)
+					std::fill_n(pTee + i, 4, 0);
+				else
+					for(int c = 0; c < 3; ++c)
+						pTee[i + c] = (uint16_t)std::min<uint64_t>(65535, ((uint64_t)pTee[i + c] * Keep + (uint64_t)pFront[i + c] * pTee[i + 3] + 32767) / 65535);
+			}
+		}
+	}
+	if(m_LayerFrame.m_Green)
+	{
+		auto *pTee = reinterpret_cast<uint16_t *>(vTee.data());
+		for(size_t i = 0; i < vTee.size() / sizeof(uint16_t); i += 4)
+		{
+			pTee[i + 1] = (uint16_t)std::min(65535u, pTee[i + 1] + 65535u - pTee[i + 3]);
+			pTee[i + 3] = 65535;
+		}
+	}
+	Convert(m_VideoStream, Buffer.m_vBuffer, m_Layers && !Output.Background() && (Output.Map() || !m_LayerFrame.m_Green));
+	if(m_pTeeFormat)
+		Convert(m_TeeStream, Buffer.m_vTee, !m_LayerFrame.m_Green);
+	if(m_pMapFormat)
+		Convert(m_MapStream, Buffer.m_vMap, true);
 }
 
 void CVideo::UpdateVideoBufferFromGraphics(size_t ThreadIndex)
@@ -699,14 +876,14 @@ AVFrame *CVideo::AllocAudioFrame(enum AVSampleFormat SampleFmt, uint64_t Channel
 	return pFrame;
 }
 
-bool CVideo::OpenVideo()
+bool CVideo::OpenVideo(COutputStream &Stream)
 {
-	AVCodecContext *pContext = m_VideoStream.m_pCodecContext;
+	AVCodecContext *pContext = Stream.m_pCodecContext;
 	AVDictionary *pOptions = nullptr;
 	av_dict_copy(&pOptions, m_pOptDict, 0);
 
 	/* open the codec */
-	const int VideoOpenResult = avcodec_open2(pContext, m_pVideoCodec, &pOptions);
+	const int VideoOpenResult = avcodec_open2(pContext, pContext->codec, &pOptions);
 	av_dict_free(&pOptions);
 	if(VideoOpenResult < 0)
 	{
@@ -716,42 +893,35 @@ bool CVideo::OpenVideo()
 		return false;
 	}
 
-	m_VideoStream.m_vpFrames.clear();
-	m_VideoStream.m_vpFrames.reserve(m_VideoThreads);
+	Stream.m_vpFrames.clear();
+	Stream.m_vpFrames.reserve(m_VideoThreads);
 
 	/* allocate and init a re-usable frame */
 	for(size_t i = 0; i < m_VideoThreads; ++i)
 	{
-		m_VideoStream.m_vpFrames.emplace_back(nullptr);
-		m_VideoStream.m_vpFrames[i] = AllocPicture(pContext->pix_fmt, pContext->width, pContext->height);
-		if(!m_VideoStream.m_vpFrames[i])
+		Stream.m_vpFrames.emplace_back(nullptr);
+		Stream.m_vpFrames[i] = AllocPicture(pContext->pix_fmt, pContext->width, pContext->height);
+		if(!Stream.m_vpFrames[i])
 		{
 			return false;
 		}
 	}
 
-	/* If the output format is not YUV420P, then a temporary YUV420P
-	 * picture is needed too. It is then converted to the required
-	 * output format. */
-	m_VideoStream.m_vpTmpFrames.clear();
-	m_VideoStream.m_vpTmpFrames.reserve(m_VideoThreads);
-
-	if(pContext->pix_fmt != AV_PIX_FMT_YUV420P)
+	for(size_t i = 0; i < m_VideoThreads; ++i)
 	{
-		/* allocate and init a re-usable frame */
-		for(size_t i = 0; i < m_VideoThreads; ++i)
-		{
-			m_VideoStream.m_vpTmpFrames.emplace_back(nullptr);
-			m_VideoStream.m_vpTmpFrames[i] = AllocPicture(AV_PIX_FMT_YUV420P, pContext->width, pContext->height);
-			if(!m_VideoStream.m_vpTmpFrames[i])
-			{
-				return false;
-			}
-		}
+		auto *pSws = sws_getContext(pContext->width, pContext->height, LayerFrame() ? AV_PIX_FMT_RGBA64 : AV_PIX_FMT_RGBA,
+			pContext->width, pContext->height, pContext->pix_fmt,
+			SWS_FULL_CHR_H_INT | SWS_FULL_CHR_H_INP | SWS_ACCURATE_RND | SWS_BITEXACT, nullptr, nullptr, nullptr);
+		if(!pSws)
+			return false;
+		Stream.m_vpSwsContexts.push_back(pSws);
+		const int *pMatrix = sws_getCoefficients(COLOR_SPACE);
+		if(sws_setColorspaceDetails(pSws, pMatrix, 1, pMatrix, 0, 0, 1 << 16, 1 << 16) < 0)
+			return false;
 	}
 
 	/* copy the stream parameters to the muxer */
-	const int AudioStreamCopyResult = avcodec_parameters_from_context(m_VideoStream.m_pStream->codecpar, pContext);
+	const int AudioStreamCopyResult = avcodec_parameters_from_context(Stream.m_pStream->codecpar, pContext);
 	if(AudioStreamCopyResult < 0)
 	{
 		char aError[AV_ERROR_MAX_STRING_SIZE];
@@ -875,7 +1045,10 @@ bool CVideo::OpenAudio()
 bool CVideo::AddStream(COutputStream *pStream, AVFormatContext *pFormatContext, const AVCodec **ppCodec, enum AVCodecID CodecId) const
 {
 	/* find the encoder */
-	*ppCodec = avcodec_find_encoder(CodecId);
+	pStream->m_pMuxer = pFormatContext;
+	*ppCodec = CodecId == AV_CODEC_ID_PRORES ? avcodec_find_encoder_by_name("prores_ks") :
+		CodecId == AV_CODEC_ID_HEVC ? avcodec_find_encoder_by_name("libx265") :
+		CodecId == AV_CODEC_ID_H264 ? avcodec_find_encoder_by_name("libx264") : avcodec_find_encoder(CodecId);
 	if(!(*ppCodec))
 	{
 		log_error("videorecorder", "Could not find encoder for codec '%s'", avcodec_get_name(CodecId));
@@ -932,7 +1105,7 @@ bool CVideo::AddStream(COutputStream *pStream, AVFormatContext *pFormatContext, 
 		{
 			pContext->sample_rate = m_pSound->MixingRate();
 		}
-		pContext->bit_rate = pContext->sample_rate * 2 * 16;
+		pContext->bit_rate = 256000;
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(59, 24, 100)
 		dbg_assert(av_channel_layout_from_mask(&pContext->ch_layout, AV_CH_LAYOUT_STEREO) == 0, "Failed to set channel layout");
 #else
@@ -950,8 +1123,8 @@ bool CVideo::AddStream(COutputStream *pStream, AVFormatContext *pFormatContext, 
 
 		pContext->bit_rate = 400000;
 		/* Resolution must be a multiple of two. */
-		pContext->width = m_Width;
-		pContext->height = m_Height % 2 == 0 ? m_Height : m_Height - 1;
+		pContext->width = m_Width & ~1;
+		pContext->height = m_Height & ~1;
 		/* timebase: This is the fundamental unit of time (in seconds) in terms
 		 * of which frame timestamps are represented. For fixed-fps content,
 		 * timebase should be 1/framerate and timestamp increments should be
@@ -960,9 +1133,41 @@ bool CVideo::AddStream(COutputStream *pStream, AVFormatContext *pFormatContext, 
 		pStream->m_pStream->time_base.den = m_FPS;
 		pContext->time_base = pStream->m_pStream->time_base;
 
-		pContext->gop_size = 12; /* emit one intra frame every twelve frames at most */
+		pContext->gop_size = m_FPS; // Limit the distance between keyframes to one second.
 		pContext->pix_fmt = AV_PIX_FMT_YUV420P;
 		pContext->colorspace = COLOR_SPACE;
+		pContext->color_primaries = AVCOL_PRI_BT709;
+		pContext->color_trc = AVCOL_TRC_BT709;
+		pContext->color_range = AVCOL_RANGE_MPEG;
+		pContext->framerate = {m_FPS, 1};
+		if(CodecId == AV_CODEC_ID_PRORES)
+		{
+			const auto &Output = m_LayerFrame.m_Output;
+			const bool Alpha = pStream == &m_MapStream || (pStream == &m_TeeStream ? !m_LayerFrame.m_Green :
+				!Output.Background() && (Output.Map() || !m_LayerFrame.m_Green));
+			pContext->pix_fmt = Alpha ? AV_PIX_FMT_YUVA444P10LE : AV_PIX_FMT_YUV444P10LE;
+			pContext->thread_count = 4;
+			pContext->bit_rate = 0;
+			if(g_Config.m_ClVideoMaxQuality)
+			{
+				pContext->flags |= AV_CODEC_FLAG_QSCALE;
+				pContext->global_quality = FF_QP2LAMBDA;
+				if(av_opt_set(pContext->priv_data, "quant_mat", "default", 0) < 0)
+					return false;
+			}
+			if(av_opt_set(pContext->priv_data, "profile", "4444", 0) < 0 ||
+				av_opt_set_int(pContext->priv_data, "alpha_bits", Alpha ? 16 : 0, 0) < 0)
+				return false;
+		}
+		if(CodecId == AV_CODEC_ID_HEVC)
+		{
+			pContext->pix_fmt = AV_PIX_FMT_YUV420P10LE;
+			pContext->codec_tag = MKTAG('h', 'v', 'c', '1');
+			pContext->bit_rate = 0;
+			if(av_opt_set(pContext->priv_data, "preset", "medium", 0) < 0 ||
+				av_opt_set_int(pContext->priv_data, "crf", g_Config.m_ClVideoX264Crf, 0) < 0)
+				return false;
+		}
 		if(pContext->codec_id == AV_CODEC_ID_MPEG2VIDEO)
 		{
 			/* just for testing, we also add B-frames */
@@ -1000,6 +1205,7 @@ void CVideo::WriteFrame(COutputStream *pStream, size_t ThreadIndex)
 	AVPacket *pPacket = av_packet_alloc();
 	if(pPacket == nullptr)
 	{
+		m_Failed = true;
 		log_error("videorecorder", "Could not allocate packet");
 		return;
 	}
@@ -1007,20 +1213,28 @@ void CVideo::WriteFrame(COutputStream *pStream, size_t ThreadIndex)
 	pPacket->data = nullptr;
 	pPacket->size = 0;
 
-	avcodec_send_frame(pStream->m_pCodecContext, pStream->m_vpFrames[ThreadIndex]);
+	if(avcodec_send_frame(pStream->m_pCodecContext, pStream->m_vpFrames[ThreadIndex]) < 0)
+	{
+		m_Failed = true;
+		av_packet_free(&pPacket);
+		return;
+	}
 	int RecvResult = 0;
 	do
 	{
 		RecvResult = avcodec_receive_packet(pStream->m_pCodecContext, pPacket);
 		if(!RecvResult)
 		{
+			if(pStream->m_pCodecContext->codec_type == AVMEDIA_TYPE_VIDEO)
+				pPacket->duration = 1;
 			/* rescale output packet timestamp values from codec to stream timebase */
 			av_packet_rescale_ts(pPacket, pStream->m_pCodecContext->time_base, pStream->m_pStream->time_base);
 			pPacket->stream_index = pStream->m_pStream->index;
 
-			const int WriteFrameResult = av_interleaved_write_frame(m_pFormatContext, pPacket);
+			const int WriteFrameResult = av_interleaved_write_frame(pStream->m_pMuxer, pPacket);
 			if(WriteFrameResult < 0)
 			{
+				m_Failed = true;
 				char aError[AV_ERROR_MAX_STRING_SIZE];
 				av_strerror(WriteFrameResult, aError, sizeof(aError));
 				log_error("videorecorder", "Could not write video frame: %s", aError);
@@ -1034,6 +1248,7 @@ void CVideo::WriteFrame(COutputStream *pStream, size_t ThreadIndex)
 
 	if(RecvResult && RecvResult != AVERROR(EAGAIN))
 	{
+		m_Failed = true;
 		char aError[AV_ERROR_MAX_STRING_SIZE];
 		av_strerror(RecvResult, aError, sizeof(aError));
 		log_error("videorecorder", "Could not encode video frame: %s", aError);
@@ -1050,6 +1265,7 @@ void CVideo::FinishFrames(COutputStream *pStream)
 	AVPacket *pPacket = av_packet_alloc();
 	if(pPacket == nullptr)
 	{
+		m_Failed = true;
 		log_error("videorecorder", "Could not allocate packet");
 		return;
 	}
@@ -1064,13 +1280,16 @@ void CVideo::FinishFrames(COutputStream *pStream)
 		RecvResult = avcodec_receive_packet(pStream->m_pCodecContext, pPacket);
 		if(!RecvResult)
 		{
+			if(pStream->m_pCodecContext->codec_type == AVMEDIA_TYPE_VIDEO)
+				pPacket->duration = 1;
 			/* rescale output packet timestamp values from codec to stream timebase */
 			av_packet_rescale_ts(pPacket, pStream->m_pCodecContext->time_base, pStream->m_pStream->time_base);
 			pPacket->stream_index = pStream->m_pStream->index;
 
-			const int WriteFrameResult = av_interleaved_write_frame(m_pFormatContext, pPacket);
+			const int WriteFrameResult = av_interleaved_write_frame(pStream->m_pMuxer, pPacket);
 			if(WriteFrameResult < 0)
 			{
+				m_Failed = true;
 				char aError[AV_ERROR_MAX_STRING_SIZE];
 				av_strerror(WriteFrameResult, aError, sizeof(aError));
 				log_error("videorecorder", "Could not write video frame: %s", aError);
@@ -1084,6 +1303,7 @@ void CVideo::FinishFrames(COutputStream *pStream)
 
 	if(RecvResult && RecvResult != AVERROR_EOF)
 	{
+		m_Failed = true;
 		char aError[AV_ERROR_MAX_STRING_SIZE];
 		av_strerror(RecvResult, aError, sizeof(aError));
 		log_error("videorecorder", "Could not finish recording: %s", aError);

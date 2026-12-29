@@ -1,12 +1,25 @@
 #!/bin/sh
 case "$(uname -s)" in
 CYGWIN* | MINGW* | MSYS*)
-	explorer "$APPDATA/DDRender/"
+	if [ -d "$APPDATA/DDNet/" ]; then
+		explorer "$APPDATA/DDNet/"
+	else
+		explorer "$APPDATA/Teeworlds/"
+	fi
 	;;
 Darwin*)
-	open "$HOME/Library/Application Support/DDRender/"
+	if [ -d "$HOME/Library/Application Support/DDNet/" ]; then
+		open "$HOME/Library/Application Support/DDNet/"
+	else
+		open "$HOME/Library/Application Support/Teeworlds/"
+	fi
 	;;
 *)
-	xdg-open "${XDG_DATA_HOME:-$HOME/.local/share}/ddrender/"
+	DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+	if [ -d "$DATA_HOME/ddnet/" ]; then
+		xdg-open "$DATA_HOME/ddnet/"
+	else
+		xdg-open "$HOME/.teeworlds/"
+	fi
 	;;
 esac

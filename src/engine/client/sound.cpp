@@ -180,19 +180,22 @@ void CSound::Mix(short *pFinalOut, unsigned Frames)
 #endif
 }
 
-void SDLCALL CSound::SdlCallback(void *pUser, Uint8 *pStream, int Len)
+static void SdlCallback(void *pUser, Uint8 *pStream, int Len)
 {
-	auto *pSound = static_cast<CSound *>(pUser);
+	CSound *pSound = static_cast<CSound *>(pUser);
+
 #if defined(CONF_VIDEORECORDER)
-	if(IVideo::Current() && g_Config.m_ClVideoSndEnable)
+	if(!(IVideo::Current() && g_Config.m_ClVideoSndEnable))
+	{
+		pSound->Mix((short *)pStream, Len / sizeof(short) / 2);
+	}
+	else
 	{
 		mem_zero(pStream, Len);
-		return;
 	}
-#endif
+#else
 	pSound->Mix((short *)pStream, Len / sizeof(short) / 2);
-	if(!pSound->m_PlaybackEnabled.load(std::memory_order_relaxed))
-		mem_zero(pStream, Len);
+#endif
 }
 
 int CSound::Init()
@@ -266,14 +269,7 @@ bool CSound::OpenDevice(bool AllowFrequencyChange)
 	dbg_assert(m_Device == 0, "Audio device already open");
 
 	SDL_AudioSpec FormatOut;
-	const int Flags = AllowFrequencyChange ? SDL_AUDIO_ALLOW_FREQUENCY_CHANGE : 0;
-	const char *pDeviceName = g_Config.m_SndDevice[0] ? g_Config.m_SndDevice : nullptr;
-	m_Device = SDL_OpenAudioDevice(pDeviceName, 0, &m_AudioSpec, &FormatOut, Flags);
-	if(m_Device == 0 && pDeviceName)
-	{
-		log_warn("sound", "Unable to open audio device '%s' (%s), using the system default", pDeviceName, SDL_GetError());
-		m_Device = SDL_OpenAudioDevice(nullptr, 0, &m_AudioSpec, &FormatOut, Flags);
-	}
+	m_Device = SDL_OpenAudioDevice(nullptr, 0, &m_AudioSpec, &FormatOut, AllowFrequencyChange ? SDL_AUDIO_ALLOW_FREQUENCY_CHANGE : 0);
 	if(m_Device == 0)
 		return false;
 
@@ -382,7 +378,6 @@ void CSound::AdvancePlayback()
 
 void CSound::UpdateVolume()
 {
-	m_PlaybackEnabled.store(g_Config.m_SndPlaybackEnable != 0, std::memory_order_relaxed);
 	int WantedVolume = g_Config.m_SndVolume;
 	if(!m_pGraphics->WindowActive() && g_Config.m_SndNonactiveMute)
 		WantedVolume = 0;
@@ -710,12 +705,64 @@ int CSound::LoadOpus(const char *pFilename, int StorageType)
 
 	void *pData;
 	unsigned DataSize;
-	if(!m_pStorage->ReadFile(pFilename, StorageType, &pData, &DataSize))
+	bool Loaded = false; // bestclient
+	// bestclient: fallback chain custom → default → original.
+	// Determine which pack folder to load from (if any).
+	const char *pEffectivePack = nullptr;
 	{
-		UnloadSample(pSample->m_Index);
-		log_error("sound/opus", "Failed to open file. Filename='%s'", pFilename);
-		return -1;
+		char aPackDir[256];
+		auto FolderExists = [&](const char *pPack) {
+			str_format(aPackDir, sizeof(aPackDir), "assets/audio/%s", pPack);
+			if(m_pStorage->FolderExists(aPackDir, IStorage::TYPE_ALL))
+				return true;
+			str_format(aPackDir, sizeof(aPackDir), "audio/%s", pPack);
+			return m_pStorage->FolderExists(aPackDir, IStorage::TYPE_ALL);
+		};
+		if(FolderExists(g_Config.m_SndPack))
+			pEffectivePack = g_Config.m_SndPack;
+		else if(str_comp(g_Config.m_SndPack, "default") != 0 && FolderExists("default"))
+			pEffectivePack = "default";
 	}
+	if(pEffectivePack != nullptr)
+	{
+		auto TryLoad = [&](const char *pPath) {
+			if(Loaded)
+				return;
+			if(m_pStorage->ReadFile(pPath, StorageType, &pData, &DataSize))
+				Loaded = true;
+		};
+
+		char aCustomPath[512];
+		str_format(aCustomPath, sizeof(aCustomPath), "audio/%s/%s", pEffectivePack, pFilename);
+		TryLoad(aCustomPath);
+
+		str_format(aCustomPath, sizeof(aCustomPath), "assets/audio/%s/%s", pEffectivePack, pFilename);
+		TryLoad(aCustomPath);
+
+		if(const char *pSuffix = str_startswith(pFilename, "audio/"))
+		{
+			str_format(aCustomPath, sizeof(aCustomPath), "audio/%s/%s", pEffectivePack, pSuffix);
+			TryLoad(aCustomPath);
+
+			str_format(aCustomPath, sizeof(aCustomPath), "assets/audio/%s/%s", pEffectivePack, pSuffix);
+			TryLoad(aCustomPath);
+		}
+	} // bestclient
+	if(!Loaded) // bestclient
+	{
+		if(pEffectivePack != nullptr)
+		{
+			// pack exists but this sound is missing → silent, no original fallback
+			UnloadSample(pSample->m_Index);
+			return -1;
+		}
+		if(!m_pStorage->ReadFile(pFilename, StorageType, &pData, &DataSize))
+		{
+			UnloadSample(pSample->m_Index);
+			log_error("sound/opus", "Failed to open file. Filename='%s'", pFilename);
+			return -1;
+		}
+	} // bestclient
 
 	const bool DecodeSuccess = DecodeOpus(*pSample, pData, DataSize, pFilename);
 	free(pData);
@@ -747,12 +794,64 @@ int CSound::LoadWV(const char *pFilename, int StorageType)
 
 	void *pData;
 	unsigned DataSize;
-	if(!m_pStorage->ReadFile(pFilename, StorageType, &pData, &DataSize))
+	bool Loaded = false; // bestclient
+	// bestclient: fallback chain custom → default → original.
+	// Determine which pack folder to load from (if any).
+	const char *pEffectivePack = nullptr;
 	{
-		UnloadSample(pSample->m_Index);
-		log_error("sound/wv", "Failed to open file. Filename='%s'", pFilename);
-		return -1;
+		char aPackDir[256];
+		auto FolderExists = [&](const char *pPack) {
+			str_format(aPackDir, sizeof(aPackDir), "assets/audio/%s", pPack);
+			if(m_pStorage->FolderExists(aPackDir, IStorage::TYPE_ALL))
+				return true;
+			str_format(aPackDir, sizeof(aPackDir), "audio/%s", pPack);
+			return m_pStorage->FolderExists(aPackDir, IStorage::TYPE_ALL);
+		};
+		if(FolderExists(g_Config.m_SndPack))
+			pEffectivePack = g_Config.m_SndPack;
+		else if(str_comp(g_Config.m_SndPack, "default") != 0 && FolderExists("default"))
+			pEffectivePack = "default";
 	}
+	if(pEffectivePack != nullptr)
+	{
+		auto TryLoad = [&](const char *pPath) {
+			if(Loaded)
+				return;
+			if(m_pStorage->ReadFile(pPath, StorageType, &pData, &DataSize))
+				Loaded = true;
+		};
+
+		char aCustomPath[512];
+		str_format(aCustomPath, sizeof(aCustomPath), "audio/%s/%s", pEffectivePack, pFilename);
+		TryLoad(aCustomPath);
+
+		str_format(aCustomPath, sizeof(aCustomPath), "assets/audio/%s/%s", pEffectivePack, pFilename);
+		TryLoad(aCustomPath);
+
+		if(const char *pSuffix = str_startswith(pFilename, "audio/"))
+		{
+			str_format(aCustomPath, sizeof(aCustomPath), "audio/%s/%s", pEffectivePack, pSuffix);
+			TryLoad(aCustomPath);
+
+			str_format(aCustomPath, sizeof(aCustomPath), "assets/audio/%s/%s", pEffectivePack, pSuffix);
+			TryLoad(aCustomPath);
+		}
+	} // bestclient
+	if(!Loaded) // bestclient
+	{
+		if(pEffectivePack != nullptr)
+		{
+			// pack exists but this sound is missing → silent, no original fallback
+			UnloadSample(pSample->m_Index);
+			return -1;
+		}
+		if(!m_pStorage->ReadFile(pFilename, StorageType, &pData, &DataSize))
+		{
+			UnloadSample(pSample->m_Index);
+			log_error("sound/wv", "Failed to open file. Filename='%s'", pFilename);
+			return -1;
+		}
+	} // bestclient
 
 	const bool DecodeSuccess = DecodeWV(*pSample, pData, DataSize, pFilename);
 	free(pData);

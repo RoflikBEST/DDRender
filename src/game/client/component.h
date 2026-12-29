@@ -107,14 +107,17 @@ protected:
 	 * @see RECORDER_RACE
 	 * @see RECORDER_REPLAYS
 	 */
+	class IDemoRecorder *DemoRecorder(int Recorder) const;
 
 	/**
 	 * Get the favorites interface.
 	 */
+	class IFavorites *Favorites() const;
 
 	/**
 	 * Get the server browser interface.
 	 */
+	class IServerBrowser *ServerBrowser() const;
 
 	/**
 	 * Get the layers interface.
@@ -130,6 +133,7 @@ protected:
 	/**
 	 * Get the updater interface.
 	 */
+	class IUpdater *Updater() const;
 #endif
 
 	/**
@@ -146,6 +150,7 @@ protected:
 	/**
 	 * Get the HTTP interface
 	 */
+	class IHttp *Http() const;
 
 private:
 	CGameClient *m_pClient = nullptr;
@@ -166,7 +171,9 @@ public:
 
 	/**
 	 * This method is called when the client changes state, e.g from offline to online.
+	 * @see IClient::STATE_CONNECTING
 	 * @see IClient::STATE_LOADING
+	 * @see IClient::STATE_ONLINE
 	 */
 	virtual void OnStateChange(int NewState, int OldState)
 	{

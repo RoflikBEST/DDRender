@@ -1,0 +1,14 @@
+prefix=/c/ffmpeg-msvc
+exec_prefix=${prefix}
+libdir=/c/ffmpeg-msvc/lib
+includedir=/c/ffmpeg-msvc/include
+
+Name: libavdevice
+Description: FFmpeg device handling library
+Version: 62.3.104
+Requires: libavfilter >= 11.14.104, libswscale >= 9.5.104, libavformat >= 62.12.104, libavcodec >= 62.28.104, libswresample >= 6.3.104, libavutil >= 60.26.104
+Requires.private: 
+Conflicts:
+Libs: -L${libdir}  -lavdevice psapi.lib ole32.lib strmiids.lib uuid.lib oleaut32.lib shlwapi.lib gdi32.lib vfw32.lib
+Libs.private: 
+Cflags: -I${includedir}

@@ -41,6 +41,8 @@ private:
 
 	float CameraSmoothingProgress(float CurrentTime) const;
 
+	int m_LastDefaultZoom = -1;
+	bool m_LogZoom = false;
 	CCubicBezier m_ZoomSmoothing;
 	float m_ZoomSmoothingStart;
 	float m_ZoomSmoothingEnd;
@@ -58,6 +60,11 @@ private:
 	bool m_UsingAutoSpecCamera;
 
 	char m_aAutoSpecCameraTooltip[512];
+
+	// bestclient
+	bool m_CinematicCameraSmoothing = false;
+	vec2 m_CinematicCameraPosition = vec2(0.0f, 0.0f);
+	// bestclient
 
 public:
 	static constexpr float ZOOM_STEP = 0.866025f;
@@ -103,6 +110,7 @@ public:
 	int FollowFactor() const;
 	int CamType() const { return m_CamType; }
 
+	void RestorePracticeCursor(int Conn); // bestclient
 	void UpdateCamera();
 	void ResetAutoSpecCamera();
 	bool SpectatingPlayer() const { return m_CanUseCameraInfo; }

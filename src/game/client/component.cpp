@@ -81,6 +81,21 @@ class IDemoPlayer *CComponentInterfaces::DemoPlayer() const
 	return m_pClient->DemoPlayer();
 }
 
+class IDemoRecorder *CComponentInterfaces::DemoRecorder(int Recorder) const
+{
+	return m_pClient->DemoRecorder(Recorder);
+}
+
+class IFavorites *CComponentInterfaces::Favorites() const
+{
+	return m_pClient->Favorites();
+}
+
+class IServerBrowser *CComponentInterfaces::ServerBrowser() const
+{
+	return m_pClient->ServerBrowser();
+}
+
 class CLayers *CComponentInterfaces::Layers() const
 {
 	return m_pClient->Layers();
@@ -90,6 +105,13 @@ class CCollision *CComponentInterfaces::Collision() const
 {
 	return m_pClient->Collision();
 }
+
+#if defined(CONF_AUTOUPDATE)
+class IUpdater *CComponentInterfaces::Updater() const
+{
+	return m_pClient->Updater();
+}
+#endif
 
 int64_t CComponentInterfaces::time() const
 {
@@ -116,4 +138,9 @@ float CComponentInterfaces::LocalTime() const
 class IClient *CComponentInterfaces::Client() const
 {
 	return m_pClient->Client();
+}
+
+class IHttp *CComponentInterfaces::Http() const
+{
+	return m_pClient->Http();
 }

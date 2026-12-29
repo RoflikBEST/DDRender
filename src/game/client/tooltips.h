@@ -1,6 +1,10 @@
 #ifndef GAME_CLIENT_TOOLTIPS_H
 #define GAME_CLIENT_TOOLTIPS_H
 
+// bestclient
+#include <base/color.h>
+// bestclient
+
 #include <game/client/component.h>
 #include <game/client/ui_rect.h>
 
@@ -22,6 +26,10 @@ public:
 	float m_FontSize;
 	bool m_Truncated;
 	bool m_OnScreen; // used to know if the tooltip should be rendered.
+	float m_FadeTime = 0.75f; // TClient
+	// bestclient
+	std::optional<ColorRGBA> m_TextColor;
+	// bestclient
 };
 
 class CUi;
@@ -55,6 +63,10 @@ public:
 	void Init(CUi *pUi, ITextRender *pTextRender);
 
 	void DoToolTip(const CTooltip &Tooltip);
+	void SetFadeTime(const void *pId, float Time); // TClient
+	// bestclient
+	void SetTextColor(const void *pId, ColorRGBA TextColor);
+	// bestclient
 
 	void OnReset();
 	void OnRender();

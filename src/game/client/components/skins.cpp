@@ -12,11 +12,13 @@
 #include <engine/engine.h>
 #include <engine/gfx/image_manipulation.h>
 #include <engine/graphics.h>
+#include <engine/http.h>
 #include <engine/shared/config.h>
 #include <engine/storage.h>
 
 #include <generated/client_data.h>
 
+#include <game/client/components/bestclient/animated_skin.h> // bestclient
 #include <game/client/gameclient.h>
 #include <game/localization.h>
 
@@ -24,34 +26,47 @@
 
 using namespace std::chrono_literals;
 
-CSkins::CSkinLoadJob::CSkinLoadJob(CSkins *pSkins, const char *pName, const char *pDirectory, int StorageType) :
-	m_pSkins(pSkins),
-	m_pDirectory(pDirectory),
-	m_StorageType(StorageType)
+CSkins::CAbstractSkinLoadJob::CAbstractSkinLoadJob(CSkins *pSkins, const char *pName) :
+	m_pSkins(pSkins)
 {
 	str_copy(m_aName, pName);
 	Abortable(true);
 }
 
-CSkins::CSkinLoadJob::~CSkinLoadJob()
+CSkins::CAbstractSkinLoadJob::~CAbstractSkinLoadJob()
 {
 	m_Data.m_Info.Free();
 	m_Data.m_InfoGrayscale.Free();
 }
 
-CSkins::CSkinContainer::CSkinContainer(CSkins *pSkins, const char *pName, const char *pDirectory, int StorageType) :
+CSkins::CSkinLoadJob::CSkinLoadJob(CSkins *pSkins, const char *pName, int StorageType, bool Cached) :
+	CAbstractSkinLoadJob(pSkins, pName),
+	m_StorageType(StorageType),
+	m_Cached(Cached)
+{
+}
+
+CSkins::CSkinContainer::CSkinContainer(CSkins *pSkins, const char *pName, EType Type, int StorageType) :
 	m_pSkins(pSkins),
-	m_pDirectory(pDirectory),
+	m_Type(Type),
 	m_StorageType(StorageType)
 {
 	str_copy(m_aName, pName);
 	m_Vanilla = IsVanillaSkin(m_aName);
+	m_Special = IsSpecialSkin(m_aName);
 	m_AlwaysLoaded = m_Vanilla; // Vanilla skins are loaded immediately and not unloaded
+	m_CacheAvailable = Type == EType::CACHED;
+	m_CacheOnly = Type == EType::CACHED;
 }
 
 CSkins::CSkinContainer::~CSkinContainer()
 {
 	dbg_assert(m_pLoadJob == nullptr, "Skin container load job was not cleared");
+}
+
+bool CSkins::CSkinContainer::operator<(const CSkinContainer &Other) const
+{
+	return str_comp(m_aName, Other.m_aName) < 0;
 }
 
 static constexpr std::chrono::nanoseconds MIN_REQUESTED_TIME_FOR_PENDING = 250ms;
@@ -104,6 +119,17 @@ void CSkins::CSkinContainer::RequestLoad()
 	}
 }
 
+// bestclient
+bool CSkins::CSkinContainer::IsSuppressedForGame() const
+{
+	if(g_Config.m_ClVanillaSkinsOnly && !m_Vanilla)
+	{
+		return true;
+	}
+	return !g_Config.m_ClDownloadSkins && m_Type == EType::DOWNLOAD && !m_CacheAvailable;
+}
+// bestclient
+
 CSkins::CSkinContainer::EState CSkins::CSkinContainer::DetermineInitialState() const
 {
 	if(m_AlwaysLoaded)
@@ -111,9 +137,8 @@ CSkins::CSkinContainer::EState CSkins::CSkinContainer::DetermineInitialState() c
 		// Load immediately if it should always be loaded
 		return EState::PENDING;
 	}
-	else if(g_Config.m_ClVanillaSkinsOnly && !m_Vanilla)
+	else if(IsSuppressedForGame()) // bestclient
 	{
-		// Fail immediately if it shouldn't be loaded
 		return EState::NOT_FOUND;
 	}
 	else
@@ -146,6 +171,26 @@ void CSkins::CSkinContainer::SetState(EState State)
 		m_UsageEntryIterator = std::nullopt;
 	}
 
+	m_pSkins->m_SkinList.ForceRefresh();
+	m_pSkins->m_LocalSkinListNeedsUpdate = true;
+}
+
+bool CSkins::CSkinListEntry::operator<(const CSkins::CSkinListEntry &Other) const
+{
+	if(m_Favorite && !Other.m_Favorite)
+	{
+		return true;
+	}
+	if(!m_Favorite && Other.m_Favorite)
+	{
+		return false;
+	}
+	return str_comp(m_pSkinContainer->Name(), Other.m_pSkinContainer->Name()) < 0;
+}
+
+void CSkins::CSkinListEntry::RequestLoad()
+{
+	m_pSkinContainer->RequestLoad();
 }
 
 CSkins::CSkins() :
@@ -184,8 +229,8 @@ class CSkinScanUser
 {
 public:
 	CSkins *m_pThis;
-	const char *m_pDirectory;
 	CSkins::TSkinLoadedCallback m_SkinLoadedCallback;
+	bool m_CachedSkins;
 };
 
 int CSkins::SkinScan(const char *pName, int IsDir, int StorageType, void *pUser)
@@ -213,10 +258,15 @@ int CSkins::SkinScan(const char *pName, int IsDir, int StorageType, void *pUser)
 		return 0;
 	}
 
-	CSkinContainer SkinContainer(pSelf, aSkinName, pUserReal->m_pDirectory, StorageType);
+	if(pSelf->m_Skins.find(aSkinName) != pSelf->m_Skins.end())
+	{
+		return 0;
+	}
+	CSkinContainer SkinContainer(pSelf, aSkinName, pUserReal->m_CachedSkins ? CSkins::CSkinContainer::EType::CACHED : CSkins::CSkinContainer::EType::LOCAL, StorageType);
 	auto &&pSkinContainer = std::make_unique<CSkinContainer>(std::move(SkinContainer));
 	pSkinContainer->SetState(pSkinContainer->DetermineInitialState());
 	pSelf->m_Skins.insert({pSkinContainer->Name(), std::move(pSkinContainer)});
+	pSelf->m_LocalSkinListNeedsUpdate = true;
 	pUserReal->m_SkinLoadedCallback();
 	return 0;
 }
@@ -258,7 +308,9 @@ static void CheckMetrics(CSkin::CSkinMetricVariable &Metrics, const uint8_t *pIm
 
 bool CSkins::LoadSkinData(const char *pName, CSkinLoadData &Data) const
 {
-	if(!Graphics()->CheckImageDivisibility(pName, Data.m_Info, g_pData->m_aSprites[SPRITE_TEE_BODY].m_pSet->m_Gridx, g_pData->m_aSprites[SPRITE_TEE_BODY].m_pSet->m_Gridy, true))
+	const int DivX = g_pData->m_aSprites[SPRITE_TEE_BODY].m_pSet->m_Gridx; // bestclient
+	const int DivY = g_pData->m_aSprites[SPRITE_TEE_BODY].m_pSet->m_Gridy; // bestclient
+	if(!Graphics()->CheckImageDivisibility(pName, Data.m_Info, DivX, DivY, true))
 	{
 		log_error("skins", "Skin failed image divisibility: %s", pName);
 		Data.m_Info.Free();
@@ -270,8 +322,26 @@ bool CSkins::LoadSkinData(const char *pName, CSkinLoadData &Data) const
 		Data.m_Info.Free();
 		return false;
 	}
-	const size_t BodyWidth = g_pData->m_aSprites[SPRITE_TEE_BODY].m_W * (Data.m_Info.m_Width / g_pData->m_aSprites[SPRITE_TEE_BODY].m_pSet->m_Gridx);
-	const size_t BodyHeight = g_pData->m_aSprites[SPRITE_TEE_BODY].m_H * (Data.m_Info.m_Height / g_pData->m_aSprites[SPRITE_TEE_BODY].m_pSet->m_Gridy);
+	// Downscale oversized skins before uploading dozens of sprite textures to the GPU. // bestclient
+	const size_t MaxWidth = (size_t)g_Config.m_ClSkinMaxWidth;
+	if(Data.m_Info.m_Width > MaxWidth && DivX > 0 && DivY > 0)
+	{
+		size_t NewWidth = (MaxWidth / (size_t)DivX) * (size_t)DivX;
+		size_t NewHeight = (NewWidth * Data.m_Info.m_Height) / Data.m_Info.m_Width;
+		NewHeight = (NewHeight / (size_t)DivY) * (size_t)DivY;
+		if(NewWidth >= (size_t)DivX && NewHeight >= (size_t)DivY &&
+			(NewWidth < Data.m_Info.m_Width || NewHeight < Data.m_Info.m_Height))
+		{
+			log_info("skins", "Downscaling skin '%s' from %" PRIzu "x%" PRIzu " to %" PRIzu "x%" PRIzu " (cl_skin_max_width %" PRIzu ")",
+				pName, Data.m_Info.m_Width, Data.m_Info.m_Height, NewWidth, NewHeight, MaxWidth);
+			ResizeImage(Data.m_Info, NewWidth, NewHeight);
+		}
+	} // bestclient
+
+	const size_t BodyWidth = g_pData->m_aSprites[SPRITE_TEE_BODY].m_W * (Data.m_Info.m_Width / (size_t)DivX);
+	const size_t BodyHeight = g_pData->m_aSprites[SPRITE_TEE_BODY].m_H * (Data.m_Info.m_Height / (size_t)DivY);
+	const auto &BodySprite = g_pData->m_aSprites[SPRITE_TEE_BODY]; // bestclient
+	Data.m_pAnimatedSkinMask = MakeAnimatedSkinMask(Data.m_Info, BodySprite.m_X * (Data.m_Info.m_Width / DivX), BodySprite.m_Y * (Data.m_Info.m_Height / DivY), BodyWidth, BodyHeight); // bestclient
 	if(BodyWidth > Data.m_Info.m_Width || BodyHeight > Data.m_Info.m_Height)
 	{
 		log_error("skins", "Skin size unsupported (w=%" PRIzu ", h=%" PRIzu "): %s", Data.m_Info.m_Width, Data.m_Info.m_Height, pName);
@@ -385,6 +455,7 @@ bool CSkins::LoadSkinData(const char *pName, CSkinLoadData &Data) const
 void CSkins::LoadSkinFinish(CSkinContainer *pSkinContainer, const CSkinLoadData &Data)
 {
 	CSkin Skin{pSkinContainer->Name()};
+	Skin.m_pAnimatedSkinMask = Data.m_pAnimatedSkinMask; // bestclient
 
 	// people load the jankiest skins, so we ignore empty sprites
 	Skin.m_OriginalSkin.m_Body = Graphics()->LoadSpriteTexture(Data.m_Info, std::nullopt, &g_pData->m_aSprites[SPRITE_TEE_BODY]);
@@ -429,30 +500,67 @@ void CSkins::LoadSkinDirect(const char *pName)
 	{
 		return;
 	}
-	CSkinContainer SkinContainer(this, pName, "skins", IStorage::TYPE_ALL);
+	CSkinContainer SkinContainer(this, pName, CSkinContainer::EType::LOCAL, IStorage::TYPE_ALL);
 	auto &&pSkinContainer = std::make_unique<CSkinContainer>(std::move(SkinContainer));
 	pSkinContainer->SetState(pSkinContainer->DetermineInitialState());
 	const auto &[SkinIt, _] = m_Skins.insert({pSkinContainer->Name(), std::move(pSkinContainer)});
 
-	char aPath[IO_MAX_PATH_LENGTH];
-	str_format(aPath, sizeof(aPath), "skins/%s.png", pName);
-	CSkinLoadData DefaultSkinData;
-	SkinIt->second->SetState(CSkinContainer::EState::LOADING);
-	if(!Graphics()->LoadPng(DefaultSkinData.m_Info, aPath, SkinIt->second->StorageType()))
+	LoadSkinNow(SkinIt->second.get());
+}
+
+void CSkins::PrepareForExport(const char *pName)
+{
+	const auto *pFound = FindContainerOrNullptr(pName);
+	if(!pFound || (pFound->State() != CSkinContainer::EState::PENDING && pFound->State() != CSkinContainer::EState::LOADING))
+		return;
+	auto *pContainer = m_Skins.at(pFound->Name()).get();
+	if(pContainer->m_pLoadJob)
 	{
-		log_error("skins", "Failed to load PNG of skin '%s' from '%s'", pName, aPath);
-		SkinIt->second->SetState(CSkinContainer::EState::ERROR);
+		pContainer->m_pLoadJob->Abort();
+		pContainer->m_pLoadJob = nullptr;
 	}
-	else if(LoadSkinData(pName, DefaultSkinData))
+	LoadSkinNow(pContainer);
+	if(pContainer->State() == CSkinContainer::EState::LOADED)
 	{
-		LoadSkinFinish(SkinIt->second.get(), DefaultSkinData);
+		m_Revision++;
+		GameClient()->OnSkinUpdate(pContainer->Name());
+	}
+}
+
+void CSkins::LoadSkinNow(CSkinContainer *pContainer)
+{
+	const bool Cached = pContainer->Type() == CSkinContainer::EType::CACHED ||
+		(pContainer->Type() == CSkinContainer::EType::DOWNLOAD && pContainer->m_CacheAvailable);
+	const char *pDirectory = Cached ? "downloadedskins" : "skins";
+	char aPath[IO_MAX_PATH_LENGTH];
+	str_format(aPath, sizeof(aPath), "%s/%s.png", pDirectory, pContainer->Name());
+	CSkinLoadData Data;
+	pContainer->SetState(CSkinContainer::EState::LOADING);
+	if(!Graphics()->LoadPng(Data.m_Info, aPath, pContainer->StorageType()))
+	{
+		log_error("skins", "Failed to load PNG of skin '%s' from '%s'", pContainer->Name(), aPath);
+		pContainer->SetState(CSkinContainer::EState::ERROR);
+	}
+	else if(LoadSkinData(pContainer->Name(), Data))
+	{
+		LoadSkinFinish(pContainer, Data);
 	}
 	else
 	{
-		SkinIt->second->SetState(CSkinContainer::EState::ERROR);
+		pContainer->SetState(CSkinContainer::EState::ERROR);
 	}
-	DefaultSkinData.m_Info.Free();
-	DefaultSkinData.m_InfoGrayscale.Free();
+	Data.m_Info.Free();
+	Data.m_InfoGrayscale.Free();
+}
+
+void CSkins::OnConsoleInit()
+{
+	ConfigManager()->RegisterCallback(CSkins::ConfigSaveCallback, this);
+	Console()->Register("add_favorite_skin", "s[skin_name]", CFGFLAG_CLIENT, ConAddFavoriteSkin, this, "Add a skin as a favorite");
+	Console()->Register("remove_favorite_skin", "s[skin_name]", CFGFLAG_CLIENT, ConRemFavoriteSkin, this, "Remove a skin from the favorites");
+
+	Console()->Chain("player_skin", ConchainRefreshSkinList, this);
+	Console()->Chain("dummy_skin", ConchainRefreshSkinList, this);
 }
 
 void CSkins::OnInit()
@@ -461,7 +569,7 @@ void CSkins::OnInit()
 
 	// load skins
 	Refresh([this]() {
-		GameClient()->m_Menus.RenderLoading(Localize("Loading DDRender"), Localize("Loading skin files"), 0);
+		GameClient()->m_Menus.RenderLoading(Localize("Loading DDNet Client"), Localize("Loading skin files"), 0);
 	});
 }
 
@@ -476,29 +584,33 @@ void CSkins::OnShutdown()
 		}
 	}
 	m_Skins.clear();
+	m_HasPendingFinishedSkins = false;
 }
 
 void CSkins::OnUpdate()
 {
-	// Only update skins periodically to reduce FPS impact
+	// Only update skins periodically to reduce FPS impact, unless we have finished skins pending GPU upload
 	const std::chrono::nanoseconds StartTime = time_get_nanoseconds();
-	const std::chrono::nanoseconds MaxTime = std::chrono::milliseconds(std::clamp(round_to_int(Client()->RenderFrameTime() * 50000.0f), 25, 500));
-	if(m_ContainerUpdateTime.has_value() && StartTime - m_ContainerUpdateTime.value() < MaxTime)
+	constexpr std::chrono::nanoseconds PeriodicInterval = std::chrono::milliseconds(50);
+	if(!m_HasPendingFinishedSkins && m_ContainerUpdateTime.has_value() && StartTime - m_ContainerUpdateTime.value() < PeriodicInterval)
 	{
 		return;
 	}
 	m_ContainerUpdateTime = StartTime;
 
-	// Recorded skin names can be absent from both the local files and the cache.
-	// Keep the skin actually used for rendering (including the fallback) resident.
+	// Update loaded state of managed skins which are not retrieved with the FindOrNullptr function
 	GameClient()->CollectManagedTeeRenderInfos([&](const char *pSkinName) {
-		Find(pSkinName);
+		// This will update the loaded state of the container
+		dbg_assert(FindContainerOrNullptr(pSkinName) != nullptr, "No skin container found for managed tee render info: %s", pSkinName);
 	});
+	// Keep player and dummy skin loaded
+	FindContainerOrNullptr(g_Config.m_ClPlayerSkin);
+	FindContainerOrNullptr(g_Config.m_ClDummySkin);
 
 	CSkinLoadingStats Stats = LoadingStats();
 	UpdateUnloadSkins(Stats);
 	UpdateStartLoading(Stats);
-	UpdateFinishLoading(Stats, StartTime, MaxTime);
+	UpdateFinishLoading(Stats, StartTime, std::chrono::microseconds(1500));
 }
 
 void CSkins::UpdateUnloadSkins(CSkinLoadingStats &Stats)
@@ -536,6 +648,7 @@ void CSkins::UpdateUnloadSkins(CSkinLoadingStats &Stats)
 			pSkinContainer->m_pSkin->m_OriginalSkin.Unload(Graphics());
 			pSkinContainer->m_pSkin->m_ColorableSkin.Unload(Graphics());
 			pSkinContainer->m_pSkin = nullptr;
+			m_Revision++;
 			Stats.m_NumLoaded--;
 		}
 		else
@@ -560,7 +673,27 @@ void CSkins::UpdateStartLoading(CSkinLoadingStats &Stats)
 		{
 			continue;
 		}
-		pSkinContainer->m_pLoadJob = std::make_shared<CSkinLoadJob>(this, pSkinContainer->Name(), pSkinContainer->m_pDirectory, pSkinContainer->StorageType());
+		switch(pSkinContainer->Type())
+		{
+		case CSkinContainer::EType::LOCAL:
+			pSkinContainer->m_pLoadJob = std::make_shared<CSkinLoadJob>(this, pSkinContainer->Name(), pSkinContainer->StorageType(), false);
+			break;
+		case CSkinContainer::EType::CACHED:
+			pSkinContainer->m_pLoadJob = std::make_shared<CSkinLoadJob>(this, pSkinContainer->Name(), pSkinContainer->StorageType(), true);
+			break;
+		case CSkinContainer::EType::DOWNLOAD:
+			if(pSkinContainer->m_CacheAvailable)
+			{
+				pSkinContainer->m_pLoadJob = std::make_shared<CSkinLoadJob>(this, pSkinContainer->Name(), pSkinContainer->StorageType(), true);
+			}
+			else
+			{
+				pSkinContainer->m_pLoadJob = std::make_shared<CSkinDownloadJob>(this, pSkinContainer->Name());
+			}
+			break;
+		default:
+			dbg_assert_failed("pSkinContainer->Type() invalid");
+		}
 		Engine()->AddJob(pSkinContainer->m_pLoadJob);
 		pSkinContainer->SetState(CSkinContainer::EState::LOADING);
 		Stats.m_NumPending--;
@@ -570,6 +703,9 @@ void CSkins::UpdateStartLoading(CSkinLoadingStats &Stats)
 
 void CSkins::UpdateFinishLoading(CSkinLoadingStats &Stats, std::chrono::nanoseconds StartTime, std::chrono::nanoseconds MaxTime)
 {
+	m_HasPendingFinishedSkins = false;
+	size_t LoadedThisFrame = 0;
+
 	for(auto &[_, pSkinContainer] : m_Skins)
 	{
 		if(Stats.m_NumLoading == 0)
@@ -585,23 +721,40 @@ void CSkins::UpdateFinishLoading(CSkinLoadingStats &Stats, std::chrono::nanoseco
 		{
 			continue;
 		}
+
+		if(LoadedThisFrame >= 1 || time_get_nanoseconds() - StartTime >= MaxTime)
+		{
+			m_HasPendingFinishedSkins = true;
+			break;
+		}
+
 		Stats.m_NumLoading--;
 		if(pSkinContainer->m_pLoadJob->State() == IJob::STATE_DONE && pSkinContainer->m_pLoadJob->m_Data.m_Info.m_pData)
 		{
+			if(pSkinContainer->Type() == CSkinContainer::EType::DOWNLOAD)
+			{
+				pSkinContainer->m_CacheAvailable = true;
+				m_LocalSkinListNeedsUpdate = true;
+			}
 			LoadSkinFinish(pSkinContainer.get(), pSkinContainer->m_pLoadJob->m_Data);
+			m_Revision++;
 			GameClient()->OnSkinUpdate(pSkinContainer->Name());
 			pSkinContainer->m_pLoadJob = nullptr;
 			Stats.m_NumLoaded++;
-			if(time_get_nanoseconds() - StartTime >= MaxTime)
-			{
-				// Avoid using too much frame time for loading skins
-				break;
-			}
+			LoadedThisFrame++;
 		}
 		else
 		{
-			pSkinContainer->SetState(CSkinContainer::EState::ERROR);
-			Stats.m_NumError++;
+			if(pSkinContainer->m_pLoadJob->State() == IJob::STATE_DONE && pSkinContainer->m_pLoadJob->m_NotFound)
+			{
+				pSkinContainer->SetState(CSkinContainer::EState::NOT_FOUND);
+				Stats.m_NumNotFound++;
+			}
+			else
+			{
+				pSkinContainer->SetState(CSkinContainer::EState::ERROR);
+				Stats.m_NumError++;
+			}
 			pSkinContainer->m_pLoadJob = nullptr;
 		}
 	}
@@ -618,10 +771,12 @@ void CSkins::RefreshEventSkins()
 			str_copy(m_aEventSkinPrefix, "santa");
 		}
 	}
+	m_Revision++;
 }
 
 void CSkins::Refresh(TSkinLoadedCallback &&SkinLoadedCallback)
 {
+	m_Revision++;
 	for(auto &[_, pSkinContainer] : m_Skins)
 	{
 		if(pSkinContainer->m_pLoadJob)
@@ -637,6 +792,8 @@ void CSkins::Refresh(TSkinLoadedCallback &&SkinLoadedCallback)
 	}
 	m_Skins.clear();
 	m_SkinsUsageList.clear();
+	m_vLocalSkins.clear();
+	m_LocalSkinListNeedsUpdate = true;
 
 	LoadSkinDirect("default");
 	SkinLoadedCallback();
@@ -644,10 +801,10 @@ void CSkins::Refresh(TSkinLoadedCallback &&SkinLoadedCallback)
 	CSkinScanUser SkinScanUser;
 	SkinScanUser.m_pThis = this;
 	SkinScanUser.m_SkinLoadedCallback = SkinLoadedCallback;
-	SkinScanUser.m_pDirectory = "skins";
-	Storage()->ListDirectory(IStorage::TYPE_ALL, SkinScanUser.m_pDirectory, SkinScan, &SkinScanUser);
-	SkinScanUser.m_pDirectory = "downloadedskins";
-	Storage()->ListDirectory(IStorage::TYPE_ALL, SkinScanUser.m_pDirectory, SkinScan, &SkinScanUser);
+	SkinScanUser.m_CachedSkins = false;
+	Storage()->ListDirectory(IStorage::TYPE_ALL, "skins", SkinScan, &SkinScanUser);
+	SkinScanUser.m_CachedSkins = true;
+	Storage()->ListDirectory(IStorage::TYPE_SAVE, "downloadedskins", SkinScan, &SkinScanUser);
 }
 
 CSkins::CSkinLoadingStats CSkins::LoadingStats() const
@@ -678,6 +835,114 @@ CSkins::CSkinLoadingStats CSkins::LoadingStats() const
 		}
 	}
 	return Stats;
+}
+
+CSkins::CSkinList &CSkins::SkinList()
+{
+	if(!m_SkinList.m_NeedsUpdate)
+	{
+		return m_SkinList;
+	}
+
+	m_SkinList.m_vSkins.clear();
+	m_SkinList.m_UnfilteredCount = 0;
+
+	// Ensure all favorite skins are present as skin containers so they are included in the next loop.
+	for(const auto &FavoriteSkin : m_Favorites)
+	{
+		FindContainerOrNullptr(FavoriteSkin.c_str());
+	}
+
+	m_SkinList.m_vSkins.reserve(m_Skins.size());
+	for(const auto &[_, pSkinContainer] : m_Skins)
+	{
+		if(pSkinContainer->IsSpecial())
+		{
+			continue;
+		}
+
+		const bool SelectedMain = str_comp(pSkinContainer->Name(), g_Config.m_ClPlayerSkin) == 0;
+		const bool SelectedDummy = str_comp(pSkinContainer->Name(), g_Config.m_ClDummySkin) == 0;
+		const bool Favorite = IsFavorite(pSkinContainer->Name());
+		if(pSkinContainer->m_CacheOnly && !SelectedMain && !SelectedDummy && !Favorite)
+		{
+			continue;
+		}
+
+		// Don't include skins in the list that couldn't be found in the database except the current player
+		// and dummy skins to avoid showing a lot of not-found entries while the user is typing a skin name.
+		if((pSkinContainer->m_State == CSkinContainer::EState::NOT_FOUND ||
+			   (g_Config.m_ClVanillaSkinsOnly && !pSkinContainer->m_Vanilla)) &&
+			!pSkinContainer->IsSpecial() &&
+			!SelectedMain &&
+			!SelectedDummy &&
+			!Favorite)
+		{
+			continue;
+		}
+		m_SkinList.m_UnfilteredCount++;
+
+		std::optional<std::pair<int, int>> NameMatch;
+		if(g_Config.m_ClSkinFilterString[0] != '\0')
+		{
+			const char *pNameMatchEnd;
+			const char *pNameMatchStart = str_utf8_find_nocase(pSkinContainer->Name(), g_Config.m_ClSkinFilterString, &pNameMatchEnd);
+			if(pNameMatchStart == nullptr)
+			{
+				continue;
+			}
+			NameMatch = std::make_pair<int, int>(pNameMatchStart - pSkinContainer->Name(), pNameMatchEnd - pNameMatchStart);
+		}
+		m_SkinList.m_vSkins.emplace_back(pSkinContainer.get(), Favorite, SelectedMain, SelectedDummy, NameMatch);
+	}
+
+	std::sort(m_SkinList.m_vSkins.begin(), m_SkinList.m_vSkins.end());
+	m_SkinList.m_NeedsUpdate = false;
+	return m_SkinList;
+}
+
+const std::vector<CSkins::CSkinContainer *> &CSkins::LocalSkinList()
+{
+	if(!m_LocalSkinListNeedsUpdate)
+	{
+		return m_vLocalSkins;
+	}
+
+	m_vLocalSkins.clear();
+	m_vLocalSkins.reserve(m_Skins.size());
+	for(auto &[_, pSkinContainer] : m_Skins)
+	{
+		if(pSkinContainer->Type() == CSkinContainer::EType::LOCAL ||
+			pSkinContainer->Type() == CSkinContainer::EType::CACHED ||
+			pSkinContainer->m_CacheAvailable)
+		{
+			m_vLocalSkins.push_back(pSkinContainer.get());
+		}
+	}
+	std::sort(m_vLocalSkins.begin(), m_vLocalSkins.end(), [](const CSkinContainer *pLeft, const CSkinContainer *pRight) {
+		return *pLeft < *pRight;
+	});
+	m_LocalSkinListNeedsUpdate = false;
+	return m_vLocalSkins;
+}
+
+const CSkin *CSkins::FindLocalSkin(const char *pName)
+{
+	const auto SkinIt = m_Skins.find(pName);
+	if(SkinIt == m_Skins.end())
+		return nullptr;
+	CSkinContainer *pContainer = SkinIt->second.get();
+	if(pContainer->Type() == CSkinContainer::EType::DOWNLOAD && !pContainer->m_CacheAvailable)
+		return nullptr;
+	// bestclient
+	if(pContainer->State() == CSkinContainer::EState::NOT_FOUND &&
+		(pContainer->Type() == CSkinContainer::EType::LOCAL || pContainer->Type() == CSkinContainer::EType::CACHED))
+	{
+		pContainer->SetState(CSkinContainer::EState::UNLOADED);
+	}
+	// bestclient
+	pContainer->RequestLoad();
+	return pContainer->State() == CSkinContainer::EState::LOADED ? pContainer->Skin().get() : nullptr;
 }
 
 const CSkin *CSkins::Find(const char *pName)
@@ -720,8 +985,23 @@ const CSkins::CSkinContainer *CSkins::FindContainerImpl(const char *pName)
 
 	auto ExistingSkin = m_Skins.find(pName);
 	if(ExistingSkin == m_Skins.end())
-		return nullptr;
-
+	{
+		CSkinContainer SkinContainer(this, pName, CSkinContainer::EType::DOWNLOAD, IStorage::TYPE_SAVE);
+		auto &&pSkinContainer = std::make_unique<CSkinContainer>(std::move(SkinContainer));
+		pSkinContainer->SetState(pSkinContainer->DetermineInitialState());
+		ExistingSkin = m_Skins.insert({pSkinContainer->Name(), std::move(pSkinContainer)}).first;
+	}
+	// bestclient
+	if(ExistingSkin->second->IsSuppressedForGame())
+	{
+		return ExistingSkin->second.get();
+	}
+	// bestclient
+	if(ExistingSkin->second->m_CacheOnly)
+	{
+		ExistingSkin->second->m_CacheOnly = false;
+		m_SkinList.ForceRefresh();
+	}
 	ExistingSkin->second->RequestLoad();
 	return ExistingSkin->second.get();
 }
@@ -729,11 +1009,101 @@ const CSkins::CSkinContainer *CSkins::FindContainerImpl(const char *pName)
 const CSkin *CSkins::FindOrNullptr(const char *pName)
 {
 	const CSkinContainer *pSkinContainer = FindContainerOrNullptr(pName);
-	if(pSkinContainer == nullptr || pSkinContainer->m_State != CSkinContainer::EState::LOADED)
+	// bestclient
+	if(pSkinContainer == nullptr ||
+		pSkinContainer->IsSuppressedForGame() ||
+		pSkinContainer->m_State != CSkinContainer::EState::LOADED)
 	{
 		return nullptr;
 	}
+	// bestclient
 	return pSkinContainer->m_pSkin.get();
+}
+
+void CSkins::AddFavorite(const char *pName)
+{
+	if(!CSkin::IsValidName(pName))
+	{
+		log_error("skins", "Favorite skin name '%s' is not valid", pName);
+		log_error("skins", "%s", CSkin::m_aSkinNameRestrictions);
+		return;
+	}
+
+	const auto &[_, Inserted] = m_Favorites.emplace(pName);
+	if(Inserted)
+	{
+		m_SkinList.ForceRefresh();
+	}
+}
+
+void CSkins::RemoveFavorite(const char *pName)
+{
+	const auto FavoriteIt = m_Favorites.find(pName);
+	if(FavoriteIt != m_Favorites.end())
+	{
+		m_Favorites.erase(FavoriteIt);
+		m_SkinList.ForceRefresh();
+	}
+}
+
+bool CSkins::IsFavorite(const char *pName) const
+{
+	return m_Favorites.contains(pName);
+}
+
+void CSkins::RandomizeSkin(int Dummy)
+{
+	static const float s_aSchemes[] = {1.0f / 2.0f, 1.0f / 3.0f, 1.0f / -3.0f, 1.0f / 12.0f, 1.0f / -12.0f}; // complementary, triadic, analogous
+	const bool UseCustomColor = Dummy ? g_Config.m_ClDummyUseCustomColor : g_Config.m_ClPlayerUseCustomColor;
+	if(UseCustomColor)
+	{
+		float GoalSat = random_float(0.3f, 1.0f);
+		float MaxBodyLht = 1.0f - GoalSat * GoalSat; // max allowed lightness before we start losing saturation
+
+		ColorHSLA Body;
+		Body.h = random_float();
+		Body.l = random_float(0.0f, MaxBodyLht);
+		Body.s = std::clamp(GoalSat * GoalSat / (1.0f - Body.l), 0.0f, 1.0f);
+
+		ColorHSLA Feet;
+		Feet.h = std::fmod(Body.h + s_aSchemes[rand() % std::size(s_aSchemes)], 1.0f);
+		Feet.l = random_float();
+		Feet.s = std::clamp(GoalSat * GoalSat / (1.0f - Feet.l), 0.0f, 1.0f);
+
+		unsigned *pColorBody = Dummy ? &g_Config.m_ClDummyColorBody : &g_Config.m_ClPlayerColorBody;
+		unsigned *pColorFeet = Dummy ? &g_Config.m_ClDummyColorFeet : &g_Config.m_ClPlayerColorFeet;
+
+		*pColorBody = Body.Pack(false);
+		*pColorFeet = Feet.Pack(false);
+	}
+
+	std::vector<const CSkinContainer *> vpConsideredSkins;
+	for(const auto &[_, pSkinContainer] : m_Skins)
+	{
+		if(pSkinContainer->m_CacheOnly ||
+			(g_Config.m_ClVanillaSkinsOnly && !pSkinContainer->m_Vanilla) ||
+			pSkinContainer->m_State == CSkinContainer::EState::ERROR ||
+			pSkinContainer->m_State == CSkinContainer::EState::NOT_FOUND ||
+			pSkinContainer->IsSpecial())
+		{
+			continue;
+		}
+		vpConsideredSkins.push_back(pSkinContainer.get());
+	}
+	const char *pRandomSkin;
+	if(vpConsideredSkins.empty())
+	{
+		pRandomSkin = "default";
+	}
+	else
+	{
+		pRandomSkin = vpConsideredSkins[rand() % vpConsideredSkins.size()]->Name();
+	}
+
+	char *pSkinName = Dummy ? g_Config.m_ClDummySkin : g_Config.m_ClPlayerSkin;
+	const size_t SkinNameSize = Dummy ? sizeof(g_Config.m_ClDummySkin) : sizeof(g_Config.m_ClPlayerSkin);
+	str_copy(pSkinName, pRandomSkin, SkinNameSize);
+	m_SkinList.ForceRefresh();
 }
 
 const char *CSkins::SkinPrefix() const
@@ -752,7 +1122,7 @@ const char *CSkins::SkinPrefix() const
 void CSkins::CSkinLoadJob::Run()
 {
 	char aPath[IO_MAX_PATH_LENGTH];
-	str_format(aPath, sizeof(aPath), "%s/%s.png", m_pDirectory, m_aName);
+	str_format(aPath, sizeof(aPath), "%s/%s.png", m_Cached ? "downloadedskins" : "skins", m_aName);
 	if(m_pSkins->Graphics()->LoadPng(m_Data.m_Info, aPath, m_StorageType))
 	{
 		if(State() == IJob::STATE_ABORTED)
@@ -764,5 +1134,176 @@ void CSkins::CSkinLoadJob::Run()
 	else
 	{
 		log_error("skins", "Failed to load PNG of skin '%s' from '%s'", m_aName, aPath);
+	}
+}
+
+CSkins::CSkinDownloadJob::CSkinDownloadJob(CSkins *pSkins, const char *pName) :
+	CAbstractSkinLoadJob(pSkins, pName)
+{
+}
+
+bool CSkins::CSkinDownloadJob::Abort()
+{
+	if(!CAbstractSkinLoadJob::Abort())
+	{
+		return false;
+	}
+
+	const CLockScope LockScope(m_Lock);
+	if(m_pGetRequest)
+	{
+		m_pGetRequest->Abort();
+		m_pGetRequest = nullptr;
+	}
+	return true;
+}
+
+void CSkins::CSkinDownloadJob::Run()
+{
+	const char *pBaseUrl = g_Config.m_ClDownloadCommunitySkins != 0 ? g_Config.m_ClSkinCommunityDownloadUrl : g_Config.m_ClSkinDownloadUrl;
+
+	char aEscapedName[256];
+	EscapeUrl(aEscapedName, m_aName);
+
+	char aUrl[IO_MAX_PATH_LENGTH];
+	str_format(aUrl, sizeof(aUrl), "%s%s.png", pBaseUrl, aEscapedName);
+
+	char aPathReal[IO_MAX_PATH_LENGTH];
+	str_format(aPathReal, sizeof(aPathReal), "downloadedskins/%s.png", m_aName);
+
+	const CTimeout Timeout{10000, 0, 8192, 10};
+	const size_t MaxResponseSize = 10 * 1024 * 1024; // 10 MiB
+
+	std::shared_ptr<IHttpRequest> pGet = HttpGetBoth(aUrl, m_pSkins->Storage(), aPathReal, IStorage::TYPE_SAVE);
+	pGet->Timeout(Timeout);
+	pGet->MaxResponseSize(MaxResponseSize);
+	pGet->ValidateBeforeOverwrite(true);
+	pGet->LogProgress(HTTPLOG::NONE);
+	pGet->FailOnErrorStatus(false);
+	{
+		const CLockScope LockScope(m_Lock);
+		m_pGetRequest = pGet;
+	}
+	m_pSkins->Http()->Run(pGet);
+
+	// Load existing file while waiting for the HTTP request
+	{
+		void *pPngData;
+		unsigned PngSize;
+		if(m_pSkins->Storage()->ReadFile(aPathReal, IStorage::TYPE_SAVE, &pPngData, &PngSize))
+		{
+			if(m_pSkins->Graphics()->LoadPng(m_Data.m_Info, static_cast<uint8_t *>(pPngData), PngSize, aPathReal))
+			{
+				if(State() == IJob::STATE_ABORTED)
+				{
+					return;
+				}
+				m_pSkins->LoadSkinData(m_aName, m_Data);
+			}
+			free(pPngData);
+		}
+	}
+
+	pGet->Wait();
+	{
+		const CLockScope LockScope(m_Lock);
+		m_pGetRequest = nullptr;
+	}
+	if(pGet->State() != EHttpState::DONE || State() == IJob::STATE_ABORTED || pGet->StatusCode() >= 400)
+	{
+		m_NotFound = pGet->State() == EHttpState::DONE && pGet->StatusCode() == 404; // 404 Not Found
+		return;
+	}
+	if(pGet->StatusCode() == 304) // 304 Not Modified
+	{
+		bool Success = m_Data.m_Info.m_pData != nullptr;
+		pGet->OnValidation(Success);
+		if(Success)
+		{
+			return; // Local skin is up-to-date and was loaded successfully
+		}
+
+		log_error("skins", "Failed to load PNG of existing downloaded skin '%s' from '%s', downloading it again", m_aName, aPathReal);
+		pGet = HttpGetBoth(aUrl, m_pSkins->Storage(), aPathReal, IStorage::TYPE_SAVE);
+		pGet->Timeout(Timeout);
+		pGet->MaxResponseSize(MaxResponseSize);
+		pGet->ValidateBeforeOverwrite(true);
+		pGet->SkipByFileTime(false);
+		pGet->LogProgress(HTTPLOG::NONE);
+		pGet->FailOnErrorStatus(false);
+		{
+			const CLockScope LockScope(m_Lock);
+			m_pGetRequest = pGet;
+		}
+		m_pSkins->Http()->Run(pGet);
+		pGet->Wait();
+		{
+			const CLockScope LockScope(m_Lock);
+			m_pGetRequest = nullptr;
+		}
+		if(pGet->State() != EHttpState::DONE || State() == IJob::STATE_ABORTED || pGet->StatusCode() >= 400)
+		{
+			m_NotFound = pGet->State() == EHttpState::DONE && pGet->StatusCode() == 404; // 404 Not Found
+			return;
+		}
+	}
+
+	unsigned char *pResult;
+	size_t ResultSize;
+	pGet->Result(&pResult, &ResultSize);
+
+	m_Data.m_Info.Free();
+	m_Data.m_InfoGrayscale.Free();
+	const bool Success = m_pSkins->Graphics()->LoadPng(m_Data.m_Info, pResult, ResultSize, aUrl);
+	if(Success)
+	{
+		if(State() == IJob::STATE_ABORTED)
+		{
+			return;
+		}
+		m_pSkins->LoadSkinData(m_aName, m_Data);
+	}
+	else
+	{
+		log_error("skins", "Failed to load PNG of skin '%s' downloaded from '%s' (size %" PRIzu ")", m_aName, aUrl, ResultSize);
+	}
+	pGet->OnValidation(Success);
+}
+
+void CSkins::ConAddFavoriteSkin(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CSkins *>(pUserData);
+	pSelf->AddFavorite(pResult->GetString(0));
+}
+
+void CSkins::ConRemFavoriteSkin(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CSkins *>(pUserData);
+	pSelf->RemoveFavorite(pResult->GetString(0));
+}
+
+void CSkins::ConfigSaveCallback(IConfigManager *pConfigManager, void *pUserData)
+{
+	auto *pSelf = static_cast<CSkins *>(pUserData);
+	pSelf->OnConfigSave(pConfigManager);
+}
+
+void CSkins::OnConfigSave(IConfigManager *pConfigManager)
+{
+	for(const auto &Favorite : m_Favorites)
+	{
+		char aBuffer[32 + MAX_SKIN_LENGTH];
+		str_format(aBuffer, sizeof(aBuffer), "add_favorite_skin \"%s\"", Favorite.c_str());
+		pConfigManager->WriteLine(aBuffer);
+	}
+}
+
+void CSkins::ConchainRefreshSkinList(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData)
+{
+	CSkins *pThis = static_cast<CSkins *>(pUserData);
+	pfnCallback(pResult, pCallbackUserData);
+	if(pResult->NumArguments())
+	{
+		pThis->m_SkinList.ForceRefresh();
 	}
 }

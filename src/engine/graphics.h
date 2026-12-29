@@ -10,6 +10,7 @@
 #include <base/color.h>
 #include <base/vmath.h>
 
+#include <cmath> // bestclient
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -236,18 +237,49 @@ public:
 	vec2 m_BottomRight;
 };
 
+// bestclient
+struct SScreenRotation
+{
+	float m_Cos = 1.0f;
+	float m_SinOverAspect = 0.0f;
+	float m_SinTimesAspect = 0.0f;
+
+	bool Active() const { return m_SinOverAspect != 0.0f; }
+	bool operator==(const SScreenRotation &) const = default;
+
+	vec2 Apply(vec2 Position) const
+	{
+		return {m_Cos * Position.x - m_SinOverAspect * Position.y, m_SinTimesAspect * Position.x + m_Cos * Position.y};
+	}
+
+	vec2 BoundsHalfExtents(vec2 HalfExtents) const
+	{
+		return {
+			std::abs(m_Cos) * HalfExtents.x + std::abs(m_SinOverAspect) * HalfExtents.y,
+			std::abs(m_SinTimesAspect) * HalfExtents.x + std::abs(m_Cos) * HalfExtents.y,
+		};
+	}
+};
+// bestclient
+
 class IGraphics : public IInterface
 {
 	MACRO_INTERFACE("graphics")
 protected:
 	int m_ScreenWidth;
 	int m_ScreenHeight;
+	int m_ExportWidth = 0;
+	int m_ExportHeight = 0;
 	int m_ViewportX = 0;
 	int m_DrawableWidth;
 	int m_DrawableHeight;
 	int m_ScreenRefreshRate;
 	float m_ScreenHiDPIScale;
 	ivec2 m_DesktopSize;
+	// bestclient
+	float m_ScreenAspectOverride = 0.0f;
+	bool m_ScreenAspectOverrideEnabled = true;
+	// bestclient
 
 public:
 	enum
@@ -255,6 +287,7 @@ public:
 		TEXLOAD_TO_3D_TEXTURE = 1 << 0,
 		TEXLOAD_TO_2D_ARRAY_TEXTURE = 1 << 1,
 		TEXLOAD_NO_2D_TEXTURE = 1 << 2,
+		TEXLOAD_NO_MIPMAPS = 1 << 3, // bestclient
 	};
 
 	class CTextureHandle
@@ -274,10 +307,17 @@ public:
 		void Invalidate() { m_Id = -1; }
 	};
 
-	int ScreenWidth() const { return m_ScreenWidth; }
-	int ScreenHeight() const { return m_ScreenHeight; }
-	vec2 ScreenSize() const { return vec2(m_ScreenWidth, m_ScreenHeight); }
-	float ScreenAspect() const { return (float)ScreenWidth() / (float)ScreenHeight(); }
+	void SetExportSize(int Width, int Height)
+	{
+		m_ExportWidth = Width;
+		m_ExportHeight = Height;
+	}
+	int ScreenWidth() const { return m_ExportWidth ? m_ExportWidth : m_ScreenWidth; }
+	int ScreenHeight() const { return m_ExportHeight ? m_ExportHeight : m_ScreenHeight; }
+	vec2 ScreenSize() const { return vec2(ScreenWidth(), ScreenHeight()); }
+	// bestclient
+	float ScreenAspect() const { return m_ScreenAspectOverrideEnabled && m_ScreenAspectOverride > 0.0f ? m_ScreenAspectOverride : (float)ScreenWidth() / (float)ScreenHeight(); }
+	// bestclient
 	float ScreenHiDPIScale() const { return m_ScreenHiDPIScale; }
 	int WindowWidth() const { return m_ScreenWidth / m_ScreenHiDPIScale; }
 	int WindowHeight() const { return m_ScreenHeight / m_ScreenHiDPIScale; }
@@ -319,6 +359,15 @@ public:
 	virtual void WindowDestroyNtf(uint32_t WindowId) = 0;
 	virtual void WindowCreateNtf(uint32_t WindowId) = 0;
 
+	enum class ELayerPass
+	{
+		BEGIN_FRAME,
+		BEGIN_MAP,
+		BEGIN_TEE,
+		END_TEE,
+		FINISH_FRAME,
+	};
+	virtual void LayerPass(ELayerPass Pass, struct CLayerFrame *pFrame) {}
 	// ForceClearNow forces the backend to trigger a clear, even at performance cost, else it might be delayed by one frame
 	virtual void Clear(float r, float g, float b, bool ForceClearNow = false) = 0;
 
@@ -326,6 +375,7 @@ public:
 	virtual void ClipDisable() = 0;
 
 	virtual void MapScreen(const CScreenRect &ScreenRect) = 0;
+	virtual void SetScreenRotation(const SScreenRotation &Rotation) = 0; // bestclient
 
 	// helper functions
 	void CalcScreenParams(float Aspect, float Zoom, float *pWidth, float *pHeight) const;
@@ -335,6 +385,7 @@ public:
 	void MapScreenToSize(float Width, float Height);
 
 	virtual CScreenRect GetScreen() const = 0;
+	virtual CScreenRect GetScreenBounds() const = 0; // bestclient
 
 	// TODO: These should perhaps not be virtuals
 	virtual void BlendNone() = 0;
@@ -367,6 +418,7 @@ public:
 	virtual bool LoadTextTextures(size_t Width, size_t Height, CTextureHandle &TextTexture, CTextureHandle &TextOutlineTexture, uint8_t *pTextData, uint8_t *pTextOutlineData) = 0;
 	virtual bool UnloadTextTextures(CTextureHandle &TextTexture, CTextureHandle &TextOutlineTexture) = 0;
 	virtual bool UpdateTextTexture(CTextureHandle TextureId, int x, int y, size_t Width, size_t Height, uint8_t *pData, bool IsMovedPointer) = 0;
+	virtual bool UpdateTextureRaw(CTextureHandle TextureId, int x, int y, size_t Width, size_t Height, uint8_t *pData, bool IsMovedPointer) = 0;
 
 	virtual CTextureHandle LoadSpriteTexture(const CImageInfo &FromImageInfo, const std::optional<CImageInfo> &FallbackImageInfo, const struct CDataSprite *pSprite) = 0;
 
@@ -672,6 +724,15 @@ protected:
 		Tex.m_Id = Index;
 		return Tex;
 	}
+
+public:
+	// TClient
+	virtual void SetForcedAspect(bool Force, bool ApplyCustomAspect = true) = 0;
+	// bestclient
+	virtual void SetScreenAspectOverrideEnabled(bool Enabled) = 0;
+	virtual void PushPreviewViewport(int X, int Y, int W, int H) = 0;
+	virtual void PopPreviewViewport() = 0;
+	// bestclient
 };
 
 class IEngineGraphics : public IGraphics

@@ -15,32 +15,76 @@
 #include <game/client/ui_scrollregion.h>
 #include <game/localization.h>
 
-void CMenus::RenderLanguageSelection(CUIRect MainView)
+void CMenus::RenderLanguageSettings(CUIRect MainView)
 {
-	static int s_SelectedLanguage = -2; // -2 = unloaded, -1 = unset
-	static CListBox s_ListBox;
+	const float CreditsFontSize = 14.0f;
+	const float CreditsMargin = 10.0f;
 
-	if(s_SelectedLanguage == -2)
+	CUIRect List, CreditsScroll;
+	MainView.HSplitBottom(4.0f * CreditsFontSize + 2.0f * CreditsMargin, &List, &CreditsScroll);
+	List.HSplitBottom(5.0f, &List, nullptr);
+
+	RenderLanguageSelection(List);
+
+	CreditsScroll.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), IGraphics::CORNER_ALL, 5.0f);
+
+	static CScrollRegion s_CreditsScrollRegion;
+	CScrollRegionParams ScrollParams;
+	ScrollParams.m_ScrollUnit = CreditsFontSize;
+	s_CreditsScrollRegion.Begin(&CreditsScroll, &ScrollParams);
+
+	CTextCursor Cursor;
+	Cursor.m_FontSize = CreditsFontSize;
+	Cursor.m_LineWidth = CreditsScroll.w - 2.0f * CreditsMargin;
+
+	const unsigned OldRenderFlags = TextRender()->GetRenderFlags();
+	TextRender()->SetRenderFlags(OldRenderFlags | TEXT_RENDER_FLAG_ONE_TIME_USE);
+	STextContainerIndex CreditsTextContainer;
+	TextRender()->CreateTextContainer(CreditsTextContainer, &Cursor, Localize("English translation by the DDNet Team", "Translation credits: Add your own name here when you update translations"));
+	TextRender()->SetRenderFlags(OldRenderFlags);
+	if(CreditsTextContainer.Valid())
 	{
-		s_SelectedLanguage = -1;
-		for(size_t i = 0; i < g_Localization.Languages().size(); i++)
+		CUIRect CreditsLabel;
+		CreditsScroll.HSplitTop(TextRender()->GetBoundingBoxTextContainer(CreditsTextContainer).m_H + 2.0f * CreditsMargin, &CreditsLabel, &CreditsScroll);
+		s_CreditsScrollRegion.AddRect(CreditsLabel);
+		CreditsLabel.Margin(CreditsMargin, &CreditsLabel);
+		TextRender()->RenderTextContainer(CreditsTextContainer, TextRender()->DefaultTextColor(), TextRender()->DefaultTextOutlineColor(), CreditsLabel.x, CreditsLabel.y);
+		TextRender()->DeleteTextContainer(CreditsTextContainer);
+	}
+
+	s_CreditsScrollRegion.End();
+}
+
+bool CMenus::RenderLanguageSelection(CUIRect MainView)
+{
+	static CListBox s_ListBox;
+	static int s_PreviousSelectedLanguage = -2; // bestclient
+	const auto &vLanguages = g_Localization.Languages(); // bestclient
+
+	int SelectedLanguage = -1; // bestclient
+	for(size_t i = 0; i < vLanguages.size(); i++)
+	{
+		if(str_comp(vLanguages[i].m_Filename.c_str(), g_Config.m_ClLanguagefile) == 0)
 		{
-			if(str_comp(g_Localization.Languages()[i].m_Filename.c_str(), g_Config.m_ClLanguagefile) == 0)
-			{
-				s_SelectedLanguage = i;
-				s_ListBox.ScrollToSelected();
-				break;
-			}
+			SelectedLanguage = (int)i;
+			break; // bestclient
 		}
 	}
 
-	const int OldSelected = s_SelectedLanguage;
-
-	s_ListBox.DoStart(24.0f, g_Localization.Languages().size(), 1, 3, s_SelectedLanguage, &MainView);
-
-	for(const auto &Language : g_Localization.Languages())
+	if(s_PreviousSelectedLanguage != SelectedLanguage) // bestclient
 	{
-		const CListboxItem Item = s_ListBox.DoNextItem(&Language.m_Name, s_SelectedLanguage != -1 && !str_comp(g_Localization.Languages()[s_SelectedLanguage].m_Name.c_str(), Language.m_Name.c_str()));
+		s_ListBox.ScrollToSelected();
+		s_PreviousSelectedLanguage = SelectedLanguage;
+	}
+
+	const int OldSelected = SelectedLanguage; // bestclient
+	s_ListBox.DoStart(24.0f, vLanguages.size(), 1, 3, SelectedLanguage, &MainView); // bestclient
+
+	for(size_t i = 0; i < vLanguages.size(); i++) // bestclient
+	{
+		const auto &Language = vLanguages[i];
+		const bool IsSelected = SelectedLanguage == (int)i; // bestclient
+		const CListboxItem Item = s_ListBox.DoNextItem(&Language.m_Name, IsSelected);
 		if(!Item.m_Visible)
 			continue;
 
@@ -53,11 +97,13 @@ void CMenus::RenderLanguageSelection(CUIRect MainView)
 		Ui()->DoLabel(&Label, Language.m_Name.c_str(), 16.0f, TEXTALIGN_ML);
 	}
 
-	s_SelectedLanguage = s_ListBox.DoEnd();
+	const int NewSelectedLanguage = s_ListBox.DoEnd(); // bestclient
 
-	if(s_SelectedLanguage >= 0 && OldSelected != s_SelectedLanguage)
+	if(NewSelectedLanguage >= 0 && NewSelectedLanguage < (int)vLanguages.size() && OldSelected != NewSelectedLanguage)
 	{
-		str_copy(g_Config.m_ClLanguagefile, g_Localization.Languages()[s_SelectedLanguage].m_Filename.c_str());
+		str_copy(g_Config.m_ClLanguagefile, vLanguages[NewSelectedLanguage].m_Filename.c_str());
 		GameClient()->OnLanguageChange();
-	}
+	} // bestclient
+
+	return s_ListBox.WasItemActivated();
 }

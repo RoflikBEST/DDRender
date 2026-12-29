@@ -9,8 +9,6 @@
 #include <game/gamecore.h>
 #include <game/race_state.h>
 
-#include <bitset>
-
 enum
 {
 	FAKETUNE_FREEZE = 1 << 0,
@@ -80,6 +78,12 @@ public:
 	vec2 m_PrevPos;
 	vec2 m_PrevPrevPos;
 	int m_TeleCheckpoint;
+	// bestclient
+	int m_PracticePainEnd = -1;
+	bool m_TeleGunTeleport = false;
+	bool m_IsBlueTeleGunTeleport = false;
+	vec2 m_TeleGunPos{};
+	// bestclient
 
 	int m_TileIndex;
 	int m_TileFIndex;
@@ -136,6 +140,11 @@ public:
 	bool GrenadeHitDisabled() const { return m_Core.m_GrenadeHitDisabled; }
 
 	bool IsSuper() const { return m_Core.m_Super; }
+	int m_FreezeAccumulation;
+	int m_AliveAccumulation;
+
+	// TClient
+	CNetObj_PlayerInput *LatestInput() { return &m_LatestInput; }
 
 	// antiping
 	void AntiPingInterference(int ClientId, bool DisallowReset = false, bool HasToBeUnfrozen = false);
@@ -143,7 +152,8 @@ public:
 
 private:
 	// weapon info
-	std::bitset<MAX_CLIENTS> m_NinjaHitClients;
+	int m_aHitObjects[MAX_CLIENTS];
+	int m_NumObjectsHit;
 
 	int m_LastWeapon;
 	int m_QueuedWeapon;

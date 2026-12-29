@@ -7,6 +7,7 @@
 
 #include <engine/client.h>
 #include <engine/shared/demo.h>
+#include <engine/shared/network.h>
 #include <engine/shared/snapshot.h>
 #include <engine/storage.h>
 
@@ -151,8 +152,9 @@ public:
 
 		int Msg;
 		bool Sys;
+		CUuid Uuid;
 
-		int Result = UnpackMessageId(&Msg, &Sys, &Unpacker, &Packer);
+		int Result = UnpackMessageId(&Msg, &Sys, &Uuid, &Unpacker, &Packer);
 		if(Result == UNPACKMESSAGE_ERROR)
 			return;
 
@@ -222,6 +224,7 @@ static int ExtractDemoChat(const char *pDemoFilePath, CSnapshotDelta *pSnapshotD
 	DemoPlayer.SetListener(&Listener);
 
 	const CDemoPlayer::CPlaybackInfo *pInfo = DemoPlayer.Info();
+	CNetBase::Init();
 	DemoPlayer.Play();
 
 	while(DemoPlayer.IsPlaying())

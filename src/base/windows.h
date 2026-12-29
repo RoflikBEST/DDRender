@@ -174,6 +174,7 @@ bool windows_shell_unregister_application(const char *executable, bool *updated)
  * @remark This is a potentially expensive operation, so it should only be called when necessary.
  */
 void windows_shell_update();
+void windows_pick_directory(const char *pCurrent, char *pOutput, int Size);
 
 #endif
 

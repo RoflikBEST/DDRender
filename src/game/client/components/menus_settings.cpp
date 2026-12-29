@@ -2,320 +2,476 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "menus.h"
 
+#include <base/dbg.h>
+#include <base/math.h>
 #include <base/str.h>
 
-#include <engine/client.h>
 #include <engine/graphics.h>
-#include <engine/shared/localization.h>
+#include <engine/shared/config.h>
+// bestclient
+#include <engine/updater.h>
 
+#include <SDL.h>
+// bestclient
+
+#include <game/client/bc_menu_badges.h> // bestclient
+#include <game/client/components/menu_background.h>
 #include <game/client/gameclient.h>
-#include <game/client/skin.h>
-#include <game/client/ui_listbox.h>
-#include <game/client/ui_scrollregion.h>
+#include <game/client/ui.h>
+#include <game/client/ui_listbox.h> // bestclient
+// bestclient
+#include <game/client/components/bestclient/settings_search.h>
+#include <game/client/components/bestclient/ui_theme/settings_nav.h>
+#include <game/client/components/bestclient/ui_theme/style.h>
+// bestclient
 #include <game/localization.h>
 
-#include <algorithm>
-#include <array>
-#include <map>
-
-void CMenus::RenderSettings(CUIRect MainView)
+void CMenus::SetNeedSendInfo()
 {
-	enum
-	{
-		GENERAL,
-		GRAPHICS,
-		SOUND,
-		CONTROLS,
-		LANGUAGE,
-#if defined(CONF_VIDEORECORDER)
-		EXPORT,
-#endif
-		NUM_TABS
-	};
-	static int s_ActiveTab = GENERAL;
-	static CButtonContainer s_aTabs[NUM_TABS], s_BackButton;
-	const char *apTabs[] = {
-		Localize("General"),
-		Localize("Graphics"),
-		Localize("Sound"),
-		Localize("Controls"),
-		Localize("Language"),
-#if defined(CONF_VIDEORECORDER)
-		Localize("Export"),
-#endif
-	};
-
-	CUIRect TabBar, BackPanel, Back;
-	MainView.VSplitRight(std::clamp(MainView.w * 0.22f, 80.0f, 120.0f), &MainView, &TabBar);
-	MainView.Draw(ms_ColorTabbarActive, IGraphics::CORNER_B, 10.0f);
-	MainView.Margin(10.0f, &MainView);
-
-	TabBar.HSplitTop(50.0f, &BackPanel, &TabBar);
-	BackPanel.Draw(ms_ColorTabbarActive, IGraphics::CORNER_BR, 10.0f);
-	BackPanel.Margin(10.0f, &Back);
-	if(DoButton_Menu(&s_BackButton, Localize("Back"), 0, &Back, 0.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f)))
-	{
-		GameClient()->m_KeyBinder.AbortPendingKey();
-		SetMenuPage(PAGE_HOME);
-		return;
-	}
-
-	for(int i = 0; i < NUM_TABS; ++i)
-	{
-		CUIRect Tab, Label;
-		TabBar.HSplitTop(10.0f, nullptr, &TabBar);
-		TabBar.HSplitTop(26.0f, &Tab, &TabBar);
-		Tab.Draw(i == s_ActiveTab ? ms_ColorTabbarActive : ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f * Ui()->ButtonColorMul(&s_aTabs[i])), IGraphics::CORNER_R, 10.0f);
-		Tab.VMargin(4.0f, &Label);
-		Ui()->DoLabel(&Label, apTabs[i], 14.0f, TEXTALIGN_MC, {.m_MaxWidth = Label.w});
-		if(Ui()->DoButtonLogic(&s_aTabs[i], s_ActiveTab == i, &Tab, BUTTONFLAG_LEFT) && s_ActiveTab != i)
-		{
-			GameClient()->m_KeyBinder.AbortPendingKey();
-			s_ActiveTab = i;
-		}
-	}
-
-	if(m_NeedRestartGraphics || m_NeedRestartSound)
-	{
-		CUIRect Notice, RestartButton;
-		MainView.HSplitBottom(24.0f, &MainView, &Notice);
-		MainView.HSplitBottom(6.0f, &MainView, nullptr);
-		Notice.VSplitRight(100.0f, &Notice, &RestartButton);
-		Notice.VSplitRight(10.0f, &Notice, nullptr);
-		Ui()->DoLabel(&Notice, Localize("Restart to apply your changes."), 14.0f, TEXTALIGN_ML, {.m_MaxWidth = Notice.w});
-		static CButtonContainer s_RestartButton;
-		if(DoButton_Menu(&s_RestartButton, Localize("Restart"), 0, &RestartButton))
-			Client()->Restart();
-	}
-
-	const auto CheckBox = [&](CUIRect &Options, const char *pLabel, int &Value) {
-		DoButton_CheckBoxAutoVMarginAndSet(&Value, pLabel, &Value, &Options, 20.0f);
-	};
-
-	CUIRect Options = MainView;
-	switch(s_ActiveTab)
-	{
-	case GENERAL:
-	{
-		CUIRect Theme;
-		if(MainView.w >= 700.0f)
-			MainView.VSplitMid(&Options, &Theme, 16.0f);
-		else
-			MainView.HSplitTop(160.0f, &Options, &Theme);
-		CheckBox(Options, Localize("Keyboard shortcuts in demo player"), g_Config.m_ClDemoKeyboardShortcuts);
-		CheckBox(Options, Localize("Show pause/play indicator on change"), g_Config.m_ClDemoShowPause);
-		CheckBox(Options, Localize("Show speed meter on change"), g_Config.m_ClDemoShowSpeed);
-		CheckBox(Options, Localize("Click to switch between following a player and free camera"), g_Config.m_ClSpectatorMouseclicks);
-		CheckBox(Options, Localize("Limit max zoom level"), g_Config.m_ClLimitMaxZoomLevel);
-
-		CUIRect Row;
-		Options.HSplitTop(24.0f, &Row, &Options);
-		Ui()->DoScrollbarOption(&g_Config.m_ClDefaultZoom, &g_Config.m_ClDefaultZoom, &Row, Localize("Default zoom"), 0, 20);
-		Options.HSplitTop(24.0f, &Row, &Options);
-		Ui()->DoScrollbarOption(&g_Config.m_ClSmoothZoomTime, &g_Config.m_ClSmoothZoomTime, &Row, Localize("Smooth zoom"), 0, 5000, &CUi::ms_LinearScrollbarScale, 0u, " ms");
-
-		RenderThemeSelection(Theme);
-		break;
-	}
-	case GRAPHICS:
-	{
-		if(MainView.w >= 600.0f)
-			MainView.VSplitMid(&Options, &MainView, 16.0f);
-		else
-			MainView.HSplitTop(136.0f, &Options, &MainView);
-		CheckBox(Options, Localize("Show ingame HUD"), g_Config.m_ClShowhud);
-		CheckBox(Options, Localize("Show name plates"), g_Config.m_ClNamePlates);
-		CUIRect Chat;
-		Options.HSplitTop(20.0f, &Chat, &Options);
-		if(DoButton_CheckBox(&g_Config.m_ClShowChat, Localize("Show chat"), g_Config.m_ClShowChat != 0, &Chat))
-			g_Config.m_ClShowChat = g_Config.m_ClShowChat == 0 ? 1 : 0;
-
-		if(DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_ClVanillaSkinsOnly, Localize("Vanilla skins only"), &g_Config.m_ClVanillaSkinsOnly, &Options, 20.0f))
-			GameClient()->RefreshSkins(CSkinDescriptor::FLAG_SIX);
-		CheckBox(Options, Localize("Fat skins (DDFat)"), g_Config.m_ClFatSkins);
-
-		CUIRect Overlay;
-		Options.HSplitTop(24.0f, &Overlay, &Options);
-		Ui()->DoScrollbarOption(&g_Config.m_ClOverlayEntities, &g_Config.m_ClOverlayEntities, &Overlay, Localize("Overlay entities"), 0, 100, &CUi::ms_LinearScrollbarScale, 0u, "%");
-		RenderSettingsGraphics(MainView);
-		break;
-	}
-	case SOUND:
-		if(MainView.w >= 600.0f)
-			MainView.VSplitMid(&Options, nullptr, 16.0f);
-		RenderSettingsSound(Options);
-		break;
-	case CONTROLS:
-		RenderSettingsControls(MainView);
-		break;
-	case LANGUAGE:
-		RenderLanguageSelection(MainView);
-		break;
-#if defined(CONF_VIDEORECORDER)
-	case EXPORT:
-		CheckBox(Options, Localize("Show ingame HUD"), g_Config.m_ClVideoShowhud);
-		CheckBox(Options, Localize("Show chat"), g_Config.m_ClVideoShowChat);
-		CheckBox(Options, Localize("Use sounds"), g_Config.m_ClVideoSndEnable);
-		CheckBox(Options, Localize("Pause video rendering when demo playing pause"), g_Config.m_ClVideoPauseWithDemo);
-		break;
-#endif
-	}
+	if(m_Dummy)
+		m_NeedSendDummyinfo = true;
+	else
+		m_NeedSendinfo = true;
 }
 
-void CMenus::RenderSettingsControls(CUIRect MainView)
+CUi::EPopupMenuFunctionResult CMenus::PopupSettingsCountrySelection(void *pContext, CUIRect View, bool Active) // bestclient
 {
-	static const struct
-	{
-		const char *m_pLabel;
-		const char *m_pCommand;
-	} s_aActions[] = {
-		{Localizable("Console"), "toggle_local_console"},
-		{Localizable("Scoreboard"), "+scoreboard"},
-		{Localizable("Statboard"), "+statboard"},
-		{Localizable("Screenshot"), "screenshot"},
-		{Localizable("Show chat"), "+show_chat"},
-		{Localizable("Spectator mode"), "+spectate"},
-		{Localizable("Spectate previous"), "spectate_previous"},
-		{Localizable("Spectate next"), "spectate_next"},
-		{Localizable("Zoom in"), "zoom+"},
-		{Localizable("Zoom out"), "zoom-"},
-		{Localizable("Default zoom"), "zoom"},
-	};
-	static std::map<int, std::array<CButtonContainer, 2>> s_aReaders[std::size(s_aActions)];
-	static CScrollRegion s_ScrollRegion;
-	CScrollRegionParams Params;
-	Params.m_ScrollUnit = 48.0f;
-	s_ScrollRegion.Begin(&MainView, &Params);
-
-	CBinds &Binds = GameClient()->m_Binds;
-	std::array<std::vector<CBindSlot>, std::size(s_aActions)> avSlots;
-	for(int Modifier = 0; Modifier < KeyModifier::COMBINATION_COUNT; ++Modifier)
-	{
-		for(int Key = KEY_UNKNOWN + 1; Key < KEY_LAST; ++Key)
-		{
-			const char *pCommand = Binds.Get(Key, Modifier);
-			if(!*pCommand)
-				continue;
-			for(size_t Action = 0; Action < std::size(s_aActions); ++Action)
-			{
-				if(str_comp(pCommand, s_aActions[Action].m_pCommand) == 0)
-				{
-					avSlots[Action].emplace_back(Key, Modifier);
-					break;
-				}
-			}
-		}
-	}
-
-	const size_t SlotsPerRow = std::clamp(static_cast<int>(MainView.w * 0.73f / 88.0f), 1, 4);
-	for(size_t Action = 0; Action < std::size(s_aActions); ++Action)
-	{
-		const auto &Option = s_aActions[Action];
-		auto &vSlots = avSlots[Action];
-		vSlots.push_back(EMPTY_BIND_SLOT);
-
-		for(size_t First = 0; First < vSlots.size(); First += SlotsPerRow)
-		{
-			CUIRect Row, Label, Readers;
-			MainView.HSplitTop(24.0f, &Row, &MainView);
-			MainView.HSplitTop(4.0f, nullptr, &MainView);
-			if(!s_ScrollRegion.AddRect(Row))
-				continue;
-
-			Row.VSplitLeft(Row.w * 0.27f, &Label, &Readers);
-			if(First == 0)
-				Ui()->DoLabel(&Label, Localize(Option.m_pLabel), 14.0f, TEXTALIGN_ML, {.m_MaxWidth = Label.w - 5.0f});
-
-			const float Width = Readers.w / SlotsPerRow;
-			const size_t End = std::min(First + SlotsPerRow, vSlots.size());
-			for(size_t i = First; i < End; ++i)
-			{
-				CUIRect Reader;
-				Readers.VSplitLeft(Width, &Reader, &Readers);
-				Reader.VSplitRight(4.0f, &Reader, nullptr);
-				const CBindSlot &Slot = vSlots[i];
-				auto &Buttons = s_aReaders[Action][Slot.m_ModifierMask * KEY_LAST + Slot.m_Key];
-				const auto Result = GameClient()->m_KeyBinder.DoKeyReader(&Buttons[0], &Buttons[1], &Reader, Slot, false);
-				if(Result.m_Aborted || Result.m_Bind == Slot)
-					continue;
-				if(Slot != EMPTY_BIND_SLOT)
-					Binds.Bind(Slot.m_Key, "", false, Slot.m_ModifierMask);
-				if(Result.m_Bind != EMPTY_BIND_SLOT)
-					Binds.Bind(Result.m_Bind.m_Key, Option.m_pCommand, false, Result.m_Bind.m_ModifierMask);
-			}
-		}
-	}
-	s_ScrollRegion.End();
-}
-
-void CMenus::RenderThemeSelection(CUIRect MainView)
-{
-	const std::vector<CTheme> &vThemes = GameClient()->m_MenuBackground.GetThemes();
-
-	int SelectedTheme = -1;
-	for(int i = 0; i < (int)vThemes.size(); i++)
-	{
-		if(str_comp(vThemes[i].m_Name.c_str(), g_Config.m_ClMenuMap) == 0)
-		{
-			SelectedTheme = i;
-			break;
-		}
-	}
-	const int OldSelected = SelectedTheme;
+	SPopupSettingsCountrySelectionContext *pPopupContext = static_cast<SPopupSettingsCountrySelectionContext *>(pContext);
+	CMenus *pMenus = pPopupContext->m_pMenus;
 
 	static CListBox s_ListBox;
-	s_ListBox.DoHeader(&MainView, Localize("Theme"), 20.0f);
-	s_ListBox.DoStart(20.0f, vThemes.size(), 1, 3, SelectedTheme);
+	s_ListBox.SetActive(Active);
+	s_ListBox.DoStart(50.0f, pMenus->GameClient()->m_CountryFlags.Num(), 8, 1, -1, &View, false);
 
-	for(int i = 0; i < (int)vThemes.size(); i++)
+	if(pPopupContext->m_New)
 	{
-		const CTheme &Theme = vThemes[i];
-		const CListboxItem Item = s_ListBox.DoNextItem(&Theme.m_Name, i == SelectedTheme);
+		pPopupContext->m_New = false;
+		s_ListBox.ScrollToSelected();
+	}
 
+	for(size_t i = 0; i < pMenus->GameClient()->m_CountryFlags.Num(); ++i)
+	{
+		const CCountryFlags::CCountryFlag &Entry = pMenus->GameClient()->m_CountryFlags.GetByIndex(i);
+		const CListboxItem Item = s_ListBox.DoNextItem(&Entry, Entry.m_CountryCode == pPopupContext->m_Selection);
 		if(!Item.m_Visible)
 			continue;
 
-		CUIRect Icon, Label;
-		Item.m_Rect.VSplitLeft(Item.m_Rect.h * 2.0f, &Icon, &Label);
+		CUIRect FlagRect, Label;
+		Item.m_Rect.Margin(5.0f, &FlagRect);
+		FlagRect.HSplitBottom(12.0f, &FlagRect, &Label);
+		Label.HSplitTop(2.0f, nullptr, &Label);
+		const float OldWidth = FlagRect.w;
+		FlagRect.w = FlagRect.h * 2.0f;
+		FlagRect.x += (OldWidth - FlagRect.w) / 2.0f;
+		pMenus->GameClient()->m_CountryFlags.Render(Entry.m_CountryCode, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), FlagRect.x, FlagRect.y, FlagRect.w, FlagRect.h);
+		pMenus->Ui()->DoLabel(&Label, Entry.m_aCountryCodeString, 10.0f, TEXTALIGN_MC);
+	}
 
-		// draw icon if it exists
-		if(Theme.m_IconTexture.IsValid())
+	const int NewSelected = s_ListBox.DoEnd();
+	if(NewSelected >= 0 && (size_t)NewSelected < pMenus->GameClient()->m_CountryFlags.Num())
+		pPopupContext->m_Selection = pMenus->GameClient()->m_CountryFlags.GetByIndex(NewSelected).m_CountryCode;
+	if(s_ListBox.WasItemSelected() || s_ListBox.WasItemActivated())
+	{
+		if(pPopupContext->m_pCountry != nullptr && NewSelected >= 0 && (size_t)NewSelected < pMenus->GameClient()->m_CountryFlags.Num())
 		{
-			Icon.VMargin(6.0f, &Icon);
-			Icon.HMargin(3.0f, &Icon);
-			Graphics()->TextureSet(Theme.m_IconTexture);
-			Graphics()->QuadsBegin();
-			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-			IGraphics::CQuadItem QuadItem(Icon.x, Icon.y, Icon.w, Icon.h);
-			Graphics()->QuadsDrawTL(&QuadItem, 1);
-			Graphics()->QuadsEnd();
+			*pPopupContext->m_pCountry = pPopupContext->m_Selection;
+			pMenus->SetNeedSendInfo();
+		}
+		return CUi::POPUP_CLOSE_CURRENT;
+	}
+
+	return CUi::POPUP_KEEP_OPEN;
+} // bestclient
+
+void CMenus::RenderSettings(CUIRect MainView)
+{
+	// bestclient
+	if(m_AssetsEditorState.m_Open)
+		SDL_ShowCursor(SDL_DISABLE);
+	if(m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide >= 0 && !Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+		m_AssetsEditorState.m_ExploreSide = -1;
+	if(m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide < 0 && g_Config.m_UiSettingsPage == SETTINGS_ASSETS)
+	{
+		RenderAssetsEditorScreen(*Ui()->Screen());
+		return;
+	}
+	// bestclient
+
+	// render background
+	CUIRect Button, TabBar, RestartBar;
+	// bestclient
+	const float TabBarWidth = 120.0f;
+	const bool NavOnLeft = BestClientUiTheme::IsSettingsNavOnLeft();
+	if(NavOnLeft)
+		MainView.VSplitLeft(TabBarWidth, &TabBar, &MainView);
+	else
+		MainView.VSplitRight(TabBarWidth, &MainView, &TabBar);
+	BestClientUiTheme::DrawUiMainPanel(&MainView, ms_ColorTabbarActive, false, IGraphics::CORNER_B, 10.0f);
+	// bestclient
+	MainView.Margin(20.0f, &MainView);
+
+	const bool NeedRestart = m_NeedRestartGraphics || m_NeedRestartSound || m_NeedRestartUpdate; // bestclient
+	if(NeedRestart)
+	{
+		MainView.HSplitBottom(20.0f, &MainView, &RestartBar);
+		MainView.HSplitBottom(10.0f, &MainView, nullptr);
+	}
+
+	if(g_Config.m_UiSettingsPage == SETTINGS_LANGUAGE || g_Config.m_UiSettingsPage == SETTINGS_PLAYER) // bestclient
+		g_Config.m_UiSettingsPage = g_Config.m_UiSettingsPage == SETTINGS_LANGUAGE ? SETTINGS_GENERAL : SETTINGS_TEE; // bestclient
+
+	TabBar.HSplitTop(50.0f, &Button, &TabBar);
+	// bestclient
+	BestClientUiTheme::DrawUiMainPanel(&Button, ms_ColorTabbarActive, false, NavOnLeft ? IGraphics::CORNER_BL : IGraphics::CORNER_BR, 10.0f);
+	const bool ExploreLockCorner = m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide >= 0;
+	if(!ExploreLockCorner)
+	{
+		BestClientSettingsSearch::Update(Client()->RenderFrameTime());
+		BestClientSettingsSearch::RenderCornerButton(this, Ui(), GameClient(), Input(), Button);
+	}
+	// bestclient
+
+	// bestclient
+	if(BestClientUiTheme::IsNewTabOption())
+	{
+		RenderSettingsNavNewStyle(TabBar);
+	}
+	else
+	{
+		// bestclient
+		const char *apTabs[SETTINGS_LENGTH] = {
+			Localize("Language"),
+			Localize("General"),
+			Localize("Player"),
+			Client()->IsSixup() ? "Tee 0.7" : Localize("Tee"),
+			Localize("Appearance"),
+			Localize("Controls"),
+			Localize("Graphics"),
+			Localize("Sound"),
+			Localize("DDNet"),
+			Localize("Assets"),
+			TCLocalize("TClient"), // TClient
+			Localize("BestClient"), // bestclient
+			Localize("Profiles"), // TClient
+			Localize("Configs"), // TClient
+			Localize("Credits"), // bestclient
+			BcLocalize("Training")};
+		const float TabHeight = std::min(36.0f, (TabBar.h - 14.0f) / (SETTINGS_LENGTH - 2)); // bestclient
+		static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
+		const int TabCorners = NavOnLeft ? IGraphics::CORNER_L : IGraphics::CORNER_R;
+
+		for(int i = 0; i < SETTINGS_LENGTH; i++)
+		{
+			if(i == SETTINGS_LANGUAGE || i == SETTINGS_PLAYER) // bestclient
+				continue; // bestclient
+			// bestclient
+			TabBar.HSplitTop(TabHeight * 0.25f, nullptr, &TabBar);
+			TabBar.HSplitTop(TabHeight * 0.75f, &Button, &TabBar);
+			const bool ExploreLock = m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide >= 0;
+			const bool AssetsTab = i == SETTINGS_ASSETS;
+			if(DoButton_MenuTab(&s_aTabButtons[i], apTabs[i], g_Config.m_UiSettingsPage == i, &Button, TabCorners, &m_aAnimatorsSettingsTab[i], nullptr, nullptr, nullptr, 10.0f, nullptr, true, IGraphics::CORNER_NONE, -1.0f, ExploreLock && !AssetsTab ? 0.35f : 1.0f) && (!ExploreLock || AssetsTab))
+				// bestclient
+				g_Config.m_UiSettingsPage = i;
+			// bestclient
+			if(i == SETTINGS_BESTCLIENT)
+				GameClient()->m_BestClient.RenderSeasonalBestClientTabOrnament(Button, &m_aAnimatorsSettingsTab[i]);
+			// bestclient
+			if(i == SETTINGS_TRAINING) // bestclient
+				BcMenuBadges::DrawCornerNew(Graphics(), Ui(), TextRender(), Button, 2.0f, BcLocalize("NEW")); // bestclient
+		}
+		// bestclient
+	}
+	// bestclient
+
+	// bestclient
+	if(m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide >= 0 && g_Config.m_UiSettingsPage != SETTINGS_ASSETS)
+		m_AssetsEditorState.m_ExploreSide = -1;
+	if(BestClientUiTheme::IsNewTabOption())
+		RenderSettingsContentNewStyle(MainView);
+	else
+		RenderSettingsContentLegacyStyle(MainView);
+	// bestclient
+
+	if(NeedRestart)
+	{
+		// bestclient
+		CUIRect RestartWarning, RestartButton;
+#if defined(CONF_AUTOUPDATE)
+		const bool UpdateReady = Updater()->GetCurrentState() == IUpdater::NEED_RESTART;
+#else
+		const bool UpdateReady = false;
+#endif
+		if(UpdateReady)
+		{
+			TextRender()->TextColor(0.7f, 1.0f, 0.7f, 1.0f);
+			Ui()->DoLabel(&RestartBar, Localize("BestClient update downloaded! Restart to apply."), 14.0f, TEXTALIGN_ML);
+			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
+		}
+		else
+		{
+			RestartBar.VSplitRight(125.0f, &RestartWarning, &RestartButton);
+			RestartWarning.VSplitRight(10.0f, &RestartWarning, nullptr);
+			Ui()->DoLabel(&RestartWarning, Localize("You must restart the game for all settings to take effect."), 14.0f, TEXTALIGN_ML);
+
+			static CButtonContainer s_RestartButton;
+			if(DoButton_Menu(&s_RestartButton, Localize("Restart"), 0, &RestartButton))
+			{
+				if(Client()->State() == IClient::STATE_ONLINE || GameClient()->Editor()->HasUnsavedData())
+				{
+					m_Popup = POPUP_RESTART;
+				}
+				else
+				{
+					Client()->Restart();
+				}
+			}
+		}
+		// bestclient
+	}
+}
+
+bool CMenus::RenderHslaScrollbars(CUIRect *pRect, unsigned int *pColor, bool Alpha, float DarkestLight)
+{
+	const unsigned PrevPackedColor = *pColor;
+	ColorHSLA Color(*pColor, Alpha);
+	const ColorHSLA OriginalColor = Color;
+	const char *apLabels[] = {Localize("Hue"), Localize("Sat."), Localize("Lht."), Localize("Alpha")};
+	const float SizePerEntry = 20.0f;
+	const float MarginPerEntry = 5.0f;
+	const float PreviewMargin = 2.5f;
+	const float PreviewHeight = 40.0f + 2 * PreviewMargin;
+	const float OffY = (SizePerEntry + MarginPerEntry) * (3 + (Alpha ? 1 : 0)) - PreviewHeight;
+
+	CUIRect Preview;
+	pRect->VSplitLeft(PreviewHeight, &Preview, pRect);
+	Preview.HSplitTop(OffY / 2.0f, nullptr, &Preview);
+	Preview.HSplitTop(PreviewHeight, &Preview, nullptr);
+
+	Preview.Draw(ColorRGBA(0.15f, 0.15f, 0.15f, 1.0f), IGraphics::CORNER_ALL, 4.0f + PreviewMargin);
+	Preview.Margin(PreviewMargin, &Preview);
+	Preview.Draw(color_cast<ColorRGBA>(Color.UnclampLighting(DarkestLight)), IGraphics::CORNER_ALL, 4.0f + PreviewMargin);
+
+	auto &&RenderHueRect = [&](CUIRect *pColorRect) {
+		float CurXOff = pColorRect->x;
+		const float SizeColor = pColorRect->w / 6;
+
+		// red to yellow
+		{
+			Graphics()->SetColor4(
+				ColorRGBA(1, 0, 0, 1),
+				ColorRGBA(1, 1, 0, 1),
+				ColorRGBA(1, 1, 0, 1),
+				ColorRGBA(1, 0, 0, 1));
+
+			IGraphics::CFreeformItem Freeform(
+				CurXOff, pColorRect->y,
+				CurXOff + SizeColor, pColorRect->y,
+				CurXOff, pColorRect->y + pColorRect->h,
+				CurXOff + SizeColor, pColorRect->y + pColorRect->h);
+			Graphics()->QuadsDrawFreeform(&Freeform, 1);
 		}
 
-		char aName[128];
-		if(Theme.m_Name.empty())
-			str_copy(aName, Localize("(none)"));
-		else if(str_comp(Theme.m_Name.c_str(), "auto") == 0)
-			str_copy(aName, Localize("(seasons)"));
-		else if(str_comp(Theme.m_Name.c_str(), "rand") == 0)
-			str_copy(aName, Localize("(random)"));
-		else if(Theme.m_HasDay && Theme.m_HasNight)
-			str_copy(aName, Theme.m_Name.c_str());
-		else if(Theme.m_HasDay && !Theme.m_HasNight)
-			str_format(aName, sizeof(aName), "%s (day)", Theme.m_Name.c_str());
-		else if(!Theme.m_HasDay && Theme.m_HasNight)
-			str_format(aName, sizeof(aName), "%s (night)", Theme.m_Name.c_str());
-		else // generic
-			str_copy(aName, Theme.m_Name.c_str());
+		// yellow to green
+		CurXOff += SizeColor;
+		{
+			Graphics()->SetColor4(
+				ColorRGBA(1, 1, 0, 1),
+				ColorRGBA(0, 1, 0, 1),
+				ColorRGBA(0, 1, 0, 1),
+				ColorRGBA(1, 1, 0, 1));
 
-		Ui()->DoLabel(&Label, aName, 16.0f * CUi::ms_FontmodHeight, TEXTALIGN_ML);
-	}
+			IGraphics::CFreeformItem Freeform(
+				CurXOff, pColorRect->y,
+				CurXOff + SizeColor, pColorRect->y,
+				CurXOff, pColorRect->y + pColorRect->h,
+				CurXOff + SizeColor, pColorRect->y + pColorRect->h);
+			Graphics()->QuadsDrawFreeform(&Freeform, 1);
+		}
 
-	SelectedTheme = s_ListBox.DoEnd();
+		CurXOff += SizeColor;
+		// green to turquoise
+		{
+			Graphics()->SetColor4(
+				ColorRGBA(0, 1, 0, 1),
+				ColorRGBA(0, 1, 1, 1),
+				ColorRGBA(0, 1, 1, 1),
+				ColorRGBA(0, 1, 0, 1));
 
-	if(SelectedTheme >= 0 && SelectedTheme != OldSelected)
+			IGraphics::CFreeformItem Freeform(
+				CurXOff, pColorRect->y,
+				CurXOff + SizeColor, pColorRect->y,
+				CurXOff, pColorRect->y + pColorRect->h,
+				CurXOff + SizeColor, pColorRect->y + pColorRect->h);
+			Graphics()->QuadsDrawFreeform(&Freeform, 1);
+		}
+
+		CurXOff += SizeColor;
+		// turquoise to blue
+		{
+			Graphics()->SetColor4(
+				ColorRGBA(0, 1, 1, 1),
+				ColorRGBA(0, 0, 1, 1),
+				ColorRGBA(0, 0, 1, 1),
+				ColorRGBA(0, 1, 1, 1));
+
+			IGraphics::CFreeformItem Freeform(
+				CurXOff, pColorRect->y,
+				CurXOff + SizeColor, pColorRect->y,
+				CurXOff, pColorRect->y + pColorRect->h,
+				CurXOff + SizeColor, pColorRect->y + pColorRect->h);
+			Graphics()->QuadsDrawFreeform(&Freeform, 1);
+		}
+
+		CurXOff += SizeColor;
+		// blue to purple
+		{
+			Graphics()->SetColor4(
+				ColorRGBA(0, 0, 1, 1),
+				ColorRGBA(1, 0, 1, 1),
+				ColorRGBA(1, 0, 1, 1),
+				ColorRGBA(0, 0, 1, 1));
+
+			IGraphics::CFreeformItem Freeform(
+				CurXOff, pColorRect->y,
+				CurXOff + SizeColor, pColorRect->y,
+				CurXOff, pColorRect->y + pColorRect->h,
+				CurXOff + SizeColor, pColorRect->y + pColorRect->h);
+			Graphics()->QuadsDrawFreeform(&Freeform, 1);
+		}
+
+		CurXOff += SizeColor;
+		// purple to red
+		{
+			Graphics()->SetColor4(
+				ColorRGBA(1, 0, 1, 1),
+				ColorRGBA(1, 0, 0, 1),
+				ColorRGBA(1, 0, 0, 1),
+				ColorRGBA(1, 0, 1, 1));
+
+			IGraphics::CFreeformItem Freeform(
+				CurXOff, pColorRect->y,
+				CurXOff + SizeColor, pColorRect->y,
+				CurXOff, pColorRect->y + pColorRect->h,
+				CurXOff + SizeColor, pColorRect->y + pColorRect->h);
+			Graphics()->QuadsDrawFreeform(&Freeform, 1);
+		}
+	};
+
+	auto &&RenderSaturationRect = [&](CUIRect *pColorRect, const ColorRGBA &CurColor) {
+		ColorHSLA LeftColor = color_cast<ColorHSLA>(CurColor);
+		ColorHSLA RightColor = color_cast<ColorHSLA>(CurColor);
+
+		LeftColor.s = 0.0f;
+		RightColor.s = 1.0f;
+
+		const ColorRGBA LeftColorRGBA = color_cast<ColorRGBA>(LeftColor);
+		const ColorRGBA RightColorRGBA = color_cast<ColorRGBA>(RightColor);
+
+		Graphics()->SetColor4(LeftColorRGBA, RightColorRGBA, RightColorRGBA, LeftColorRGBA);
+
+		IGraphics::CFreeformItem Freeform(
+			pColorRect->x, pColorRect->y,
+			pColorRect->x + pColorRect->w, pColorRect->y,
+			pColorRect->x, pColorRect->y + pColorRect->h,
+			pColorRect->x + pColorRect->w, pColorRect->y + pColorRect->h);
+		Graphics()->QuadsDrawFreeform(&Freeform, 1);
+	};
+
+	auto &&RenderLightingRect = [&](CUIRect *pColorRect, const ColorRGBA &CurColor) {
+		ColorHSLA LeftColor = color_cast<ColorHSLA>(CurColor);
+		ColorHSLA RightColor = color_cast<ColorHSLA>(CurColor);
+
+		LeftColor.l = DarkestLight;
+		RightColor.l = 1.0f;
+
+		const ColorRGBA LeftColorRGBA = color_cast<ColorRGBA>(LeftColor);
+		const ColorRGBA RightColorRGBA = color_cast<ColorRGBA>(RightColor);
+
+		Graphics()->SetColor4(LeftColorRGBA, RightColorRGBA, RightColorRGBA, LeftColorRGBA);
+
+		IGraphics::CFreeformItem Freeform(
+			pColorRect->x, pColorRect->y,
+			pColorRect->x + pColorRect->w, pColorRect->y,
+			pColorRect->x, pColorRect->y + pColorRect->h,
+			pColorRect->x + pColorRect->w, pColorRect->y + pColorRect->h);
+		Graphics()->QuadsDrawFreeform(&Freeform, 1);
+	};
+
+	auto &&RenderAlphaRect = [&](CUIRect *pColorRect, const ColorRGBA &CurColorFull) {
+		const ColorRGBA LeftColorRGBA = color_cast<ColorRGBA>(color_cast<ColorHSLA>(CurColorFull).WithAlpha(0.0f));
+		const ColorRGBA RightColorRGBA = color_cast<ColorRGBA>(color_cast<ColorHSLA>(CurColorFull).WithAlpha(1.0f));
+
+		Graphics()->SetColor4(LeftColorRGBA, RightColorRGBA, RightColorRGBA, LeftColorRGBA);
+
+		IGraphics::CFreeformItem Freeform(
+			pColorRect->x, pColorRect->y,
+			pColorRect->x + pColorRect->w, pColorRect->y,
+			pColorRect->x, pColorRect->y + pColorRect->h,
+			pColorRect->x + pColorRect->w, pColorRect->y + pColorRect->h);
+		Graphics()->QuadsDrawFreeform(&Freeform, 1);
+	};
+
+	for(int i = 0; i < 3 + Alpha; i++)
 	{
-		const CTheme &Theme = vThemes[SelectedTheme];
-		str_copy(g_Config.m_ClMenuMap, Theme.m_Name.c_str());
-		GameClient()->m_MenuBackground.LoadMenuBackground(Theme.m_HasDay, Theme.m_HasNight);
+		CUIRect Button, Label;
+		pRect->HSplitTop(SizePerEntry, &Button, pRect);
+		pRect->HSplitTop(MarginPerEntry, nullptr, pRect);
+		Button.VSplitLeft(140.0f, &Label, &Button);
+		Label.VMargin(10.0f, &Label);
+
+		Button.Draw(ColorRGBA(0.15f, 0.15f, 0.15f, 1.0f), IGraphics::CORNER_ALL, 1.0f);
+
+		CUIRect Rail;
+		Button.Margin(2.0f, &Rail);
+
+		char aBuf[32];
+
+		// Hue
+		if(i == 0)
+			str_format(aBuf, sizeof(aBuf), "%s: %.1f° (%03d)", apLabels[i], Color[i] * 360.0f, round_to_int(Color[i] * 255.0f));
+		// Lht
+		else if(i == 2)
+		{
+			// handle internal light clamping, see `UnclampLighting`
+			float Lht = DarkestLight + Color[i] * (1.0f - DarkestLight);
+			str_format(aBuf, sizeof(aBuf), "%s: %.1f%% (%03d)", apLabels[i], Lht * 100.0f, round_to_int(Color[i] * 255.0f));
+		}
+		// Sat and Alpha
+		else
+			str_format(aBuf, sizeof(aBuf), "%s: %.1f%% (%03d)", apLabels[i], Color[i] * 100.0f, round_to_int(Color[i] * 255.0f));
+		Ui()->DoLabel(&Label, aBuf, 12.0f, TEXTALIGN_ML);
+
+		ColorRGBA HandleColor;
+		Graphics()->TextureClear();
+		Graphics()->TrianglesBegin();
+		if(i == 0)
+		{
+			RenderHueRect(&Rail);
+			HandleColor = color_cast<ColorRGBA>(ColorHSLA(Color.h, 1.0f, 0.5f, 1.0f));
+		}
+		else if(i == 1)
+		{
+			RenderSaturationRect(&Rail, color_cast<ColorRGBA>(ColorHSLA(Color.h, 1.0f, 0.5f, 1.0f)));
+			HandleColor = color_cast<ColorRGBA>(ColorHSLA(Color.h, Color.s, 0.5f, 1.0f));
+		}
+		else if(i == 2)
+		{
+			RenderLightingRect(&Rail, color_cast<ColorRGBA>(ColorHSLA(Color.h, Color.s, 0.5f, 1.0f)));
+			HandleColor = color_cast<ColorRGBA>(ColorHSLA(Color.h, Color.s, Color.l, 1.0f).UnclampLighting(DarkestLight));
+		}
+		else if(i == 3)
+		{
+			RenderAlphaRect(&Rail, color_cast<ColorRGBA>(ColorHSLA(Color.h, Color.s, Color.l, 1.0f).UnclampLighting(DarkestLight)));
+			HandleColor = color_cast<ColorRGBA>(Color.UnclampLighting(DarkestLight));
+		}
+		Graphics()->TrianglesEnd();
+
+		Color[i] = Ui()->DoScrollbarH(&((char *)pColor)[i], &Button, Color[i], &HandleColor);
 	}
+
+	if(OriginalColor != Color)
+	{
+		*pColor = Color.Pack(Alpha);
+	}
+	return PrevPackedColor != *pColor;
 }

@@ -40,11 +40,62 @@ else()
   message(FATAL_ERROR "Couldn't parse version from src/game/version.h")
 endif()
 
-if(VERSION_PATCH STREQUAL "0")
-  project(DDRender VERSION ${VERSION_MAJOR}.${VERSION_MINOR})
+# <TClient>
+
+set(DATA_VERSION_FILE "${CMAKE_BINARY_DIR}/data/data_version.txt")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/data")
+
+file(WRITE "${DATA_VERSION_FILE}" "DDNet ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}\n")
+
+file(STRINGS src/game/version.h TCLIENT_VERSION_LINE
+  LIMIT_COUNT 1
+  REGEX "^#define TCLIENT_VERSION "
+)
+
+if(TCLIENT_VERSION_LINE MATCHES "([0-9]+)\\.([0-9]+)\\.([0-9]+)")
+  set(TCLIENT_VERSION_MAJOR ${CMAKE_MATCH_1})
+  set(TCLIENT_VERSION_MINOR ${CMAKE_MATCH_2})
+  set(TCLIENT_VERSION_PATCH ${CMAKE_MATCH_3})
+elseif(TCLIENT_VERSION_LINE MATCHES "([0-9]+)\\.([0-9]+)")
+  set(TCLIENT_VERSION_MAJOR ${CMAKE_MATCH_1})
+  set(TCLIENT_VERSION_MINOR ${CMAKE_MATCH_2})
+  set(TCLIENT_VERSION_PATCH "0")
 else()
-  project(DDRender VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH})
+  message(FATAL_ERROR "Couldn't parse TClient version from src/game/version.h")
 endif()
+
+if(TCLIENT_VERSION_PATCH STREQUAL "0")
+  project(TClient VERSION ${TCLIENT_VERSION_MAJOR}.${TCLIENT_VERSION_MINOR})
+else()
+  project(TClient VERSION ${TCLIENT_VERSION_MAJOR}.${TCLIENT_VERSION_MINOR}.${TCLIENT_VERSION_PATCH})
+endif()
+
+file(APPEND "${DATA_VERSION_FILE}" "TClient ${TCLIENT_VERSION_MAJOR}.${TCLIENT_VERSION_MINOR}.${TCLIENT_VERSION_PATCH}\n")
+
+# </TClient>
+
+# <BestClient>
+
+file(STRINGS src/game/client/components/bestclient/version.h BESTCLIENT_VERSION_LINE
+  LIMIT_COUNT 1
+  REGEX "^#define BESTCLIENT_VERSION "
+)
+
+if(BESTCLIENT_VERSION_LINE MATCHES "([0-9]+)\\.([0-9]+)\\.([0-9]+)")
+  set(BESTCLIENT_VERSION_MAJOR ${CMAKE_MATCH_1})
+  set(BESTCLIENT_VERSION_MINOR ${CMAKE_MATCH_2})
+  set(BESTCLIENT_VERSION_PATCH ${CMAKE_MATCH_3})
+  set(BESTCLIENT_PACKAGE_VERSION "${BESTCLIENT_VERSION_MAJOR}.${BESTCLIENT_VERSION_MINOR}.${BESTCLIENT_VERSION_PATCH}")
+elseif(BESTCLIENT_VERSION_LINE MATCHES "([0-9]+)\\.([0-9]+)")
+  set(BESTCLIENT_VERSION_MAJOR ${CMAKE_MATCH_1})
+  set(BESTCLIENT_VERSION_MINOR ${CMAKE_MATCH_2})
+  set(BESTCLIENT_VERSION_PATCH "0")
+  set(BESTCLIENT_PACKAGE_VERSION "${BESTCLIENT_VERSION_MAJOR}.${BESTCLIENT_VERSION_MINOR}")
+else()
+  message(FATAL_ERROR "Couldn't parse BestClient version from src/game/client/components/bestclient/version.h")
+endif()
+
+# </BestClient>
 
 set(ORIGINAL_CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH})
 set(OWN_CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${PROJECT_SOURCE_DIR}/cmake)
@@ -113,12 +164,22 @@ elseif(TARGET_OS STREQUAL "mac")
   set(AUTO_VULKAN_BACKEND OFF)
 endif()
 
+option(WEBSOCKETS "Enable websockets support" OFF)
+option(MYSQL "Enable mysql support" OFF)
+option(TEST_MYSQL "Test mysql support in unit tests (also sets -DMYSQL=ON)" OFF)
+option(AUTOUPDATE "Enable the autoupdater" ON)
+option(INFORM_UPDATE "Inform about available updates" ON)
 option(VIDEORECORDER "Enable video recording support via FFmpeg" ON)
+option(UPNP "Enable UPnP support" OFF)
+option(ANTIBOT "Enable support for a dynamic anticheat library (not provided, see src/antibot for interface if you want to implement your own)" OFF)
 option(HEADLESS_CLIENT "Build the client without graphics" OFF)
 option(CLIENT "Compile client" ON)
-option(TOOLS "Compile tools" OFF)
-include(CTest)
+option(SERVER "Compile server" ON)
+option(TOOLS "Compile tools" ON)
 option(DOWNLOAD_GTEST "Download and compile GTest" ${AUTO_DEPENDENCIES_DEFAULT})
+option(STEAM "Build the Steam release version" ON)
+option(DISCORD "Enable Discord rich presence support" ON) # bestclient
+option(DISCORD_DYNAMIC "Enable discovering Discord rich presence libraries at runtime (Linux only)" OFF)
 option(PREFER_BUNDLED_LIBS "Prefer bundled libraries over system libraries" ${AUTO_DEPENDENCIES_DEFAULT})
 option(DEV "Don't generate stuff necessary for packaging, don't strip absolute paths from debug info, enable additional assertions" OFF)
 option(VULKAN "Enable the vulkan backend" ${AUTO_VULKAN_BACKEND})
@@ -129,6 +190,11 @@ option(PRECOMPILE_HEADERS "Precompile commonly used headers to speed up compilat
 set(FUSE_LD OFF CACHE STRING "Linker to use")
 option(SECURITY_COMPILER_FLAGS "Whether to set security-relevant compiler flags like -D_FORTIFY_SOURCE=2 and -fstack-protector-strong" ON)
 option(MACOS_CODESIGN "Whether to sign code when building the DMG on macOS" OFF)
+set(EXTERNAL_STEAM_API_DYLIB "" CACHE FILEPATH "Path to an external libsteam_api.dylib to package instead of the built stub")
+
+if(EXTERNAL_STEAM_API_DYLIB AND NOT EXISTS "${EXTERNAL_STEAM_API_DYLIB}")
+  message(FATAL_ERROR "EXTERNAL_STEAM_API_DYLIB does not exist: ${EXTERNAL_STEAM_API_DYLIB}")
+endif()
 
 list(LENGTH CMAKE_OSX_ARCHITECTURES NUM_OSX_ARCHITECTURES)
 if(PRECOMPILE_HEADERS AND NUM_OSX_ARCHITECTURES GREATER 1)
@@ -147,8 +213,17 @@ if(TARGET_OS STREQUAL "mac" AND MACOS_CODESIGN)
   endif()
 endif()
 
+if(TARGET_OS STREQUAL "android")
+  set(DISCORD OFF)
+  set(STEAM OFF)
+endif()
+
 if(TARGET_OS STREQUAL "emscripten")
   include(${PROJECT_SOURCE_DIR}/cmake/toolchains/Emscripten.toolchain)
+endif()
+
+if(TEST_MYSQL)
+  set(MYSQL ON)
 endif()
 
 # Set version if not explicitly set
@@ -187,12 +262,8 @@ if(NOT "${CMAKE_CURRENT_BINARY_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}")
   file(REMOVE ${CMAKE_CURRENT_BINARY_DIR}/src/game/version.h)
 endif()
 
-set(CLIENT_EXECUTABLE DDRender CACHE STRING "Name of the built client executable")
-set(DDNET_LIBS_DIR_DEFAULT "${PROJECT_SOURCE_DIR}/ddnet-libs")
-if(DEFINED ENV{DDNET_LIBS_DIR})
-  set(DDNET_LIBS_DIR_DEFAULT "$ENV{DDNET_LIBS_DIR}")
-endif()
-set(DDNET_LIBS_DIR "${DDNET_LIBS_DIR_DEFAULT}" CACHE PATH "Location of the bundled libraries")
+set(SERVER_EXECUTABLE DDNet-Server CACHE STRING "Name of the built server executable")
+set(CLIENT_EXECUTABLE DDNet CACHE STRING "Name of the build client executable")
 set(IOS_BUNDLE_IDENTIFIER "org.ddnet.client" CACHE STRING "iOS bundle identifier")
 
 ########################################################################
@@ -324,8 +395,8 @@ if(NOT MSVC AND NOT HAIKU)
     endif()
   endif()
 
-  # Disable exceptions as DDNet does not use them.
-  add_cxx_compiler_flag_if_supported(OUR_FLAGS -fno-exceptions)
+  # TClient needs exceptions for ChaiScript and regex.
+  add_cxx_compiler_flag_if_supported(OUR_FLAGS_SERVER -fno-exceptions)
 
   # Inaccurate floating point numbers cause problems on mingw-w64-gcc when
   # compiling for x86, might cause problems elsewhere. So don't store floats
@@ -348,7 +419,7 @@ if(NOT MSVC AND NOT HAIKU)
 
   # Don't insert timestamps into PEs to keep the build reproducible.
   if(TARGET_OS STREQUAL "windows")
-    add_linker_flag_if_supported(OUR_FLAGS_LINK -Wl,--no-insert-timestamp)
+    add_cxx_compiler_flag_if_supported(OUR_FLAGS_LINK -Wl,--no-insert-timestamp)
   endif()
 
   # Strip absolute build paths from debug info. Prevent adding compiler name and version metadata.
@@ -457,9 +528,19 @@ function(set_glob VAR GLOBBING EXTS DIRECTORY) # ...
 endfunction()
 
 function(set_src VAR GLOBBING DIRECTORY) # ...
-  set_glob(${VAR} ${GLOBBING} "c;cpp;h" ${DIRECTORY} ${ARGN})
+  set_glob(${VAR} ${GLOBBING} "c;cpp;h;inl" ${DIRECTORY} ${ARGN})
   set(${VAR} ${${VAR}} PARENT_SCOPE)
+  set(CHECKSUM_SRC ${CHECKSUM_SRC} ${${VAR}} PARENT_SCOPE)
 endfunction()
+set(CHECKSUM_SRC)
+
+function(set_own_rpath TARGET)
+  if(NOT TARGET_OS STREQUAL "windows" AND NOT TARGET_OS STREQUAL "mac")
+    set_property(TARGET ${TARGET} PROPERTY BUILD_RPATH "$ORIGIN")
+    set_property(TARGET ${TARGET} PROPERTY INSTALL_RPATH "$ORIGIN/../lib/ddnet")
+  endif()
+endfunction()
+
 ########################################################################
 # INITIALIZE TARGET LISTS
 ########################################################################
@@ -508,11 +589,11 @@ function(set_extra_dirs_lib VARIABLE NAME)
   endif()
   if(TARGET_OS STREQUAL "ios")
     # Every iOS library is bundled as an xcframework with one folder per slice.
-    file(GLOB DIR "${DDNET_LIBS_DIR}/${NAME}/${LIB_DIR}/*.xcframework/${IOS_XCFRAMEWORK_SLICE}")
+    file(GLOB DIR "${PROJECT_SOURCE_DIR}/ddnet-libs/${NAME}/${LIB_DIR}/*.xcframework/${IOS_XCFRAMEWORK_SLICE}")
     set("${TYPE}_${VARIABLE}_LIBDIR" "${DIR}" PARENT_SCOPE)
     set("EXTRA_${VARIABLE}_LIBDIR" "${DIR}" PARENT_SCOPE)
   elseif(TARGET_BITS AND TARGET_OS)
-    set(DIR "${DDNET_LIBS_DIR}/${NAME}/${LIB_DIR}")
+    set(DIR "ddnet-libs/${NAME}/${LIB_DIR}")
     set("${TYPE}_${VARIABLE}_LIBDIR" "${DIR}" PARENT_SCOPE)
     set("EXTRA_${VARIABLE}_LIBDIR" "${DIR}" PARENT_SCOPE)
   endif()
@@ -527,7 +608,7 @@ function(set_extra_dirs_include VARIABLE NAME LIBRARY)
     if(TARGET_OS STREQUAL "emscripten")
      set(TMP_TARGET_OS webasm)
     endif()
-    set("HINTS_${VARIABLE}_INCLUDEDIR" "${DDNET_LIBS_DIR}/${NAME}/include" "${DDNET_LIBS_DIR}/${NAME}/include/${TMP_TARGET_OS}" PARENT_SCOPE)
+    set("HINTS_${VARIABLE}_INCLUDEDIR" "ddnet-libs/${NAME}/include" "ddnet-libs/${NAME}/include/${TMP_TARGET_OS}" PARENT_SCOPE)
   endif()
 endfunction()
 
@@ -545,8 +626,7 @@ endif()
 function(is_bundled VARIABLE PATH)
   if(PATH)
     string(FIND "${PATH}" "${PROJECT_SOURCE_DIR}" LOCAL_PATH_POS)
-    string(FIND "${PATH}" "${DDNET_LIBS_DIR}/" BUNDLED_PATH_POS)
-    if((LOCAL_PATH_POS EQUAL 0 OR BUNDLED_PATH_POS EQUAL 0) AND TARGET_BITS AND TARGET_OS)
+    if(LOCAL_PATH_POS EQUAL 0 AND TARGET_BITS AND TARGET_OS)
       set("${VARIABLE}" ON PARENT_SCOPE)
     else()
       set("${VARIABLE}" OFF PARENT_SCOPE)
@@ -570,18 +650,103 @@ if(NOT TARGET_OS STREQUAL "emscripten")
   find_package(Curl)
 endif()
 if(CLIENT AND VIDEORECORDER)
-  find_package(FFMPEG)
+  set(FFMPEG_FOUND FALSE)
+  set(FFMPEG_BUNDLED FALSE)
+  set(FFMPEG_CUSTOM_STATIC FALSE)
+  set(FFMPEG_COPY_FILES)
+  set(FFMPEG_LIBRARIES "")
+  set(FFMPEG_INCLUDE_DIRS "")
+
+  if(TARGET_OS STREQUAL "windows" AND MINGW)
+    message(STATUS "Disabling VIDEORECORDER for MinGW due to incompatible Windows FFmpeg import libraries")
+    set(VIDEORECORDER OFF CACHE BOOL "Enable video recording support via FFmpeg" FORCE)
+  elseif(TARGET_OS STREQUAL "windows")
+    # Prefer standalone FFmpeg SDK path, keep legacy BestClient path as fallback.
+    set(FFMPEG_CUSTOM_ROOTS "${DDRENDER_FFMPEG_ROOT}"
+      "${PROJECT_SOURCE_DIR}/noxy-libs/ffmpeg-msvc"
+      "${PROJECT_SOURCE_DIR}/bestclient/noxy-libs/ffmpeg-msvc")
+    foreach(FFMPEG_CUSTOM_ROOT IN LISTS FFMPEG_CUSTOM_ROOTS)
+      if(EXISTS "${FFMPEG_CUSTOM_ROOT}/include/libavcodec/avcodec.h" AND
+         EXISTS "${FFMPEG_CUSTOM_ROOT}/lib/avformat.lib" AND
+         EXISTS "${FFMPEG_CUSTOM_ROOT}/lib/avcodec.lib" AND
+         EXISTS "${FFMPEG_CUSTOM_ROOT}/lib/avutil.lib" AND
+         EXISTS "${FFMPEG_CUSTOM_ROOT}/lib/swscale.lib" AND
+         EXISTS "${FFMPEG_CUSTOM_ROOT}/lib/swresample.lib")
+        set(FFMPEG_INCLUDE_DIRS "${FFMPEG_CUSTOM_ROOT}/include")
+        set(FFMPEG_LIBRARIES
+          "${FFMPEG_CUSTOM_ROOT}/lib/avformat.lib"
+          "${FFMPEG_CUSTOM_ROOT}/lib/avcodec.lib"
+          "${FFMPEG_CUSTOM_ROOT}/lib/avutil.lib"
+          "${FFMPEG_CUSTOM_ROOT}/lib/swscale.lib"
+          "${FFMPEG_CUSTOM_ROOT}/lib/swresample.lib")
+        set(FFMPEG_FOUND TRUE)
+        message(STATUS "Using custom FFmpeg from ${FFMPEG_CUSTOM_ROOT}")
+
+        if(EXISTS "${FFMPEG_CUSTOM_ROOT}/bin/avcodec-61.dll" AND
+           EXISTS "${FFMPEG_CUSTOM_ROOT}/bin/avformat-61.dll" AND
+           EXISTS "${FFMPEG_CUSTOM_ROOT}/bin/avutil-59.dll" AND
+           EXISTS "${FFMPEG_CUSTOM_ROOT}/bin/swresample-5.dll" AND
+           EXISTS "${FFMPEG_CUSTOM_ROOT}/bin/swscale-8.dll")
+          set(FFMPEG_COPY_FILES
+            "${FFMPEG_CUSTOM_ROOT}/bin/avcodec-61.dll"
+            "${FFMPEG_CUSTOM_ROOT}/bin/avformat-61.dll"
+            "${FFMPEG_CUSTOM_ROOT}/bin/avutil-59.dll"
+            "${FFMPEG_CUSTOM_ROOT}/bin/swresample-5.dll"
+            "${FFMPEG_CUSTOM_ROOT}/bin/swscale-8.dll")
+        else()
+          set(FFMPEG_CUSTOM_STATIC TRUE)
+        endif()
+        break()
+      endif()
+    endforeach()
+  endif()
+
+  if(NOT FFMPEG_FOUND)
+    # Drop stale cache entries so deleted legacy paths cannot stick around.
+    unset(FFMPEG_LIBRARIES CACHE)
+    unset(FFMPEG_INCLUDE_DIRS CACHE)
+    unset(FFMPEG_FOUND CACHE)
+    unset(FFMPEG_BUNDLED CACHE)
+    unset(AVCODEC_LIBRARY CACHE)
+    unset(AVFORMAT_LIBRARY CACHE)
+    unset(AVUTIL_LIBRARY CACHE)
+    unset(SWSCALE_LIBRARY CACHE)
+    unset(SWRESAMPLE_LIBRARY CACHE)
+    unset(AVCODEC_INCLUDEDIR CACHE)
+    unset(AVFORMAT_INCLUDEDIR CACHE)
+    unset(AVUTIL_INCLUDEDIR CACHE)
+    unset(SWSCALE_INCLUDEDIR CACHE)
+    unset(SWRESAMPLE_INCLUDEDIR CACHE)
+
+    find_package(FFMPEG)
+  endif()
+
+  if(NOT FFMPEG_FOUND)
+    message(WARNING "FFmpeg not found, disabling VIDEORECORDER for this configure.")
+    set(VIDEORECORDER OFF CACHE BOOL "Enable video recording support via FFmpeg" FORCE)
+    set(FFMPEG_LIBRARIES "")
+    set(FFMPEG_INCLUDE_DIRS "")
+  endif()
+  if(TARGET_OS STREQUAL "linux" AND FFMPEG_FOUND AND FFMPEG_BUNDLED)
+    message(WARNING "Using bundled Linux FFmpeg without GIF decoding support. Install the FFmpeg development packages and configure with -DPREFER_BUNDLED_LIBS=OFF to enable GIF decoding in a local build.")
+  endif()
 endif()
 find_package(Freetype)
-if(BUILD_TESTING AND DOWNLOAD_GTEST)
+if(DOWNLOAD_GTEST)
   find_package(Git)
 endif()
 if(NOT(TARGET_OS STREQUAL "android" OR TARGET_OS STREQUAL "ios"))
   find_package(GLEW)
 endif()
 find_package(EGL QUIET)
-if(BUILD_TESTING)
-  find_package(GTest)
+find_package(GTest)
+if(UPNP)
+  find_package(Miniupnpc)
+endif()
+if(MYSQL)
+  find_package(MySQL)
+else()
+  set(MYSQL_LIBRARIES)
 endif()
 find_package(Ogg)
 find_package(Opus)
@@ -591,12 +756,28 @@ find_package(Python3)
 find_package(Rust)
 find_package(SDL2)
 find_package(SQLite3)
+if(UNIX AND NOT APPLE AND PKG_CONFIG_FOUND)
+  pkg_check_modules(DBUS QUIET dbus-1)
+  pkg_check_modules(PULSE_SIMPLE QUIET libpulse-simple)
+endif()
+if(TARGET_OS STREQUAL "linux" AND CLIENT AND NOT DBUS_FOUND)
+  message(WARNING "DBus development files not found. Linux now-playing detection and track lyrics will be disabled (install libdbus-1-dev).")
+endif()
+if(DISCORD)
+  find_package(DiscordSdk)
+endif()
 if(UNIX)
   # Use -pthread instead of -lpthread to draw dependencies other than libpthread
   set(THREADS_PREFER_PTHREAD_FLAG TRUE)
 endif()
 find_package(Threads)
 find_package(Wavpack)
+if(WEBSOCKETS)
+  find_package(Websockets)
+else()
+  set(WEBSOCKETS_LIBRARIES)
+  set(WEBSOCKETS_INCLUDE_DIRS)
+endif()
 
 if(EXCEPTION_HANDLING)
   find_package(Crashdump)
@@ -651,15 +832,19 @@ if(CLIENT AND VIDEORECORDER)
   show_dependency_status("FFmpeg" FFMPEG)
 endif()
 show_dependency_status("Freetype" FREETYPE)
-if(BUILD_TESTING AND DOWNLOAD_GTEST)
+if(DOWNLOAD_GTEST)
   show_dependency_status("Git" GIT)
 endif()
 show_dependency_status("Glew" GLEW)
-if(BUILD_TESTING)
-  show_dependency_status("GTest" GTEST)
-endif()
+show_dependency_status("GTest" GTEST)
 if(TARGET_OS AND TARGET_OS STREQUAL "mac")
   show_dependency_status("Dmgbuild" DMGBUILD)
+endif()
+if(UPNP)
+  show_dependency_status("Miniupnpc" MINIUPNPC)
+endif()
+if(MYSQL)
+  show_dependency_status("MySQL" MYSQL)
 endif()
 show_dependency_status("Ogg" OGG)
 show_dependency_status("OpenSSL Crypto" CRYPTO)
@@ -671,6 +856,12 @@ show_dependency_status("SDL2" SDL2)
 show_dependency_status("SQLite3" SQLite3)
 show_dependency_status("Wavpack" WAVPACK)
 show_dependency_status("Zlib" ZLIB)
+if(DISCORD)
+  show_dependency_status("DiscordSdk" DiscordSdk)
+endif()
+if(WEBSOCKETS)
+  show_dependency_status("Websockets" WEBSOCKETS)
+endif()
 
 if(CLIENT AND VULKAN)
   show_dependency_status("Vulkan" VULKAN)
@@ -688,6 +879,28 @@ if(NOT(SQLite3_FOUND))
   message(SEND_ERROR "You must install SQLite3 to compile ${CMAKE_PROJECT_NAME}")
 endif()
 
+if(MYSQL AND NOT(MYSQL_FOUND))
+  message(SEND_ERROR "You must install MySQL to compile the ${CMAKE_PROJECT_NAME} server with MySQL support")
+endif()
+
+if(WEBSOCKETS AND NOT(WEBSOCKETS_FOUND))
+  message(SEND_ERROR "You must install libwebsockets to compile the ${CMAKE_PROJECT_NAME} server with websocket support")
+endif()
+
+if(UPNP AND NOT(MINIUPNPC_FOUND))
+  message(SEND_ERROR "You must install miniupnpc to compile the ${CMAKE_PROJECT_NAME} server with UPnP support")
+endif()
+if(DISCORD AND NOT(DISCORDSDK_FOUND))
+  message(SEND_ERROR "You must install the Discord SDK to compile the ${CMAKE_PROJECT_NAME} client with Discord support")
+endif()
+if(DISCORD_DYNAMIC)
+  if(TARGET_OS STREQUAL "windows" OR TARGET_OS STREQUAL "mac")
+    message(SEND_ERROR "Dynamically loading the Discord SDK is only supported on Linux")
+  endif()
+  if(NOT DISCORD)
+    message(SEND_ERROR "You must enable the DISCORD flag if you want to link the Discord SDK")
+  endif()
+endif()
 if((CLIENT OR TOOLS) AND NOT(PNG_FOUND))
   message(SEND_ERROR "You must install libpng to compile ${CMAKE_PROJECT_NAME}")
 endif()
@@ -709,7 +922,7 @@ endif()
 if(TARGET_OS STREQUAL "android" AND NOT(CRYPTO_FOUND))
   message(SEND_ERROR "You must install BoringSSL to compile ${CMAKE_PROJECT_NAME} for Android")
 endif()
-if(BUILD_TESTING AND NOT(GTEST_FOUND))
+if(NOT(GTEST_FOUND))
   if(DOWNLOAD_GTEST)
     if(GIT_FOUND)
       message(STATUS "Automatically downloading GTest to be able to run tests")
@@ -729,6 +942,7 @@ endif()
 if(TARGET_OS STREQUAL "windows")
   set(PLATFORM_CLIENT)
   set(PLATFORM_CLIENT_LIBS opengl32.lib winmm.lib imm32.lib)
+  list(APPEND PLATFORM_CLIENT_LIBS mmdevapi.lib comdlg32.lib) # bestclient
   set(PLATFORM_LIBS)
   list(APPEND PLATFORM_LIBS shlwapi.lib) # PathIsRelativeW
   list(APPEND PLATFORM_LIBS version.lib) # GetFileVersionInfoSizeW
@@ -737,6 +951,7 @@ if(TARGET_OS STREQUAL "windows")
   list(APPEND PLATFORM_LIBS bcrypt.lib userenv.lib) # for Rust (https://github.com/rust-lang/rust/issues/91974)
   list(APPEND PLATFORM_LIBS synchronization.lib) # for Rust
   list(APPEND PLATFORM_LIBS ole32.lib) # CoInitialize(Ex)
+  list(APPEND PLATFORM_LIBS runtimeobject.lib) # RoGetActivationFactory / WinRT music player
   list(APPEND PLATFORM_LIBS shell32.lib)
   list(APPEND PLATFORM_LIBS ntdll.lib) # https://github.com/ddnet/ddnet/issues/6725
   list(APPEND PLATFORM_LIBS uuid.lib) # FOLDERID_RoamingAppData
@@ -847,7 +1062,7 @@ endif()
 # DOWNLOAD GTEST
 ########################################################################
 
-if(BUILD_TESTING AND NOT(GTEST_FOUND) AND DOWNLOAD_GTEST)
+if(NOT(GTEST_FOUND) AND DOWNLOAD_GTEST)
   set(DDNET_GTEST_VERSION e5443e5c65f23bfd2a9d56a30bb5b1de91a48ff9)
   configure_file(cmake/Download_GTest_CMakeLists.txt.in googletest-download/CMakeLists.txt)
   execute_process(COMMAND ${CMAKE_COMMAND} -G "${CMAKE_GENERATOR}" .
@@ -869,12 +1084,11 @@ if(BUILD_TESTING AND NOT(GTEST_FOUND) AND DOWNLOAD_GTEST)
       # Prevent overriding the parent project's compiler/linker settings on Windows
       set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 
-      # googletest uses `include_directories` which CMake 4.5 doesn't like
+      # Older GoogleTest uses directory-wide includes. Keep the diagnostic fatal in our own code.
       if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.5)
         cmake_diagnostic(PUSH)
-        cmake_diagnostic(SET CMD_NON_TARGET_DIRECTIVE IGNORE)
+        cmake_diagnostic(DEMOTE CMD_NON_TARGET_DIRECTIVE WARN)
       endif()
-      # Add googletest directly to our build. This defines the gtest target.
       add_subdirectory(
         ${PROJECT_BINARY_DIR}/googletest-src
         ${PROJECT_BINARY_DIR}/googletest-build
@@ -959,6 +1173,7 @@ set_glob(RUST_ENGINE_SHARED GLOB_RECURSE "rs;toml" src/engine/shared
   Cargo.toml
   build.rs
   config.rs
+  indicator_signature.rs
   lib.rs
   rust_version.rs
   # tidy-alphabetical-end
@@ -970,6 +1185,18 @@ set_src(RUST_BRIDGE_SHARED GLOB_RECURSE src/rust-bridge
   cpp/console.h
   engine/shared/rust_version.cpp
   engine/shared/rust_version.h
+  generated/engine/shared/indicator_signature.cpp
+  generated/engine/shared/indicator_signature.h
+  # tidy-alphabetical-end
+)
+
+set_glob(RUST_MASTERSRV GLOB "rs;toml" src/mastersrv/src
+  # tidy-alphabetical-start
+  addr.rs
+  community_token.rs
+  config.rs
+  locations.rs
+  main.rs
   # tidy-alphabetical-end
 )
 
@@ -1135,6 +1362,21 @@ endif()
 
 set(EXPECTED_DATA
   # tidy-alphabetical-start
+  BestClient/ActayWide-Bold.otf
+  BestClient/bc_dev_icon.png
+  BestClient/bc_fake_icon.png
+  BestClient/bc_icon.png
+  BestClient/bc_light_icon.png
+  BestClient/client_icons/ego.png # bestclient
+  BestClient/client_icons/license.txt # bestclient
+  BestClient/client_icons/rushie.png # bestclient
+  BestClient/gui_logo.png
+  BestClient/keystrokes/mouse.png
+  BestClient/keystrokes/wasd.png
+  BestClient/languages/russian.txt
+  BestClient/languages/simplified_chinese.txt
+  BestClient/seasonal_buttons.png # bestclient
+  BestClient/trollface.png
   announcement.txt
   arrow.png
   assets/entities/comfort/ddnet.png
@@ -1271,6 +1513,7 @@ set(EXPECTED_DATA
   audio/wp_switch-01.wv
   audio/wp_switch-02.wv
   audio/wp_switch-03.wv
+  autoexec_server.cfg
   background_noise.png
   blob.png
   censorlist.txt
@@ -1521,6 +1764,35 @@ set(EXPECTED_DATA
   countryflags/VU.png
   countryflags/WF.png
   countryflags/WS.png
+  countryflags/X-AROACE.png
+  countryflags/X-BI.png
+  countryflags/X-BLACK.png
+  countryflags/X-BLUEKITTY.png
+  countryflags/X-BLUESTRIPE.png
+  countryflags/X-BROWNBEAR.png
+  countryflags/X-CAMMO.png
+  countryflags/X-CAMMOSTRIPES.png
+  countryflags/X-COALA.png
+  countryflags/X-ENTITY.png
+  countryflags/X-FINISH.png
+  countryflags/X-GAY.png
+  countryflags/X-LESBIAN.png
+  countryflags/X-LIMEKITTY.png
+  countryflags/X-PINKY.png
+  countryflags/X-PIRATE.png
+  countryflags/X-PROGRESS.png
+  countryflags/X-RAINBOW.png
+  countryflags/X-REDBOPP.png
+  countryflags/X-REDSTRIPE.png
+  countryflags/X-SADDO.png
+  countryflags/X-TOPTRI.png
+  countryflags/X-TOTAR.png
+  countryflags/X-TRANS.png
+  countryflags/X-TROLL.png
+  countryflags/X-TWINBOP.png
+  countryflags/X-TWINTRI.png
+  countryflags/X-WARPAINT.png
+  countryflags/X-WHITE.png
   countryflags/YE.png
   countryflags/ZA.png
   countryflags/ZM.png
@@ -1575,6 +1847,7 @@ set(EXPECTED_DATA
   fonts/DejaVuSans.ttf
   fonts/Font_Awesome_6_Free-Solid-900.otf
   fonts/GlowSansJ-Compressed-Book.otf
+  fonts/NotoEmoji-Regular.ttf
   fonts/SourceHanSans.ttc
   fonts/index.json
   game.png
@@ -1779,6 +2052,7 @@ set(EXPECTED_DATA
   skins/ghost.png
   skins/ghostjtj.png
   skins/giraffe.png
+  skins/glow_mermyfox.png
   skins/greensward.png
   skins/greyfox.png
   skins/greyfox_2.png
@@ -1836,6 +2110,7 @@ set(EXPECTED_DATA
   skins/santa_warpaint.png
   skins/teerasta.png
   skins/toptri.png
+  skins/tuzi.png
   skins/twinbop.png
   skins/twintri.png
   skins/veteran.png
@@ -1970,6 +2245,57 @@ set(EXPECTED_DATA
   skins7/x_ninja.json
   skins7/xmas_hat.png
   strong_weak.png
+  tclient/builtinscripts/sayemoticon.chai
+  tclient/fonts/Cabin-Regular.ttf
+  tclient/fonts/FreeSansBold.ttf
+  tclient/fonts/GoogleSans-Regular.ttf
+  tclient/fonts/Inter_24pt-Regular.ttf
+  tclient/fonts/Inter_24pt-SemiBold.ttf
+  tclient/fonts/Montserrat-Regular.ttf
+  tclient/fonts/Nunito-Black.ttf
+  tclient/fonts/Rubik-Regular.ttf
+  tclient/fonts/minecraft_font.ttf
+  tclient/gui_logo.png
+  tclient/languages/arabic.txt
+  tclient/languages/azerbaijani.txt
+  tclient/languages/belarusian.txt
+  tclient/languages/bosnian.txt
+  tclient/languages/brazilian_portuguese.txt
+  tclient/languages/bulgarian.txt
+  tclient/languages/catalan.txt
+  tclient/languages/chuvash.txt
+  tclient/languages/czech.txt
+  tclient/languages/danish.txt
+  tclient/languages/dutch.txt
+  tclient/languages/esperanto.txt
+  tclient/languages/estonian.txt
+  tclient/languages/finnish.txt
+  tclient/languages/french.txt
+  tclient/languages/galician.txt
+  tclient/languages/german.txt
+  tclient/languages/greek.txt
+  tclient/languages/hungarian.txt
+  tclient/languages/index.txt
+  tclient/languages/italian.txt
+  tclient/languages/japanese.txt
+  tclient/languages/korean.txt
+  tclient/languages/kyrgyz.txt
+  tclient/languages/license.txt
+  tclient/languages/norwegian.txt
+  tclient/languages/persian.txt
+  tclient/languages/polish.txt
+  tclient/languages/portuguese.txt
+  tclient/languages/romanian.txt
+  tclient/languages/russian.txt
+  tclient/languages/serbian.txt
+  tclient/languages/serbian_cyrillic.txt
+  tclient/languages/simplified_chinese.txt
+  tclient/languages/slovak.txt
+  tclient/languages/spanish.txt
+  tclient/languages/swedish.txt
+  tclient/languages/traditional_chinese.txt
+  tclient/languages/turkish.txt
+  tclient/languages/ukrainian.txt
   themes/auto.png
   themes/autumn.png
   themes/autumn_day.map
@@ -1992,7 +2318,7 @@ set(EXPECTED_DATA
   # tidy-alphabetical-end
 )
 
-set_glob(DATA GLOB_RECURSE "cfg;frag;json;map;otf;png;rules;ttc;ttf;txt;vert;wv" data ${EXPECTED_DATA})
+set_glob(DATA GLOB_RECURSE "cfg;chai;frag;json;map;otf;png;rules;ttc;ttf;txt;vert;wv" data ${EXPECTED_DATA})
 
 ########################################################################
 # COPY DATA AND SHARED LIBS
@@ -2008,6 +2334,7 @@ set(COPY_FILES
   # tidy-alphabetical-start
   ${CRASHDUMP_COPY_FILES}
   ${CURL_COPY_FILES}
+  ${DISCORDSDK_COPY_FILES}
   ${FFMPEG_COPY_FILES}
   ${FREETYPE_COPY_FILES}
   ${OPUSFILE_COPY_FILES}
@@ -2017,6 +2344,7 @@ set(COPY_FILES
   ${SSP_COPY_FILES}
   ${VULKAN_COPY_FILES}
   ${WAVPACK_COPY_FILES}
+  ${WEBSOCKETS_COPY_FILES}
   # tidy-alphabetical-end
 )
 if(TARGET_OS STREQUAL "emscripten")
@@ -2112,6 +2440,8 @@ generate_source("src/generated/client_data.h" "client_content_header")
 generate_source("src/generated/data_types.h" "content_types_header")
 generate_source("src/generated/protocol.cpp" "network_source")
 generate_source("src/generated/protocol.h" "network_header")
+generate_source("src/generated/server_data.cpp" "server_content_source")
+generate_source("src/generated/server_data.h" "server_content_header")
 # tidy-alphabetical-end
 
 # tidy-alphabetical-start
@@ -2201,6 +2531,7 @@ set_src(BASE GLOB_RECURSE src/base
   sphore.h
   str.cpp
   str.h
+  system.h # bestclient
   thread.cpp
   thread.h
   time.cpp
@@ -2224,9 +2555,13 @@ set_src(ENGINE_INTERFACE GLOB src/engine
   config.h
   console.h
   demo.h
+  discord.h
+  editor.h
   engine.h
+  favorites.h
   font_icons.h
   friends.h
+  ghost.h
   graphics.cpp
   graphics.h
   http.cpp
@@ -2243,8 +2578,10 @@ set_src(ENGINE_INTERFACE GLOB src/engine
   serverbrowser.h
   sound.h
   sqlite.h
+  steam.h
   storage.h
   textrender.h
+  updater.h
   uuid.h
   warning.h
   # tidy-alphabetical-end
@@ -2253,11 +2590,18 @@ set_src(ENGINE_SHARED GLOB_RECURSE src/engine/shared
   # tidy-alphabetical-start
   assertion_logger.cpp
   assertion_logger.h
+  bestclient_client_marker.h # bestclient
+  bestclient_indicator_protocol.cpp
+  bestclient_indicator_protocol.h
   compression.cpp
   compression.h
   config.cpp
   config.h
+  config_domains.h
+  config_includes.h
   config_variables.h
+  config_variables_bestclient.h
+  config_variables_tclient.h
   console.cpp
   console.h
   csv.cpp
@@ -2266,6 +2610,8 @@ set_src(ENGINE_SHARED GLOB_RECURSE src/engine/shared
   datafile.h
   demo.cpp
   demo.h
+  econ.cpp
+  econ.h
   engine.cpp
   fifo.cpp
   fifo.h
@@ -2292,8 +2638,20 @@ set_src(ENGINE_SHARED GLOB_RECURSE src/engine/shared
   localization.h
   map.cpp
   map.h
+  masterserver.cpp
+  masterserver.h
   memheap.cpp
   memheap.h
+  netban.cpp
+  netban.h
+  network.cpp
+  network.h
+  network_client.cpp
+  network_conn.cpp
+  network_console.cpp
+  network_console_conn.cpp
+  network_server.cpp
+  network_stun.cpp
   packer.cpp
   packer.h
   protocol.h
@@ -2311,6 +2669,8 @@ set_src(ENGINE_SHARED GLOB_RECURSE src/engine/shared
   snapshot.cpp
   snapshot.h
   storage.cpp
+  stun.cpp
+  stun.h
   teehistorian_ex.cpp
   teehistorian_ex.h
   teehistorian_ex_chunks.h
@@ -2320,8 +2680,32 @@ set_src(ENGINE_SHARED GLOB_RECURSE src/engine/shared
   uuid_manager.h
   video.cpp
   video.h
+  websockets.cpp
+  websockets.h
   # tidy-alphabetical-end
 )
+set_src(ENGINE_EXTERNAL GLOB src/engine/external
+  mumble.cpp
+  mumble.h
+  regex.cpp
+  regex.h
+  spt.cpp
+  spt.h
+  tinyexpr.cpp
+  tinyexpr.h
+)
+
+# ChaiScript for tclient
+file(GLOB_RECURSE ENGINE_EXTERNAL_CHAISCRIPT
+  "${PROJECT_SOURCE_DIR}/src/engine/external/chaiscript/*.hpp"
+)
+list(APPEND ENGINE_EXTERNAL ${ENGINE_EXTERNAL_CHAISCRIPT})
+
+file(GLOB_RECURSE ENGINE_EXTERNAL_READERWRITERQUEUE
+  "${PROJECT_SOURCE_DIR}/src/engine/external/readerwriterqueue/*.h"
+)
+list(APPEND ENGINE_EXTERNAL ${ENGINE_EXTERNAL_READERWRITERQUEUE})
+
 set_src(ENGINE_GFX GLOB src/engine/gfx
   # tidy-alphabetical-start
   image.cpp
@@ -2401,6 +2785,7 @@ set(LIBS
   ${CRYPTO_LIBRARIES}
   ${CURL_LIBRARIES}
   ${SQLite3_LIBRARIES}
+  ${WEBSOCKETS_LIBRARIES}
   ${ZLIB_LIBRARIES}
   # tidy-alphabetical-end
   # Add Rust part of our code.
@@ -2414,7 +2799,7 @@ set(LIBS
 # Targets
 add_library(engine-gfx EXCLUDE_FROM_ALL OBJECT ${ENGINE_GFX})
 target_include_directories(engine-gfx PRIVATE ${PNG_INCLUDE_DIRS})
-add_library(engine-shared EXCLUDE_FROM_ALL OBJECT ${ENGINE_INTERFACE} ${ENGINE_SHARED} ${ENGINE_UUID_SHARED} ${BASE})
+add_library(engine-shared EXCLUDE_FROM_ALL OBJECT ${ENGINE_EXTERNAL} ${ENGINE_INTERFACE} ${ENGINE_SHARED} ${ENGINE_UUID_SHARED} ${BASE})
 add_library(game-shared EXCLUDE_FROM_ALL OBJECT ${GAME_SHARED} ${GAME_GENERATED_SHARED})
 # game-shared compiles src/generated/data_types.h, so the Xcode generator needs
 # generate_content_types to be a dependency of it, not just of its consumers.
@@ -2425,12 +2810,36 @@ add_dependencies(game-shared generate_protocol)
 # tidy-alphabetical-end
 list(APPEND TARGETS_OWN engine-gfx engine-shared game-shared)
 
+if(DISCORD AND NOT DISCORD_DYNAMIC)
+  add_library(discord-shared SHARED IMPORTED)
+  set_target_properties(discord-shared PROPERTIES
+    IMPORTED_LOCATION "${DISCORDSDK_LIBRARIES}"
+    IMPORTED_IMPLIB "${DISCORDSDK_LIBRARIES}"
+  )
+endif()
+
 ########################################################################
 # CLIENT
 ########################################################################
 
 if(CLIENT)
   # Sources
+  set_src(STEAMAPI_SRC GLOB_RECURSE src/steam
+    # tidy-alphabetical-start
+    steam_api_flat.h
+    steam_api_stub.cpp
+    # tidy-alphabetical-end
+  )
+
+  if(STEAM OR TARGET_OS STREQUAL "windows" OR TARGET_OS STREQUAL "mac")
+    set(STEAMAPI_KIND SHARED)
+  else()
+    set(STEAMAPI_KIND STATIC)
+  endif()
+  set(TARGET_STEAMAPI steam_api)
+  add_library(${TARGET_STEAMAPI} ${STEAMAPI_KIND} ${STEAMAPI_SRC})
+  list(APPEND TARGETS_OWN ${TARGET_STEAMAPI})
+
   set_src(ENGINE_CLIENT GLOB_RECURSE src/engine/client
     # tidy-alphabetical-start
     backend/backend_base.cpp
@@ -2462,9 +2871,18 @@ if(CLIENT)
     backend_threaded.cpp
     blocklist_driver.cpp
     blocklist_driver.h
+    checksum.h
     client.cpp
     client.h
+    demoedit.cpp
+    demoedit.h
+    discord.cpp
     enums.h
+    favorites.cpp
+    friends.cpp
+    friends.h
+    ghost.cpp
+    ghost.h
     graph.cpp
     graph.h
     graphics_defines.h
@@ -2479,12 +2897,21 @@ if(CLIENT)
     keynames.h
     notifications.cpp
     notifications.h
+    serverbrowser.cpp
+    serverbrowser.h
+    serverbrowser_http.cpp
+    serverbrowser_http.h
+    serverbrowser_ping_cache.cpp
+    serverbrowser_ping_cache.h
+    sixup_translate_system.cpp
     smooth_time.cpp
     smooth_time.h
     sound.cpp
     sound.h
     sqlite.cpp
+    steam.cpp
     text.cpp
+    updater.h
     video.cpp
     video.h
     warning.cpp
@@ -2495,18 +2922,245 @@ if(CLIENT)
     animstate.cpp
     animstate.h
     assets.cpp
+    bc_menu_badges.h
+    bc_ui_animations.h
     component.cpp
     component.h
     components/background.cpp
     components/background.h
+    components/bestclient/3d_particles.cpp
+    components/bestclient/3d_particles.h
+    components/bestclient/admin_panel.cpp
+    components/bestclient/admin_panel.h
+    components/bestclient/animated_skin.cpp
+    components/bestclient/animated_skin.h
+    components/bestclient/aspect_ratio.cpp
+    components/bestclient/aspect_ratio.h
+    components/bestclient/asset_catalog.cpp
+    components/bestclient/asset_catalog.h
+    components/bestclient/automargin.cpp
+    components/bestclient/automargin.h # bestclient
+    components/bestclient/bestclient.cpp
+    components/bestclient/bestclient.h
+    components/bestclient/better_preview.cpp
+    components/bestclient/better_preview.h
+    components/bestclient/browser_utils.cpp
+    components/bestclient/browser_utils.h
+    components/bestclient/camera_demos.cpp
+    components/bestclient/camera_demos.h
+    components/bestclient/camera_extras.cpp
+    components/bestclient/camera_extras.h
+    components/bestclient/changelog.cpp
+    components/bestclient/changelog.h
+    components/bestclient/chat_bubbles.cpp
+    components/bestclient/chat_bubbles.h
+    components/bestclient/chat_message_actions.cpp
+    components/bestclient/chat_message_actions.h
+    components/bestclient/chat_qol.cpp
+    components/bestclient/chat_qol.h
+    components/bestclient/chat_scroll.cpp
+    components/bestclient/chat_scroll.h
+    components/bestclient/clientindicator/browser_cache.cpp
+    components/bestclient/clientindicator/browser_cache.h
+    components/bestclient/clientindicator/client_indicator.cpp
+    components/bestclient/clientindicator/client_indicator.h
+    components/bestclient/clientindicator/client_indicator_sync.h
+    components/bestclient/clientindicator/indicator_server_ca.h
+    components/bestclient/clientindicator/presence_cache.cpp
+    components/bestclient/clientindicator/presence_cache.h
+    components/bestclient/clientindicator/protocol.h
+    components/bestclient/clientindicator/version_label.h
+    components/bestclient/cloud_input.cpp
+    components/bestclient/cloud_input.h
+    components/bestclient/config_presets.cpp
+    components/bestclient/config_presets.h
+    components/bestclient/console_scroll.cpp
+    components/bestclient/console_scroll.h
+    components/bestclient/corner_indicator.cpp
+    components/bestclient/corner_indicator.h
+    components/bestclient/cursor_trail.cpp
+    components/bestclient/cursor_trail.h
+    components/bestclient/demo_tee_editor.cpp
+    components/bestclient/demo_tee_editor.h
+    components/bestclient/discord_rpc.cpp
+    components/bestclient/discord_rpc.h
+    components/bestclient/edgehelper.cpp
+    components/bestclient/edgehelper.h
+    components/bestclient/ego_finished_maps.cpp
+    components/bestclient/ego_finished_maps.h
+    components/bestclient/ego_tiles_prediction.cpp
+    components/bestclient/ego_tiles_prediction.h
+    components/bestclient/fast_actions.cpp
+    components/bestclient/fast_actions.h
+    components/bestclient/fast_practice.cpp
+    components/bestclient/fast_practice.h
+    components/bestclient/finish_prediction.cpp
+    components/bestclient/finish_prediction.h
+    components/bestclient/flying_name_plates.cpp
+    components/bestclient/flying_name_plates.h
+    components/bestclient/fx/components.h
+    components/bestclient/fx/fgf_actions.cpp
+    components/bestclient/fx/fgf_actions.h
+    components/bestclient/fx/fgf_glow.cpp
+    components/bestclient/fx/fgf_glow.h
+    components/bestclient/fx/fgf_iceward.cpp
+    components/bestclient/fx/fgf_iceward.h
+    components/bestclient/fx/fgf_ki.cpp
+    components/bestclient/fx/fgf_ki.h
+    components/bestclient/fx/fgf_weather.cpp
+    components/bestclient/fx/fgf_weather.h
+    components/bestclient/fx/hookblackhole.cpp
+    components/bestclient/fx/hookblackhole.h
+    components/bestclient/fx/hookfire.cpp
+    components/bestclient/fx/hookfire.h
+    components/bestclient/fx/hookgrip.cpp
+    components/bestclient/fx/hookgrip.h
+    components/bestclient/fx/hooklightning.cpp
+    components/bestclient/fx/hooklightning.h
+    components/bestclient/fx/hookmagic.cpp
+    components/bestclient/fx/hookmagic.h
+    components/bestclient/fx/hookrainbow.cpp
+    components/bestclient/fx/hookrainbow.h
+    components/bestclient/fx/hookrope.cpp
+    components/bestclient/fx/hookrope.h
+    components/bestclient/fx/hooktentacle.cpp
+    components/bestclient/fx/hooktentacle.h
+    components/bestclient/fx/hooktroll.cpp
+    components/bestclient/fx/hooktroll.h
+    components/bestclient/fx/hookwind.cpp
+    components/bestclient/fx/hookwind.h
+    components/bestclient/fx/lightning.cpp
+    components/bestclient/fx/lightning.h
+    components/bestclient/fx/own_tee.h
+    components/bestclient/gradient.cpp
+    components/bestclient/gradient.h
+    components/bestclient/hud_editor.cpp
+    components/bestclient/hud_editor.h
+    components/bestclient/hud_extras.cpp
+    components/bestclient/hud_extras.h
+    components/bestclient/hud_modules.cpp # bestclient
+    components/bestclient/hud_modules.h # bestclient
+    components/bestclient/inputs.cpp # bestclient
+    components/bestclient/inputs.h
+    components/bestclient/jelly_tee.cpp
+    components/bestclient/jelly_tee.h
+    components/bestclient/keybind_map.cpp
+    components/bestclient/keybind_map.h
+    components/bestclient/keybind_map_ui.h
+    components/bestclient/keystrokes.cpp
+    components/bestclient/keystrokes.h
+    components/bestclient/laser_glow.cpp
+    components/bestclient/legit_finished_maps.cpp
+    components/bestclient/legit_finished_maps.h
+    components/bestclient/media_decoder.cpp
+    components/bestclient/media_decoder.h
+    components/bestclient/menu_media_background.cpp
+    components/bestclient/menu_media_background.h
+    components/bestclient/menus_assets_editor.cpp
+    components/bestclient/menus_bestclient.cpp
+    components/bestclient/menus_fx.cpp
+    components/bestclient/menus_games.cpp
+    components/bestclient/meow_input.cpp # bestclient
+    components/bestclient/meow_input.h
+    components/bestclient/motion_blur.h
+    components/bestclient/motion_blur_opengl.h
+    components/bestclient/motion_blur_opengl.inl
+    components/bestclient/motion_blur_vulkan.inl
+    components/bestclient/motion_blur_vulkan_members.inl
+    components/bestclient/motion_blur_vulkan_state.inl
+    components/bestclient/music_player.cpp
+    components/bestclient/music_player.h
+    components/bestclient/music_player_lyrics.cpp
+    components/bestclient/music_player_lyrics.h
+    components/bestclient/next_input.cpp
+    components/bestclient/next_input.h
+    components/bestclient/nuke_vfx.cpp
+    components/bestclient/optimizer.cpp
+    components/bestclient/optimizer.h
+    components/bestclient/physicball.cpp
+    components/bestclient/physicball.h
+    components/bestclient/process_priority.cpp
+    components/bestclient/process_priority.h
+    components/bestclient/profile_assets.cpp
+    components/bestclient/profile_assets.h
+    components/bestclient/profiler.cpp
+    components/bestclient/profiler.h
+    components/bestclient/quick_binds.cpp
+    components/bestclient/quick_binds.h
+    components/bestclient/rocket_glow.cpp
+    components/bestclient/rollback_demo.cpp
+    components/bestclient/rollback_demo.h
+    components/bestclient/scroll_bar.cpp
+    components/bestclient/scroll_bar.h
+    components/bestclient/server_map_preview.cpp
+    components/bestclient/server_map_preview.h
+    components/bestclient/settings_search.cpp
+    components/bestclient/settings_search.h
+    components/bestclient/settings_search_catalog.inl
+    components/bestclient/shared_gunpacks.cpp
+    components/bestclient/shared_gunpacks.h
+    components/bestclient/show_points.cpp
+    components/bestclient/show_points.h
+    components/bestclient/snap_tap.cpp
+    components/bestclient/snap_tap.h
+    components/bestclient/snow_input.cpp
+    components/bestclient/snow_input.h # bestclient
+    components/bestclient/spec_pause_radio.cpp
+    components/bestclient/spec_pause_radio.h
+    components/bestclient/subsystem_runtime.h
+    components/bestclient/training/training_catalog.cpp # bestclient
+    components/bestclient/training/training_catalog.h
+    components/bestclient/training/training_client.cpp
+    components/bestclient/training/training_client.h
+    components/bestclient/training/training_editor.h
+    components/bestclient/training/training_file.cpp
+    components/bestclient/training/training_map.cpp
+    components/bestclient/training/training_map.h # bestclient
+    components/bestclient/translate.cpp
+    components/bestclient/translate.h
+    components/bestclient/twitch_chat.cpp
+    components/bestclient/twitch_chat.h
+    components/bestclient/ui_animations.cpp
+    components/bestclient/ui_animations.h
+    components/bestclient/ui_theme/settings_nav.cpp
+    components/bestclient/ui_theme/settings_nav.h
+    components/bestclient/ui_theme/style.h
+    components/bestclient/ui_theme/widgets.cpp
+    components/bestclient/ui_theme/widgets.h
+    components/bestclient/updater.cpp
+    components/bestclient/updater.h
+    components/bestclient/version.h
+    components/bestclient/visualizer/analyzer.cpp
+    components/bestclient/visualizer/analyzer.h
+    components/bestclient/visualizer/service.cpp
+    components/bestclient/visualizer/service.h
+    components/bestclient/visualizer/smoother.cpp
+    components/bestclient/visualizer/smoother.h
+    components/bestclient/visualizer/source.h
+    components/bestclient/visualizer/source_passive.cpp
+    components/bestclient/visualizer/source_priority.h
+    components/bestclient/visualizer/source_pulse.cpp
+    components/bestclient/visualizer/source_wasapi.cpp
+    components/bestclient/visualizer/types.h
+    components/bestclient/voice/protocol.h
+    components/bestclient/voice/voice.cpp
+    components/bestclient/voice/voice.h
+    components/bestclient/vote_map_preview.cpp
+    components/bestclient/vote_map_preview.h
+    components/bestclient/weapon_vfx.cpp
+    components/bestclient/weapon_vfx.h
     components/binds.cpp
     components/binds.h
     components/broadcast.cpp
     components/broadcast.h
     components/camera.cpp
     components/camera.h
+    components/censor.cpp
+    components/censor.h
     components/chat.cpp
     components/chat.h
+    components/community_icons.cpp
+    components/community_icons.h
     components/console.cpp
     components/console.h
     components/controls.cpp
@@ -2519,14 +3173,20 @@ if(CLIENT)
     components/debughud.h
     components/effects.cpp
     components/effects.h
+    components/emoticon.cpp
+    components/emoticon.h
     components/envelope_state.cpp
     components/envelope_state.h
     components/flow.cpp
     components/flow.h
     components/freezebars.cpp
     components/freezebars.h
+    components/ghost.cpp
+    components/ghost.h
     components/hud.cpp
     components/hud.h
+    components/hud_layout.cpp
+    components/hud_layout.h
     components/important_alert.cpp
     components/important_alert.h
     components/infomessages.cpp
@@ -2535,6 +3195,8 @@ if(CLIENT)
     components/items.h
     components/key_binder.cpp
     components/key_binder.h
+    components/local_server.cpp
+    components/local_server.h
     components/mapimages.cpp
     components/mapimages.h
     components/maplayers.cpp
@@ -2545,23 +3207,37 @@ if(CLIENT)
     components/menu_background.h
     components/menus.cpp
     components/menus.h
+    components/menus_browser.cpp
     components/menus_demo.cpp
+    components/menus_ingame.cpp
+    components/menus_ingame_touch_controls.cpp
+    components/menus_ingame_touch_controls.h
     components/menus_settings.cpp
+    components/menus_settings_appearance.cpp
+    components/menus_settings_assets.cpp
+    components/menus_settings_controls.cpp
+    components/menus_settings_controls.h
+    components/menus_settings_credits.cpp
+    components/menus_settings_ddnet.cpp
+    components/menus_settings_general.cpp
     components/menus_settings_graphics.cpp
     components/menus_settings_language.cpp
+    components/menus_settings_player.cpp
     components/menus_settings_sound.cpp
+    components/menus_settings_tee.cpp
+    components/menus_settings_tee7.cpp
     components/menus_start.cpp
     components/menus_start.h
     components/motd.cpp
     components/motd.h
-    components/multiview.cpp
-    components/multiview.h
     components/nameplates.cpp
     components/nameplates.h
     components/particles.cpp
     components/particles.h
     components/players.cpp
     components/players.h
+    components/race_demo.cpp
+    components/race_demo.h
     components/scoreboard.cpp
     components/scoreboard.h
     components/skins.cpp
@@ -2574,12 +3250,61 @@ if(CLIENT)
     components/spectator.h
     components/statboard.cpp
     components/statboard.h
+    components/tclient/bg_draw.cpp
+    components/tclient/bg_draw.h
+    components/tclient/bg_draw_file.cpp
+    components/tclient/bg_draw_file.h
+    components/tclient/bindchat.cpp
+    components/tclient/bindchat.h
+    components/tclient/bindwheel.cpp
+    components/tclient/bindwheel.h
+    components/tclient/colored_parts.h
+    components/tclient/custom_communities.cpp
+    components/tclient/custom_communities.h
+    components/tclient/data_version.h
+    components/tclient/menus_tclient.cpp
+    components/tclient/mod.cpp
+    components/tclient/mod.h
+    components/tclient/moving_tiles.cpp
+    components/tclient/moving_tiles.h
+    components/tclient/mumble.cpp
+    components/tclient/mumble.h
+    components/tclient/outlines.cpp
+    components/tclient/outlines.h
+    components/tclient/pet.cpp
+    components/tclient/pet.h
+    components/tclient/player_indicator.cpp
+    components/tclient/player_indicator.h
+    components/tclient/rainbow.cpp
+    components/tclient/rainbow.h
+    components/tclient/scripting.cpp
+    components/tclient/scripting.h
+    components/tclient/scripting/impl.cpp
+    components/tclient/scripting/impl.h
+    components/tclient/skinprofiles.cpp
+    components/tclient/skinprofiles.h
+    components/tclient/statusbar.cpp
+    components/tclient/statusbar.h
+    components/tclient/tclient.cpp
+    components/tclient/tclient.h
+    components/tclient/trails.cpp
+    components/tclient/trails.h
+    components/tclient/warlist.cpp
+    components/tclient/warlist.h
+    components/touch_controls.cpp
+    components/touch_controls.h
+    components/voting.cpp
+    components/voting.h
+    demo_tee_edit.cpp
+    demo_tee_edit.h
+    demo_tee_selection.h
     gameclient.cpp
     gameclient.h
     laser_data.cpp
     laser_data.h
     lineinput.cpp
     lineinput.h
+    multiview.cpp
     pickup_data.cpp
     pickup_data.h
     prediction/entities/character.cpp
@@ -2606,6 +3331,7 @@ if(CLIENT)
     race.h
     render.cpp
     render.h
+    sixup_translate_connless.cpp
     sixup_translate_game.cpp
     sixup_translate_snapshot.cpp
     skin.cpp
@@ -2621,6 +3347,103 @@ if(CLIENT)
     ui_rect.h
     ui_scrollregion.cpp
     ui_scrollregion.h
+    # tidy-alphabetical-end
+  )
+  set_src(GAME_EDITOR GLOB_RECURSE src/game/editor
+    # tidy-alphabetical-start
+    # bestclient
+    # bestclient
+    auto_map.cpp
+    auto_map.h
+    component.cpp
+    component.h
+    editor.cpp
+    editor.h
+    editor_action.h
+    editor_actions.cpp
+    editor_actions.h
+    editor_history.cpp
+    editor_history.h
+    editor_object.cpp
+    editor_object.h
+    editor_props.cpp
+    editor_server_settings.cpp
+    editor_server_settings.h
+    editor_trackers.cpp
+    editor_trackers.h
+    editor_ui.cpp
+    editor_ui.h
+    enums.h
+    envelope_editor.cpp
+    envelope_editor.h
+    explanations.cpp
+    explanations.h
+    file_browser.cpp
+    file_browser.h
+    font_typer.cpp
+    font_typer.h
+    layer_selector.cpp
+    layer_selector.h
+    map_grid.cpp
+    map_grid.h
+    map_object.cpp
+    map_object.h
+    map_view.cpp
+    map_view.h
+    mapitems.h
+    mapitems/envelope.cpp
+    mapitems/envelope.h
+    mapitems/envelope_evaluator.cpp
+    mapitems/envelope_evaluator.h
+    mapitems/image.cpp
+    mapitems/image.h
+    mapitems/layer.cpp
+    mapitems/layer.h
+    mapitems/layer_front.cpp
+    mapitems/layer_front.h
+    mapitems/layer_game.cpp
+    mapitems/layer_game.h
+    mapitems/layer_group.cpp
+    mapitems/layer_group.h
+    mapitems/layer_quads.cpp
+    mapitems/layer_quads.h
+    mapitems/layer_sounds.cpp
+    mapitems/layer_sounds.h
+    mapitems/layer_speedup.cpp
+    mapitems/layer_speedup.h
+    mapitems/layer_switch.cpp
+    mapitems/layer_switch.h
+    mapitems/layer_tele.cpp
+    mapitems/layer_tele.h
+    mapitems/layer_tiles.cpp
+    mapitems/layer_tiles.h
+    mapitems/layer_tune.cpp
+    mapitems/layer_tune.h
+    mapitems/map.cpp
+    mapitems/map.h
+    mapitems/map_io.cpp
+    mapitems/sound.cpp
+    mapitems/sound.h
+    multimapping/multimapping_protocol.h
+    multimapping/multimapping_session.cpp
+    multimapping/multimapping_session.h
+    popups.cpp
+    prompt.cpp
+    prompt.h
+    proof_mode.cpp
+    proof_mode.h
+    quad_art.cpp
+    quad_art.h
+    quad_knife.cpp
+    quad_knife.h
+    quick_action.h
+    quick_actions.cpp
+    quick_actions.h
+    references.cpp
+    references.h
+    smooth_value.cpp
+    smooth_value.h
+    tile_art.cpp
     # tidy-alphabetical-end
   )
   set_src(GAME_MAP GLOB_RECURSE src/game/map
@@ -2641,13 +3464,18 @@ if(CLIENT)
   )
   set(GAME_GENERATED_CLIENT
     # tidy-alphabetical-start
+    src/generated/checksum.cpp
     src/generated/client_data.cpp
     src/generated/client_data.h
     src/generated/client_data7.cpp
     src/generated/client_data7.h
     # tidy-alphabetical-end
   )
-  set(CLIENT_SRC ${ENGINE_CLIENT} ${PLATFORM_CLIENT} ${GAME_CLIENT} ${GAME_MAP} ${GAME_GENERATED_CLIENT})
+  # bestclient
+  set_source_files_properties(src/game/editor/multimapping/multimapping_session.cpp PROPERTIES
+    COMPILE_DEFINITIONS CONF_MULTIMAPPING_LEGACY_NAMES)
+  # bestclient
+  set(CLIENT_SRC ${ENGINE_CLIENT} ${PLATFORM_CLIENT} ${GAME_CLIENT} ${GAME_EDITOR} ${GAME_MAP} ${GAME_GENERATED_CLIENT})
 
   set(DEPS_CLIENT ${DEPS} ${GLEW_DEP})
 
@@ -2668,9 +3496,26 @@ if(CLIENT)
     ${OPUS_LIBRARIES}
     ${OGG_LIBRARIES}
 
+    ${TARGET_STEAMAPI}
+
     ${PLATFORM_CLIENT_LIBS}
     ${LIBS}
   )
+
+  if(DISCORD)
+    if(NOT DISCORD_DYNAMIC)
+      list(APPEND LIBS_CLIENT discord-shared)
+    else()
+      list(APPEND LIBS_CLIENT ${CMAKE_DL_LIBS})
+    endif()
+  endif()
+
+  if(DBUS_FOUND)
+    list(APPEND LIBS_CLIENT ${DBUS_LIBRARIES})
+  endif()
+  if(PULSE_SIMPLE_FOUND)
+    list(APPEND LIBS_CLIENT ${PULSE_SIMPLE_LIBRARIES})
+  endif()
 
   if(TARGET_OS STREQUAL "windows")
     set(VERSION_EXECUTABLE "${CLIENT_EXECUTABLE}")
@@ -2683,6 +3528,7 @@ if(CLIENT)
       set(CLIENT_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/client.manifest")
     else()
       set(CLIENT_MANIFEST "other/manifest/client.rc")
+      set_target_properties(${TARGET_STEAMAPI} PROPERTIES PREFIX "")
     endif()
   else()
     set(CLIENT_ICON)
@@ -2742,6 +3588,9 @@ if(CLIENT)
       PROPERTY OUTPUT_NAME ${CLIENT_EXECUTABLE}
   )
   target_link_libraries(game-client ${LIBS_CLIENT})
+  if(WIN32)
+    target_link_libraries(game-client psapi)
+  endif()
 
   if(TARGET_OS STREQUAL "ios")
     set(IOS_INFO_PLIST "${PROJECT_BINARY_DIR}/ios-Info.plist")
@@ -2765,11 +3614,26 @@ if(CLIENT)
   endif()
 
   if(MSVC)
+    target_compile_options(game-client PRIVATE /bigobj) # TClient, required for ChaiScript
     target_link_options(game-client PRIVATE /ENTRY:mainCRTStartup)
+    if(VIDEORECORDER AND FFMPEG_CUSTOM_STATIC)
+      # Bundled FFmpeg objects request the release static CRT (/MT). In Debug,
+      # resolve their CRT calls against the client's debug static CRT instead.
+      target_link_options(game-client PRIVATE $<$<CONFIG:Debug>:/NODEFAULTLIB:LIBCMT>)
+    endif()
   endif()
+
+  if(WIN32 AND NOT MSVC)
+    target_compile_options(game-client PRIVATE -Wa,-mbig-obj) # TClient, required for ChaiScript
+  endif()
+
+  # Silence warnings from ChaiScript
+  target_include_directories(game-client SYSTEM PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/engine/external/chaiscript)
 
   target_include_directories(game-client SYSTEM PRIVATE
     # tidy-alphabetical-start
+    ${DISCORDSDK_INCLUDE_DIRS}
     ${FFMPEG_INCLUDE_DIRS}
     ${FREETYPE_INCLUDE_DIRS}
     ${GLEW_INCLUDE_DIRS}
@@ -2786,6 +3650,10 @@ if(CLIENT)
     ${PLATFORM_CLIENT_INCLUDE_DIRS}
   )
 
+  if(STEAMAPI_KIND STREQUAL SHARED OR DISCORD_DYNAMIC)
+    set_own_rpath(game-client)
+  endif()
+
   if(GLEW_BUNDLED)
     target_compile_definitions(game-client PRIVATE CONF_GLEW_HAS_CONTEXT_INIT)
   endif()
@@ -2794,8 +3662,262 @@ if(CLIENT)
     target_compile_definitions(game-client PRIVATE CONF_BACKEND_VULKAN)
   endif()
 
+  if(DBUS_FOUND)
+    target_compile_definitions(game-client PRIVATE BC_MUSICPLAYER_HAS_DBUS=1)
+    target_include_directories(game-client SYSTEM PRIVATE ${DBUS_INCLUDE_DIRS})
+  else()
+    target_compile_definitions(game-client PRIVATE BC_MUSICPLAYER_HAS_DBUS=0)
+  endif()
+  if(PULSE_SIMPLE_FOUND)
+    target_compile_definitions(game-client PRIVATE BC_MUSICPLAYER_HAS_PULSE=1)
+    target_include_directories(game-client SYSTEM PRIVATE ${PULSE_SIMPLE_INCLUDE_DIRS})
+  else()
+    target_compile_definitions(game-client PRIVATE BC_MUSICPLAYER_HAS_PULSE=0)
+  endif()
+
   list(APPEND TARGETS_OWN game-client)
   list(APPEND TARGETS_LINK game-client)
+
+  if(WIN32)
+    set(VERSION_COMPANY "${CLIENT_EXECUTABLE} Team")
+    set(VERSION_PRODUCT_NAME "BestClient")
+    configure_file("other/versioninfo/updater.versioninfo.rc.in" "updater.versioninfo.rc")
+    configure_file("other/manifest/updater.manifest.in" "updater.manifest")
+    if(NOT MINGW)
+      set(UPDATER_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/updater.manifest")
+    else()
+      configure_file("other/manifest/updater.rc" "updater.rc" COPYONLY)
+      set(UPDATER_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/updater.rc")
+    endif()
+    add_executable(bestclient-updater WIN32
+      src/tools/bestclient_updater.cpp
+      other/icons/DDNet.rc
+      "${CMAKE_CURRENT_BINARY_DIR}/updater.versioninfo.rc"
+      ${UPDATER_MANIFEST}
+      ${ZLIB_DEP}
+    )
+    target_link_libraries(bestclient-updater shell32 ${ZLIB_LIBRARIES})
+    target_include_directories(bestclient-updater SYSTEM PRIVATE ${ZLIB_INCLUDE_DIRS})
+    set_property(TARGET bestclient-updater PROPERTY OUTPUT_NAME "bestclient-updater")
+    list(APPEND TARGETS_OWN bestclient-updater)
+    list(APPEND TARGETS_LINK bestclient-updater)
+  elseif(TARGET_OS STREQUAL "linux")
+    add_executable(bestclient-updater
+      src/tools/bestclient_updater_linux.cpp
+    )
+    target_link_libraries(bestclient-updater ${SDL2_LIBRARIES})
+    target_include_directories(bestclient-updater PRIVATE ${SDL2_INCLUDE_DIRS})
+    set_property(TARGET bestclient-updater PROPERTY OUTPUT_NAME "bestclient-updater")
+    list(APPEND TARGETS_OWN bestclient-updater)
+    list(APPEND TARGETS_LINK bestclient-updater)
+  endif()
+endif()
+
+
+########################################################################
+# SERVER
+########################################################################
+
+if(SERVER)
+  # Sources
+  set_src(ANTIBOT_SRC GLOB src/antibot
+    # tidy-alphabetical-start
+    antibot_data.h
+    antibot_interface.h
+    antibot_null.cpp
+    # tidy-alphabetical-end
+  )
+
+  set_src(ENGINE_SERVER_WITHOUT_MAIN GLOB_RECURSE src/engine/server
+    # tidy-alphabetical-start
+    antibot.cpp
+    antibot.h
+    authmanager.cpp
+    authmanager.h
+    databases/connection.cpp
+    databases/connection.h
+    databases/connection_pool.cpp
+    databases/connection_pool.h
+    databases/mysql.cpp
+    databases/sqlite.cpp
+    main.cpp
+    name_ban.cpp
+    name_ban.h
+    register.cpp
+    register.h
+    server.cpp
+    server.h
+    server_logger.cpp
+    server_logger.h
+    snap_id_pool.cpp
+    snap_id_pool.h
+    sql_string_helpers.cpp
+    sql_string_helpers.h
+    upnp.cpp
+    upnp.h
+    # tidy-alphabetical-end
+  )
+
+  list(REMOVE_ITEM ENGINE_SERVER_WITHOUT_MAIN "${PROJECT_SOURCE_DIR}/src/engine/server/main.cpp")
+
+  set_src(GAME_SERVER GLOB_RECURSE src/game/server
+    bestclient/training_server.cpp # bestclient
+    bestclient/training_server.h # bestclient
+    # tidy-alphabetical-start
+    ddracechat.cpp
+    ddracecommands.cpp
+    entities/character.cpp
+    entities/character.h
+    entities/door.cpp
+    entities/door.h
+    entities/dragger.cpp
+    entities/dragger.h
+    entities/dragger_beam.cpp
+    entities/dragger_beam.h
+    entities/gun.cpp
+    entities/gun.h
+    entities/laser.cpp
+    entities/laser.h
+    entities/light.cpp
+    entities/light.h
+    entities/pickup.cpp
+    entities/pickup.h
+    entities/plasma.cpp
+    entities/plasma.h
+    entities/projectile.cpp
+    entities/projectile.h
+    entity.cpp
+    entity.h
+    eventhandler.cpp
+    eventhandler.h
+    gamecontext.cpp
+    gamecontext.h
+    gamecontroller.cpp
+    gamecontroller.h
+    gamemodes/ddnet.cpp
+    gamemodes/ddnet.h
+    gamemodes/mod.cpp
+    gamemodes/mod.h
+    gameworld.cpp
+    gameworld.h
+    interactions.cpp
+    interactions.h
+    mutes.cpp
+    player.cpp
+    player.h
+    playermapping.cpp
+    playermapping.h
+    save.cpp
+    save.h
+    score.cpp
+    score.h
+    scoreworker.cpp
+    scoreworker.h
+    teams.cpp
+    teams.h
+    teehistorian.cpp
+    teehistorian.h
+    teeinfo.cpp
+    teeinfo.h
+    # tidy-alphabetical-end
+  )
+  set(GAME_GENERATED_SERVER
+    # tidy-alphabetical-start
+    src/generated/server_data.cpp
+    src/generated/server_data.h
+    src/generated/wordlist.h
+    # tidy-alphabetical-end
+  )
+  set(SERVER_SRC ${ENGINE_SERVER_WITHOUT_MAIN} ${GAME_SERVER} ${GAME_GENERATED_SERVER})
+  if(TARGET_OS STREQUAL "windows")
+    set(VERSION_EXECUTABLE "${SERVER_EXECUTABLE}")
+    set(VERSION_COMPANY "${CLIENT_EXECUTABLE} Team")
+    configure_file("other/versioninfo/versioninfo.rc.in" "server.versioninfo.rc")
+    set(SERVER_ICON "other/icons/DDNet-Server.rc")
+    set(SERVER_VERSIONINFO "${CMAKE_CURRENT_BINARY_DIR}/server.versioninfo.rc")
+  else()
+    set(SERVER_ICON)
+    set(SERVER_VERSIONINFO)
+  endif()
+
+  # Antibot
+  if(ANTIBOT)
+    set(TARGET_ANTIBOT antibot)
+    add_library(${TARGET_ANTIBOT} SHARED ${ANTIBOT_SRC})
+    list(APPEND TARGETS_OWN ${TARGET_ANTIBOT})
+  endif()
+
+  # Libraries
+  set(LIBS_SERVER
+    ${MINIUPNPC_LIBRARIES}
+    ${MYSQL_LIBRARIES}
+    ${TARGET_ANTIBOT}
+
+    ${LIBS}
+  )
+
+  add_library(game-server-without-main OBJECT
+    src/game/client/components/bestclient/training/training_file.cpp # bestclient
+    src/game/client/components/bestclient/training/training_map.cpp # bestclient
+      ${DEPS}
+      ${SERVER_SRC}
+  )
+  # tidy-alphabetical-start
+  add_dependencies(game-server-without-main generate_content_types)
+  add_dependencies(game-server-without-main generate_protocol)
+  # tidy-alphabetical-end
+  set_property(TARGET game-server-without-main
+      PROPERTY OUTPUT_NAME ${SERVER_EXECUTABLE}
+  )
+  target_link_libraries(game-server-without-main ${LIBS_SERVER})
+  list(APPEND TARGETS_OWN game-server-without-main)
+  list(APPEND TARGETS_LINK game-server-without-main)
+
+  # Target
+  if(TARGET_OS STREQUAL "android")
+    add_library(game-server SHARED
+      ${DEPS}
+      "${PROJECT_SOURCE_DIR}/src/engine/server/main.cpp"
+      ${SERVER_ICON}
+      ${SERVER_VERSIONINFO}
+      $<TARGET_OBJECTS:game-server-without-main>
+      # tidy-alphabetical-sort
+      $<TARGET_OBJECTS:engine-shared>
+      $<TARGET_OBJECTS:game-shared>
+      $<TARGET_OBJECTS:rust-bridge-shared>
+      # tidy-alphabetical-sort
+    )
+  else()
+    add_executable(game-server
+      ${DEPS}
+      "${PROJECT_SOURCE_DIR}/src/engine/server/main.cpp"
+      ${SERVER_ICON}
+      ${SERVER_VERSIONINFO}
+      $<TARGET_OBJECTS:game-server-without-main>
+      # tidy-alphabetical-sort
+      $<TARGET_OBJECTS:engine-shared>
+      $<TARGET_OBJECTS:game-shared>
+      $<TARGET_OBJECTS:rust-bridge-shared>
+      # tidy-alphabetical-sort
+    )
+  endif()
+  set_property(TARGET game-server
+      PROPERTY OUTPUT_NAME ${SERVER_EXECUTABLE}
+  )
+  target_link_libraries(game-server ${LIBS_SERVER})
+  list(APPEND TARGETS_OWN game-server)
+  list(APPEND TARGETS_LINK game-server)
+
+  if(TARGET_OS AND TARGET_OS STREQUAL "mac")
+    set(SERVER_LAUNCHER_SRC src/macos/server.mm)
+    add_executable(game-server-launcher ${SERVER_LAUNCHER_SRC})
+    set_property(TARGET game-server-launcher
+        PROPERTY OUTPUT_NAME ${SERVER_EXECUTABLE}-Launcher
+    )
+    target_link_libraries(game-server-launcher ${COCOA})
+    list(APPEND TARGETS_OWN game-server-launcher)
+    list(APPEND TARGETS_LINK game-server-launcher)
+  endif()
 endif()
 
 # Targets for compatibility with build commands previously available with Makefiles
@@ -2803,6 +3925,11 @@ if(CMAKE_GENERATOR MATCHES ".*Makefiles.*")
   if(TARGET game-client)
     add_custom_target(${CLIENT_EXECUTABLE})
     add_dependencies(${CLIENT_EXECUTABLE} game-client)
+  endif()
+
+  if(TARGET game-server)
+    add_custom_target(${SERVER_EXECUTABLE})
+    add_dependencies(${SERVER_EXECUTABLE} game-server)
   endif()
 endif()
 
@@ -2814,9 +3941,14 @@ if(TOOLS)
   set(TARGETS_TOOLS)
   set_src(TOOLS_SRC GLOB src/tools
     # tidy-alphabetical-start
+    bestclient_updater.cpp
+    bestclient_updater_linux.cpp
+    bestclient_updater_linux_font.h
+    bestclient_updater_linux_fs.h
     config_common.h
     config_retrieve.cpp
     config_store.cpp
+    crapnet.cpp
     demo_extract_chat.cpp
     dilate.cpp
     dummy_map.cpp
@@ -2831,6 +3963,8 @@ if(TOOLS)
     map_resave.cpp
     map_test.cpp
     packetgen.cpp
+    stun.cpp
+    twping.cpp
     unicode_confusables.cpp
     uuid.cpp
     # tidy-alphabetical-end
@@ -2839,10 +3973,12 @@ if(TOOLS)
     file(RELATIVE_PATH T "${PROJECT_SOURCE_DIR}/src/tools/" ${ABS_T})
     if(T MATCHES "\\.cpp$")
       string(REGEX REPLACE "\\.cpp$" "" TOOL "${T}")
+      if(TOOL MATCHES "^bestclient_updater(_linux)?$")
+        continue()
+      endif()
       if(TOOL MATCHES "^map_render$" AND NOT EGL_FOUND)
         continue()
       endif()
-      set(TOOL_INCLUDE_DIRS)
       set(TOOL_DEPS ${DEPS})
       set(TOOL_LIBS ${LIBS})
       unset(EXTRA_TOOL_SRC)
@@ -2912,24 +4048,59 @@ endif()
 add_custom_target(everything DEPENDS ${TARGETS_OWN})
 
 ########################################################################
+# CHECKSUM
+########################################################################
+
+if(DEV)
+  # Only do minimal checksumming in a DEV build.
+  set(CHECKSUM_SRC)
+endif()
+list(APPEND CHECKSUM_SRC
+  # tidy-alphabetical-start
+  ${PROJECT_SOURCE_DIR}/CMakeLists.txt
+  ${PROJECT_SOURCE_DIR}/scripts/checksum.py
+  # tidy-alphabetical-end
+)
+configure_file(cmake/checksummed_extra.txt checksummed_extra.txt)
+string(REPLACE ";" "\n" CHECKSUM_SRC_FILE "${CHECKSUM_SRC}")
+file(WRITE ${PROJECT_BINARY_DIR}/checksummed_files.txt ${CHECKSUM_SRC_FILE})
+
+add_custom_command(OUTPUT ${PROJECT_BINARY_DIR}/src/generated/checksum.cpp
+  COMMAND ${Python3_EXECUTABLE}
+    scripts/checksum.py
+    ${PROJECT_BINARY_DIR}/checksummed_files.txt
+    ${PROJECT_BINARY_DIR}/checksummed_extra.txt
+    > ${PROJECT_BINARY_DIR}/src/generated/checksum.cpp
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+  DEPENDS
+    ${CHECKSUM_SRC}
+    ${PROJECT_BINARY_DIR}/checksummed_files.txt
+    ${PROJECT_BINARY_DIR}/checksummed_extra.txt
+    scripts/checksum.py
+)
+
+########################################################################
 # TESTS
 ########################################################################
 
-if(BUILD_TESTING AND (GTEST_FOUND OR DOWNLOAD_GTEST))
+if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
   set_src(TESTS GLOB src/test
     # tidy-alphabetical-start
     aio_test.cpp
     bezier_test.cpp
     blocklist_driver_test.cpp
     bytes_be_test.cpp
+    chunk_header_test.cpp
     color_test.cpp
     compression_test.cpp
-    console_test.cpp
     csv_test.cpp
     datafile_test.cpp
     dbg_test.cpp
-    demo_test.cpp
+    demo_tee_edit_test.cpp
+    demo_tee_selection_test.cpp
+    editor_test.cpp
     fs_test.cpp
+    gameworld_test.cpp
     git_revision_test.cpp
     hash_test.cpp
     huffman_test.cpp
@@ -2942,20 +4113,30 @@ if(BUILD_TESTING AND (GTEST_FOUND OR DOWNLOAD_GTEST))
     mapitems_test.cpp
     math_test.cpp
     mem_test.cpp
+    mutes_test.cpp
+    name_ban_test.cpp
     net_test.cpp
     netaddr_test.cpp
+    network_test.cpp
     os_test.cpp
     packer_test.cpp
     prng_test.cpp
+    replace_words_test.cpp
+    score_test.cpp
     secure_random_test.cpp
+    server_test.cpp
+    serverbrowser_test.cpp
+    serverinfo_test.cpp
     snapshot_test.cpp
     str_test.cpp
     swap_endian_test.cpp
+    teehistorian_test.cpp
     test.cpp
     test.h
     thread_test.cpp
     time_test.cpp
     timestamp_test.cpp
+    training_map_test.cpp # bestclient
     unix_test.cpp
     uuid_test.cpp
     vmath_test.cpp
@@ -2966,29 +4147,66 @@ if(BUILD_TESTING AND (GTEST_FOUND OR DOWNLOAD_GTEST))
     # tidy-alphabetical-start
     src/engine/client/blocklist_driver.cpp
     src/engine/client/blocklist_driver.h
+    src/engine/client/serverbrowser.cpp
+    src/engine/client/serverbrowser.h
+    src/engine/client/serverbrowser_http.cpp
+    src/engine/client/serverbrowser_http.h
+    src/engine/client/serverbrowser_ping_cache.cpp
+    src/engine/client/serverbrowser_ping_cache.h
     src/engine/client/sqlite.cpp
+    src/game/client/components/censor.cpp
+    src/game/client/components/censor.h
+    src/game/client/demo_tee_edit.cpp
+    src/game/client/demo_tee_edit.h
     # tidy-alphabetical-end
   )
 
-  set(TARGET_TESTRUNNER ddrender-tests)
+  set(TARGET_TESTRUNNER testrunner)
   add_executable(${TARGET_TESTRUNNER} EXCLUDE_FROM_ALL
     ${TESTS}
     ${TESTS_EXTRA}
     # tidy-alphabetical-start
     $<TARGET_OBJECTS:engine-gfx>
     $<TARGET_OBJECTS:engine-shared>
+    $<TARGET_OBJECTS:game-server-without-main>
     $<TARGET_OBJECTS:game-shared>
     $<TARGET_OBJECTS:rust-bridge-shared>
     # tidy-alphabetical-end
     ${DEPS}
   )
-  target_link_libraries(${TARGET_TESTRUNNER} ${PNG_LIBRARIES} ${GTEST_LIBRARIES} ${LIBS})
+  target_link_libraries(${TARGET_TESTRUNNER} ${PNG_LIBRARIES} ${GTEST_LIBRARIES} ${LIBS_SERVER})
   target_include_directories(${TARGET_TESTRUNNER} SYSTEM PRIVATE ${GTEST_INCLUDE_DIRS})
 
   list(APPEND TARGETS_OWN ${TARGET_TESTRUNNER})
   list(APPEND TARGETS_LINK ${TARGET_TESTRUNNER})
 
-  add_test(NAME ddrender-tests COMMAND ddrender-tests)
+  add_custom_target(run_cxx_tests
+    COMMAND $<TARGET_FILE:${TARGET_TESTRUNNER}> --gtest_brief=1 ${TESTRUNNER_ARGS}
+    COMMENT Running unit tests
+    DEPENDS ${TARGET_TESTRUNNER}
+    USES_TERMINAL
+  )
+  add_custom_target(run_tests
+    DEPENDS run_cxx_tests
+  )
+  add_custom_target(run_cxx_tests_verbose
+    COMMAND $<TARGET_FILE:${TARGET_TESTRUNNER}> --no-capture ${TESTRUNNER_ARGS}
+    COMMENT Running unit tests
+    DEPENDS ${TARGET_TESTRUNNER}
+    USES_TERMINAL
+  )
+  add_custom_target(run_tests_verbose
+    DEPENDS run_cxx_tests_verbose
+  )
+  if(NOT MSVC OR CMAKE_BUILD_TYPE STREQUAL Release OR CMAKE_BUILD_TYPE STREQUAL RelWithDebInfo OR CMAKE_BUILD_TYPE STREQUAL MinSizeRel)
+    # On MSVC, Rust tests only work in the release mode because we link our C++
+    # code with the debug C standard library (/MTd) but Rust only supports
+    # linking to the release C standard library (/MT).
+    #
+    # See also https://github.com/rust-lang/rust/issues/39016.
+    add_dependencies(run_tests run_rust_tests)
+    add_dependencies(run_tests_verbose run_rust_tests)
+  endif()
 endif()
 
 if(ENABLE_IPO AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -3088,10 +4306,10 @@ function(regex_inverted VAR)
   set(${VAR} ${RESULT} PARENT_SCOPE)
 endfunction()
 
-set(CPACK_PACKAGE_NAME ${PROJECT_NAME})
+set(CPACK_PACKAGE_NAME "bestclient") # bestclient
 set(CPACK_GENERATOR TGZ TXZ)
 set(CPACK_ARCHIVE_COMPONENT_INSTALL ON)
-if(MSVC OR TARGET_OS STREQUAL "mac")
+if(TARGET_OS STREQUAL "mac")
   set(CPACK_STRIP_FILES FALSE)
 elseif(TARGET_OS STREQUAL "windows" AND TARGET_CPU_ARCHITECTURE STREQUAL "arm64")
   set(CPACK_STRIP_FILES FALSE)
@@ -3102,10 +4320,10 @@ else()
 endif()
 set(CPACK_COMPONENTS_ALL portable)
 set(CPACK_SOURCE_GENERATOR ZIP TGZ TBZ2 TXZ)
-set(CPACK_PACKAGE_VERSION_MAJOR ${PROJECT_VERSION_MAJOR})
-set(CPACK_PACKAGE_VERSION_MINOR ${PROJECT_VERSION_MINOR})
-set(CPACK_PACKAGE_VERSION_PATCH ${PROJECT_VERSION_PATCH})
-set(CPACK_PACKAGE_VERSION ${VERSION})
+set(CPACK_PACKAGE_VERSION_MAJOR ${BESTCLIENT_VERSION_MAJOR}) # bestclient
+set(CPACK_PACKAGE_VERSION_MINOR ${BESTCLIENT_VERSION_MINOR})
+set(CPACK_PACKAGE_VERSION_PATCH ${BESTCLIENT_VERSION_PATCH})
+set(CPACK_PACKAGE_VERSION ${BESTCLIENT_PACKAGE_VERSION}) # bestclient
 set(CPACK_SYSTEM_NAME ${CMAKE_SYSTEM_NAME})
 
 if(TARGET_OS AND TARGET_BITS)
@@ -3150,10 +4368,7 @@ set(CPACK_ARCHIVE_PORTABLE_FILE_NAME ${CPACK_PACKAGE_FILE_NAME})
 set(CPACK_SOURCE_PACKAGE_FILE_NAME ${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-src)
 set(CPACK_SOURCE_FILES
   # tidy-alphabetical-start
-  .cargo/
   CMakeLists.txt
-  Cargo.lock
-  Cargo.toml
   README.md
   cmake/
   data/
@@ -3207,8 +4422,17 @@ set(CPACK_TARGETS)
 if(TARGET game-client)
   list(APPEND CPACK_TARGETS game-client)
 endif()
+if(TARGET bestclient-updater)
+  list(APPEND CPACK_TARGETS bestclient-updater)
+endif()
+if(TARGET game-server)
+  list(APPEND CPACK_TARGETS game-server)
+endif()
 list(APPEND CPACK_TARGETS ${TARGET_TOOLS})
 
+if(STEAMAPI_KIND STREQUAL SHARED)
+  list(APPEND CPACK_TARGETS ${TARGET_STEAMAPI})
+endif()
 if(TARGET_OS STREQUAL "emscripten")
   set(CPACK_DIRS)
 else()
@@ -3217,6 +4441,7 @@ endif()
 list(APPEND CPACK_DIRS ${COPY_DIRS})
 set(CPACK_FILES
   license.txt
+  steam_appid.txt
   ${COPY_FILES}
 )
 if(NOT TARGET_OS STREQUAL "emscripten")
@@ -3235,21 +4460,33 @@ endif()
 
 if(NOT DEV)
   include(GNUInstallDirs)
-  install(DIRECTORY data DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/ddrender COMPONENT data)
+  install(DIRECTORY data DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/ddnet COMPONENT data)
   if(TARGET game-client)
     install(TARGETS game-client DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT client)
   endif()
-  install(TARGETS ${TARGETS_TOOLS} DESTINATION ${CMAKE_INSTALL_LIBDIR}/ddrender COMPONENT tools)
+  if(STEAMAPI_KIND STREQUAL SHARED)
+    install(TARGETS ${TARGET_STEAMAPI} DESTINATION ${CMAKE_INSTALL_LIBDIR}/ddnet COMPONENT client)
+  endif()
+  if(TARGET game-server)
+    install(TARGETS game-server DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT server)
+  endif()
+  if(ANTIBOT)
+    install(TARGETS ${TARGET_ANTIBOT} DESTINATION ${CMAKE_INSTALL_LIBDIR}/ddnet COMPONENT server)
+  endif()
+  install(TARGETS ${TARGETS_TOOLS} DESTINATION ${CMAKE_INSTALL_LIBDIR}/ddnet COMPONENT tools)
   if(TARGET game-client)
-    install(FILES other/ddrender.desktop DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications COMPONENT client)
+    install(FILES other/ddnet.desktop DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications COMPONENT client)
   endif()
   foreach(SIZE 16 32 48 256)
     if(TARGET game-client)
-      install(FILES other/icons/DDNet_${SIZE}x${SIZE}x32.png DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/${SIZE}x${SIZE}/apps RENAME ddrender.png COMPONENT client)
+      install(FILES other/icons/DDNet_${SIZE}x${SIZE}x32.png DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/${SIZE}x${SIZE}/apps RENAME ddnet.png COMPONENT client)
+    endif()
+    if(TARGET game-server)
+      install(FILES other/icons/DDNet-Server_${SIZE}x${SIZE}x32.png DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/${SIZE}x${SIZE}/apps RENAME ddnet-server.png COMPONENT server)
     endif()
   endforeach()
   foreach(file ${VULKAN_SHADER_OUTPUT_PATHS})
-    install(FILES ${file} DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/ddrender/data/shader/vulkan COMPONENT client)
+    install(FILES ${file} DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/ddnet/data/shader/vulkan COMPONENT client)
   endforeach()
 endif()
 
@@ -3269,6 +4506,10 @@ set(PACKAGE_TARGETS)
 if(CLIENT AND DMGBUILD_FOUND)
   file(MAKE_DIRECTORY bundle/client/)
   configure_file(other/bundle/client/Info.plist.in bundle/client/Info.plist)
+  if(SERVER)
+    file(MAKE_DIRECTORY bundle/server/)
+    configure_file(other/bundle/server/Info.plist.in bundle/server/Info.plist)
+  endif()
 
   set(DMG_TMPDIR pack_${CPACK_PACKAGE_FILE_NAME}_dmg)
   set(DMG_MKDIRS
@@ -3280,6 +4521,18 @@ if(CLIENT AND DMGBUILD_FOUND)
     ${CLIENT_EXECUTABLE}.app/Contents/Resources
     # tidy-alphabetical-end
   )
+  if(SERVER)
+    list(APPEND DMG_MKDIRS
+      # tidy-alphabetical-start
+      ${SERVER_EXECUTABLE}.app
+      ${SERVER_EXECUTABLE}.app/Contents
+      ${SERVER_EXECUTABLE}.app/Contents/MacOS
+      ${SERVER_EXECUTABLE}.app/Contents/Resources
+      ${SERVER_EXECUTABLE}.app/Contents/Resources/data
+      ${SERVER_EXECUTABLE}.app/Contents/Resources/data/mapres
+      # tidy-alphabetical-end
+    )
+  endif()
   set(DMG_MKDIR_COMMANDS)
   foreach(dir ${DMG_MKDIRS})
     list(APPEND DMG_MKDIR_COMMANDS COMMAND ${CMAKE_COMMAND} -E make_directory ${DMG_TMPDIR}/${dir})
@@ -3290,15 +4543,23 @@ if(CLIENT AND DMGBUILD_FOUND)
     list(APPEND TARGET_TOOLS_FILES $<TARGET_FILE:${target}>)
   endforeach()
 
+  if(EXTERNAL_STEAM_API_DYLIB)
+    set(STEAM_API_DYLIB_FOR_PACKAGE "${EXTERNAL_STEAM_API_DYLIB}")
+  else()
+    set(STEAM_API_DYLIB_FOR_PACKAGE "${PROJECT_BINARY_DIR}/libsteam_api.dylib")
+  endif()
+
   if(MACOS_CODESIGN)
     set(CODESIGN_COMMANDS
         # tidy-alphabetical-start
         COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/SDL2.framework
+        COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/discord_game_sdk.dylib
         COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/libavcodec.61.dylib
         COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/libavformat.61.dylib
         COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/libavutil.59.dylib
         COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/libfreetype.6.dylib
         COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/libpng16.16.dylib
+        COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/libsteam_api.dylib
         COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/libswresample.5.dylib
         COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/libswscale.8.dylib
         # tidy-alphabetical-end
@@ -3308,6 +4569,11 @@ if(CLIENT AND DMGBUILD_FOUND)
           COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/MacOS/${target}
       )
     endforeach()
+    if(SERVER)
+      list(APPEND CODESIGN_COMMANDS
+          COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/MacOS/${SERVER_EXECUTABLE}
+      )
+    endif()
     list(APPEND CODESIGN_COMMANDS
         COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/MacOS/${CLIENT_EXECUTABLE}
 
@@ -3315,13 +4581,49 @@ if(CLIENT AND DMGBUILD_FOUND)
         # Verify signature
         COMMAND codesign --verify --deep --strict --verbose=2 "${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app"
     )
+    if(SERVER)
+      list(APPEND CODESIGN_COMMANDS
+        COMMAND codesign --force --options runtime --timestamp --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app/Contents/MacOS/${SERVER_EXECUTABLE}
+
+        COMMAND codesign --force --options runtime --timestamp --deep --sign "${MACOS_APP_IDENTITY}" ${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app
+        # Verify signature
+        COMMAND codesign --verify --deep --strict --verbose=2 "${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app"
+      )
+    endif()
   else()
     set(CODESIGN_COMMANDS)
   endif()
 
-  set(DMGBUILD_COMMAND
-    COMMAND dmgbuild -s ${PROJECT_SOURCE_DIR}/other/dmgsettings.py -D client=${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app -D background=${PROJECT_SOURCE_DIR}/other/dmgbackground_single.png "${CPACK_PACKAGE_NAME} ${CPACK_PACKAGE_VERSION}" ${CPACK_PACKAGE_FILE_NAME}.dmg
-  )
+  if(SERVER)
+    set(DMG_SERVER_COMMANDS
+      COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/data/maps ${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app/Contents/Resources/data/maps
+      COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/data/autoexec_server.cfg ${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app/Contents/Resources/data/
+      COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/other/icons/${SERVER_EXECUTABLE}.icns ${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app/Contents/Resources/
+      COMMAND ${CMAKE_COMMAND} -E copy bundle/server/Info.plist ${PROJECT_SOURCE_DIR}/other/bundle/server/PkgInfo ${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app/Contents/
+      COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:game-server> $<TARGET_FILE:game-server-launcher> ${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app/Contents/MacOS/
+      COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/darwin_strip_rpath.py ${CMAKE_OTOOL} ${CMAKE_INSTALL_NAME_TOOL} ${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app/Contents/MacOS/${SERVER_EXECUTABLE}
+      COMMAND ${CMAKE_COMMAND} -E copy ${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app/Contents/MacOS/${SERVER_EXECUTABLE} ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/MacOS/${SERVER_EXECUTABLE}
+    )
+    set(DMG_SERVER_DEPENDS
+      game-server-launcher
+      game-server
+      ${PROJECT_BINARY_DIR}/bundle/server/Info.plist
+      # tidy-alphabetical-start
+      other/bundle/server/PkgInfo
+      other/dmgbackground.png
+      other/icons/${SERVER_EXECUTABLE}.icns
+      # tidy-alphabetical-end
+    )
+    set(DMGBUILD_COMMAND
+      COMMAND dmgbuild -s ${PROJECT_SOURCE_DIR}/other/dmgsettings.py -D client=${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app -D server=${DMG_TMPDIR}/${SERVER_EXECUTABLE}.app -D background=${PROJECT_SOURCE_DIR}/other/dmgbackground.png "${CPACK_PACKAGE_NAME} ${CPACK_PACKAGE_VERSION}" ${CPACK_PACKAGE_FILE_NAME}.dmg
+    )
+  else()
+    set(DMG_SERVER_COMMANDS)
+    set(DMG_SERVER_DEPENDS other/dmgbackground_single.png)
+    set(DMGBUILD_COMMAND
+      COMMAND dmgbuild -s ${PROJECT_SOURCE_DIR}/other/dmgsettings.py -D client=${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app -D background=${PROJECT_SOURCE_DIR}/other/dmgbackground_single.png "${CPACK_PACKAGE_NAME} ${CPACK_PACKAGE_VERSION}" ${CPACK_PACKAGE_FILE_NAME}.dmg
+    )
+  endif()
 
   add_custom_command(OUTPUT ${CPACK_PACKAGE_FILE_NAME}.dmg
     COMMAND ${CMAKE_COMMAND} -E remove_directory ${DMG_TMPDIR}
@@ -3329,21 +4631,26 @@ if(CLIENT AND DMGBUILD_FOUND)
 
     # CLIENT
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/data ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Resources/data
-    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/other/icons/DDNet.icns ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Resources/
+    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/other/icons/${CLIENT_EXECUTABLE}.icns ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Resources/
     COMMAND ${CMAKE_COMMAND} -E copy bundle/client/Info.plist ${PROJECT_SOURCE_DIR}/other/bundle/client/PkgInfo ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:game-client> ${TARGET_TOOLS_FILES} ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/MacOS/
-    COMMAND /bin/cp -a ${DDNET_LIBS_DIR}/sdl/${LIB_DIR}/SDL2.framework ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
+    COMMAND /bin/cp -a ${PROJECT_SOURCE_DIR}/ddnet-libs/sdl/${LIB_DIR}/SDL2.framework ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
     # tidy-alphabetical-start
-    COMMAND ${CMAKE_COMMAND} -E copy ${DDNET_LIBS_DIR}/ffmpeg/${LIB_DIR}/libavcodec.61.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
-    COMMAND ${CMAKE_COMMAND} -E copy ${DDNET_LIBS_DIR}/ffmpeg/${LIB_DIR}/libavformat.61.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
-    COMMAND ${CMAKE_COMMAND} -E copy ${DDNET_LIBS_DIR}/ffmpeg/${LIB_DIR}/libavutil.59.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
-    COMMAND ${CMAKE_COMMAND} -E copy ${DDNET_LIBS_DIR}/ffmpeg/${LIB_DIR}/libswresample.5.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
-    COMMAND ${CMAKE_COMMAND} -E copy ${DDNET_LIBS_DIR}/ffmpeg/${LIB_DIR}/libswscale.8.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
-    COMMAND ${CMAKE_COMMAND} -E copy ${DDNET_LIBS_DIR}/freetype/${LIB_DIR}/libfreetype.6.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
-    COMMAND ${CMAKE_COMMAND} -E copy ${DDNET_LIBS_DIR}/png/${LIB_DIR}/libpng16.16.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
+    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/ddnet-libs/discord/${LIB_DIR}/discord_game_sdk.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
+    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/ddnet-libs/ffmpeg/${LIB_DIR}/libavcodec.61.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
+    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/ddnet-libs/ffmpeg/${LIB_DIR}/libavformat.61.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
+    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/ddnet-libs/ffmpeg/${LIB_DIR}/libavutil.59.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
+    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/ddnet-libs/ffmpeg/${LIB_DIR}/libswresample.5.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
+    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/ddnet-libs/ffmpeg/${LIB_DIR}/libswscale.8.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
+    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/ddnet-libs/freetype/${LIB_DIR}/libfreetype.6.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
+    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/ddnet-libs/png/${LIB_DIR}/libpng16.16.dylib ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
     # tidy-alphabetical-end
+    COMMAND ${CMAKE_COMMAND} -E copy ${STEAM_API_DYLIB_FOR_PACKAGE} ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Frameworks/
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/darwin_strip_rpath.py ${CMAKE_OTOOL} ${CMAKE_INSTALL_NAME_TOOL} ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/MacOS/${CLIENT_EXECUTABLE}
     COMMAND ${CMAKE_INSTALL_NAME_TOOL} -add_rpath @loader_path/../Frameworks ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/MacOS/${CLIENT_EXECUTABLE}
+
+    # SERVER
+    ${DMG_SERVER_COMMANDS}
 
     ${CODESIGN_COMMANDS}
 
@@ -3352,13 +4659,14 @@ if(CLIENT AND DMGBUILD_FOUND)
 
     DEPENDS
       game-client
+      ${TARGET_STEAMAPI}
       ${PROJECT_BINARY_DIR}/bundle/client/Info.plist
-      other/dmgbackground_single.png
+      ${DMG_SERVER_DEPENDS}
       # tidy-alphabetical-start
       data
       other/bundle/client/PkgInfo
       other/dmgsettings.py
-      other/icons/DDNet.icns
+      other/icons/${CLIENT_EXECUTABLE}.icns
       # tidy-alphabetical-end
   )
   add_custom_target(package_dmg DEPENDS ${CPACK_PACKAGE_FILE_NAME}.dmg)
@@ -3377,17 +4685,13 @@ foreach(ext zip tar.gz tar.xz)
   set(COPY_TARGET_COMMANDS)
   set(STRIP_TARGET_COMMANDS)
   foreach(file ${CPACK_FILES})
-    # Bundled libraries can live outside the source tree.
-    get_filename_component(source_file "${file}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
-    list(APPEND COPY_FILE_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy "${source_file}" ${TMPDIR}/)
+    list(APPEND COPY_FILE_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/${file} ${TMPDIR}/)
   endforeach()
   foreach(file ${CPACK_GEN_FILES})
     list(APPEND COPY_FILE_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_BINARY_DIR}/${file} ${TMPDIR}/${file})
   endforeach()
   foreach(dir ${CPACK_DIRS})
-    get_filename_component(source_dir "${dir}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
-    get_filename_component(dir_name "${dir}" NAME)
-    list(APPEND COPY_DIR_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy_directory "${source_dir}" ${TMPDIR}/${dir_name})
+    list(APPEND COPY_DIR_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/${dir} ${TMPDIR}/${dir})
   endforeach()
   foreach(target ${CPACK_TARGETS})
     if(TARGET_OS STREQUAL "emscripten")
@@ -3462,6 +4766,12 @@ macro(source_group_tree dir)
 endmacro()
 source_group_tree(src)
 
+if(ANTIBOT)
+  # Allow the antibot library to use functions from the server binary.
+  add_linker_flag_if_supported(OUR_FLAGS_LINK -rdynamic)
+  set_own_rpath(game-server)
+endif()
+
 set(TARGETS ${TARGETS_OWN} ${TARGETS_DEP})
 
 foreach(target ${TARGETS})
@@ -3525,13 +4835,17 @@ foreach(target ${TARGETS_LINK})
 endforeach()
 
 if(PRECOMPILE_HEADERS AND NOT CMAKE_VERSION VERSION_LESS 3.16)
-  foreach(target engine-shared game-client game-shared ddrender-tests)
+  if(CLIENT AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    # Clang can fail to emit the voice ring buffer template with the shared PCH.
+    set_source_files_properties(src/game/client/components/bestclient/voice/voice.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+  endif()
+  foreach(target engine-shared game-client game-server-without-main game-shared testrunner)
     if(TARGET ${target})
       target_precompile_headers(${target} PRIVATE src/pch.h)
     endif()
   endforeach()
-  if(TARGET ddrender-tests)
-    target_precompile_headers(ddrender-tests PRIVATE <gtest/gtest.h>)
+  if(TARGET testrunner)
+    target_precompile_headers(testrunner PRIVATE <gtest/gtest.h>)
   endif()
 endif()
 
@@ -3555,7 +4869,9 @@ foreach(target ${TARGETS_OWN})
     # See https://learn.microsoft.com/en-us/windows/win32/winprog/using-the-windows-headers
     target_compile_definitions(${target} PRIVATE NOMINMAX) # windows.h shouldn't define min/max macros
     target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN) # windows.h shouldn't define the name IStorage
-    target_compile_definitions(${target} PRIVATE NOGDI) # wingdi.h shouldn't define the name ERROR
+    if(NOT "${target}" STREQUAL "bestclient-updater")
+      target_compile_definitions(${target} PRIVATE NOGDI) # wingdi.h shouldn't define the name ERROR
+    endif()
     # 0x0501 (Windows XP) is required for mingw to get getaddrinfo to work
     # 0x0600 (Windows Vista) is required to use RegGetValueW and RegDeleteTreeW
     target_compile_definitions(${target} PRIVATE NTDDI_VERSION=0x06000000) # Minimum OS version (new macro, since Vista)
@@ -3591,8 +4907,19 @@ foreach(target ${TARGETS_OWN})
     target_compile_definitions(${target} PRIVATE CONF_OPENSSL)
     target_include_directories(${target} SYSTEM PRIVATE ${CRYPTO_INCLUDE_DIRS})
   endif()
+  if(WEBSOCKETS)
+    target_compile_definitions(${target} PRIVATE CONF_WEBSOCKETS)
+    target_include_directories(${target} SYSTEM PRIVATE ${WEBSOCKETS_INCLUDE_DIRS})
+  endif()
+  if(UPNP)
+    target_compile_definitions(${target} PRIVATE CONF_UPNP)
+    target_include_directories(${target} SYSTEM PRIVATE ${MINIUPNPC_INCLUDE_DIRS})
+  endif()
   if(VIDEORECORDER)
     target_compile_definitions(${target} PRIVATE CONF_VIDEORECORDER)
+  endif()
+  if(ANTIBOT)
+    target_compile_definitions(${target} PRIVATE CONF_ANTIBOT)
   endif()
   if(EXCEPTION_HANDLING)
     target_compile_definitions(${target} PRIVATE CONF_CRASHDUMP)
@@ -3600,9 +4927,31 @@ foreach(target ${TARGETS_OWN})
   if(HEADLESS_CLIENT)
     target_compile_definitions(${target} PRIVATE CONF_HEADLESS_CLIENT)
   endif()
-  if(VERSION)
-    target_compile_definitions(${target} PRIVATE GAME_RELEASE_VERSION_INTERNAL=${VERSION})
+  if(MYSQL)
+    target_compile_definitions(${target} PRIVATE CONF_MYSQL)
+    target_include_directories(${target} SYSTEM PRIVATE ${MYSQL_INCLUDE_DIRS})
   endif()
+  if(TEST_MYSQL)
+    target_compile_definitions(${target} PRIVATE CONF_TEST_MYSQL)
+  endif()
+  if(AUTOUPDATE)
+    target_compile_definitions(${target} PRIVATE CONF_AUTOUPDATE)
+  endif()
+  if(INFORM_UPDATE)
+    target_compile_definitions(${target} PRIVATE CONF_INFORM_UPDATE)
+  endif()
+  # if(STEAM)
+  #   target_compile_definitions(${target} PRIVATE PLATFORM_SUFFIX=-steam)
+  # endif()
+  if(DISCORD)
+    target_compile_definitions(${target} PRIVATE CONF_DISCORD)
+    if(DISCORD_DYNAMIC)
+      target_compile_definitions(${target} PRIVATE CONF_DISCORD_DYNAMIC)
+    endif()
+  endif()
+  # if(VERSION)
+  #   target_compile_definitions(${target} PRIVATE GAME_RELEASE_VERSION_INTERNAL=${VERSION})
+  # endif()
   if(TARGET_OS STREQUAL "android")
     if(ANDROID_PACKAGE_NAME)
       target_compile_definitions(${target} PRIVATE ANDROID_PACKAGE_NAME="${ANDROID_PACKAGE_NAME}")
@@ -3625,3 +4974,21 @@ foreach(target ${TARGETS_DEP})
     target_compile_options(${target} PRIVATE ${OUR_FLAGS_DEP})
   endif()
 endforeach()
+
+foreach(target game-server game-server-without-main)
+  if(TARGET ${target} AND OUR_FLAGS_SERVER)
+    target_compile_options(${target} PRIVATE ${OUR_FLAGS_SERVER})
+  endif()
+endforeach()
+
+if(TARGET_OS STREQUAL "windows" AND STEAM AND NOT CMAKE_BUILD_TYPE STREQUAL Debug)
+  add_custom_command(
+    TARGET game-client POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_SOURCE_DIR}/steam_api.dll"
+      "$<TARGET_FILE_DIR:game-client>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_SOURCE_DIR}/steam_appid.txt"
+      "$<TARGET_FILE_DIR:game-client>"
+  )
+endif()

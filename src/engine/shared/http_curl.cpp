@@ -73,12 +73,6 @@ bool CHttpRequestCurl::ConfigureHandle(CURL *pHandle)
 		curl_easy_setopt(pHandle, CURLOPT_VERBOSE, 1L);
 		curl_easy_setopt(pHandle, CURLOPT_DEBUGFUNCTION, CurlDebug);
 	}
-	long Protocols = CURLPROTO_HTTPS;
-	if(g_Config.m_HttpAllowInsecure)
-	{
-		Protocols |= CURLPROTO_HTTP;
-	}
-
 	curl_easy_setopt(pHandle, CURLOPT_ERRORBUFFER, m_aErr);
 
 	curl_easy_setopt(pHandle, CURLOPT_CONNECTTIMEOUT_MS, m_Timeout.m_ConnectTimeoutMs);
@@ -95,6 +89,16 @@ bool CHttpRequestCurl::ConfigureHandle(CURL *pHandle)
 		curl_easy_setopt(pHandle, CURLOPT_TIMECONDITION, CURL_TIMECOND_IFMODSINCE);
 	}
 
+	// bestclient
+	const bool AllowHttp = g_Config.m_HttpAllowInsecure || m_AllowHttp;
+#if LIBCURL_VERSION_NUM >= 0x075500
+	const char *pProtocols = AllowHttp ? "https,http" : "https";
+	curl_easy_setopt(pHandle, CURLOPT_PROTOCOLS_STR, pProtocols);
+	curl_easy_setopt(pHandle, CURLOPT_REDIR_PROTOCOLS_STR, pProtocols);
+#else
+	long Protocols = CURLPROTO_HTTPS;
+	if(AllowHttp)
+		Protocols |= CURLPROTO_HTTP;
 	// ‘CURLOPT_PROTOCOLS’ is deprecated: since 7.85.0. Use CURLOPT_PROTOCOLS_STR
 	// Wait until all platforms have 7.85.0
 #ifdef __GNUC__
@@ -102,12 +106,15 @@ bool CHttpRequestCurl::ConfigureHandle(CURL *pHandle)
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
 	curl_easy_setopt(pHandle, CURLOPT_PROTOCOLS, Protocols);
-	// Note that ‘CURLOPT_REDIR_PROTOCOLS’ does not need to be set explicitly,
-	// as redirects are only allowed for the same protocols specified above.
+	curl_easy_setopt(pHandle, CURLOPT_REDIR_PROTOCOLS, Protocols);
 #ifdef __GNUC__
 #pragma GCC diagnostic pop
 #endif
-	curl_easy_setopt(pHandle, CURLOPT_FOLLOWLOCATION, 1L);
+#endif
+	curl_easy_setopt(pHandle, CURLOPT_FOLLOWLOCATION, m_FollowRedirects ? 1L : 0L);
+	if(m_DirectConnection)
+		curl_easy_setopt(pHandle, CURLOPT_NOPROXY, "*");
+	// bestclient
 	curl_easy_setopt(pHandle, CURLOPT_MAXREDIRS, 4L);
 	if(m_FailOnErrorStatus)
 	{
@@ -135,6 +142,15 @@ bool CHttpRequestCurl::ConfigureHandle(CURL *pHandle)
 #pragma GCC diagnostic pop
 #endif
 	curl_easy_setopt(pHandle, CURLOPT_IPRESOLVE, m_IpResolve == IPRESOLVE::V4 ? CURL_IPRESOLVE_V4 : (m_IpResolve == IPRESOLVE::V6 ? CURL_IPRESOLVE_V6 : CURL_IPRESOLVE_WHATEVER));
+	// bestclient
+	curl_easy_setopt(pHandle, CURLOPT_SSL_VERIFYPEER, m_VerifyPeer ? 1L : 0L);
+	curl_easy_setopt(pHandle, CURLOPT_SSL_VERIFYHOST, m_VerifyPeer ? 2L : 0L);
+	if(!m_CaInfoBlob.empty())
+	{
+		curl_blob CaInfoBlob{const_cast<char *>(m_CaInfoBlob.data()), m_CaInfoBlob.size(), CURL_BLOB_NOCOPY};
+		curl_easy_setopt(pHandle, CURLOPT_CAINFO_BLOB, &CaInfoBlob);
+	}
+	// bestclient
 	if(g_Config.m_Bindaddr[0] != '\0')
 	{
 		curl_easy_setopt(pHandle, CURLOPT_INTERFACE, g_Config.m_Bindaddr);
@@ -333,6 +349,18 @@ CHttpCurl::~CHttpCurl()
 void CHttpCurl::Run(std::shared_ptr<IHttpRequest> pRequest)
 {
 	std::shared_ptr<CHttpRequestCurl> pRequestImpl = std::static_pointer_cast<CHttpRequestCurl>(pRequest);
+	// DDRender has no online play page. Skip automatic server, player and updater queries.
+	for(const char *pPrefix : {"https://master1.ddnet.org/", "https://master2.ddnet.org/", "https://master3.ddnet.org/", "https://master4.ddnet.org/", "https://info.ddnet.org/", "https://150.241.70.188:8779/", "https://update.tclient.app/", "https://eternal-gores.com/api/profiles/", "https://legit.tw/api_finished_maps.php", "https://raw.githubusercontent.com/TaterClient/ddnet-custom-communities/"})
+	{
+		if(str_startswith(pRequestImpl->m_aUrl, pPrefix))
+		{
+			pRequestImpl->LogProgress(HTTPLOG::NONE);
+			str_copy(pRequestImpl->m_aErr, "Offline demo utility");
+			pRequestImpl->Abort();
+			pRequestImpl->OnCompletionInternal(nullptr, CURLE_ABORTED_BY_CALLBACK);
+			return;
+		}
+	}
 	std::unique_lock Lock(m_Lock);
 	if(m_Shutdown || m_State == CHttpCurl::ERROR)
 	{

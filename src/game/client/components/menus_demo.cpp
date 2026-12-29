@@ -3,6 +3,7 @@
 
 #include "maplayers.h"
 #include "menus.h"
+#include "demo_camera_track.h"
 
 #include <base/fs.h>
 #include <base/hash.h>
@@ -21,14 +22,19 @@
 #include <engine/textrender.h>
 
 #include <generated/client_data.h>
+#include <generated/protocol.h>
 
+#include <game/client/bc_menu_badges.h> // bestclient
+#include <game/client/components/bestclient/demo_tee_editor.h> // bestclient
 #include <game/client/components/console.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 #include <game/client/ui_listbox.h>
 #include <game/localization.h>
 
+#include <algorithm>
 #include <chrono>
+#include <vector>
 
 using namespace std::chrono_literals;
 
@@ -154,21 +160,6 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 		m_SkipDurationIndex = NumDurationLabels - 1;
 	}
 
-	if(Input()->KeyPress(KEY_C) && g_Config.m_ClDemoKeyboardShortcuts && m_DemoPlayerState == DEMOPLAYER_NONE &&
-		!Ui()->IsPopupOpen() && !GameClient()->m_GameConsole.IsActive() && !VideoRendering)
-	{
-		Client()->Disconnect();
-		return;
-	}
-
-	// The pause key also resumes exports configured to start paused.
-	if(VideoRendering && pInfo->m_Paused && !g_Config.m_ClDemoKeyboardShortcuts &&
-		!GameClient()->m_GameConsole.IsActive() && !Ui()->IsPopupOpen() && Input()->KeyPress(KEY_SPACE))
-	{
-		DemoPlayer()->Unpause();
-		UpdateLastPauseChange();
-	}
-
 	// handle keyboard shortcuts independent of active menu
 	float PositionToSeek = -1.0f;
 	float TimeToSeek = 0.0f;
@@ -282,8 +273,7 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 	if(!m_MenuActive)
 	{
 		// Render pause indicator
-		if(g_Config.m_ClDemoShowPause &&
-			((InitialVideoPause && g_Config.m_ClVideoPauseWithDemo) || (!VideoRendering && Client()->GlobalTime() - m_LastPauseChange < 0.5f)))
+		if(g_Config.m_ClDemoShowPause && (InitialVideoPause || (!VideoRendering && Client()->GlobalTime() - m_LastPauseChange < 0.5f)))
 		{
 			const float Time = InitialVideoPause ? 0.5f : ((Client()->GlobalTime() - m_LastPauseChange) / 0.5f);
 			const float Alpha = (Time < 0.5f ? Time : (1.0f - Time)) * 2.0f;
@@ -302,7 +292,7 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 		}
 
 		// Render speed info
-		if(!VideoRendering && g_Config.m_ClDemoShowSpeed && Client()->GlobalTime() - m_LastSpeedChange < 1.0f)
+		if(g_Config.m_ClDemoShowSpeed && Client()->GlobalTime() - m_LastSpeedChange < 1.0f)
 		{
 			CUIRect Screen = *Ui()->Screen();
 
@@ -319,15 +309,44 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 			m_LastSpeedChange = 0.0f;
 	}
 
-	if(!VideoRendering && CurrentTick == TotalTicks)
+	if(CurrentTick == TotalTicks)
 	{
 		DemoPlayer()->Pause();
 		PositionToSeek = 0.0f;
 		UpdateLastPauseChange();
 	}
 
-	if(!m_MenuActive || (VideoRendering && !pInfo->m_Paused))
+	CUIRect DemoControlsProbe;
+	MainView.HSplitBottom(TotalHeight, nullptr, &DemoControlsProbe);
+	DemoControlsProbe.VSplitLeft(50.0f, nullptr, &DemoControlsProbe);
+	// bestclient
+	DemoControlsProbe.VSplitLeft(635.0f, &DemoControlsProbe, nullptr);
+	// bestclient
+	DemoControlsProbe.x += m_DemoControlsPositionOffset.x;
+	DemoControlsProbe.y += m_DemoControlsPositionOffset.y;
+
+	// bestclient
+	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
+		// Treat the expanded keyframe editor as part of the player controls
+		// so a click cannot also select a character behind the panel.
+		if(CDemoCameraTrack::Get().m_Open && !VideoRendering && !pInfo->m_LiveDemo)
+		{
+			if(DemoControlsProbe.y >= 146.f)
+				DemoControlsProbe.y -= 146.f;
+			DemoControlsProbe.h += 146.f;
+		}
+		GameClient()->m_DemoTeeEditor.UpdateSelection(GameClient(), DemoControlsProbe);
+	}
+	// bestclient
+
+	if(!m_MenuActive)
+	{
+		// bestclient
+		if(Ui()->IsPopupOpen(&m_DemoCameraEffectsPopupId))
+			Ui()->ClosePopupMenu(&m_DemoCameraEffectsPopupId);
+		GameClient()->m_DemoTeeEditor.CloseIfMenuInactive(GameClient(), m_MenuActive);
+		// bestclient
 		HandleDemoSeeking(PositionToSeek, TimeToSeek);
 		return;
 	}
@@ -335,7 +354,9 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 	CUIRect DemoControls;
 	MainView.HSplitBottom(TotalHeight, nullptr, &DemoControls);
 	DemoControls.VSplitLeft(50.0f, nullptr, &DemoControls);
-	DemoControls.VSplitLeft(600.0f, &DemoControls, nullptr);
+	// bestclient
+	DemoControls.VSplitLeft(635.0f, &DemoControls, nullptr);
+	// bestclient
 	const CUIRect DemoControlsOriginal = DemoControls;
 	DemoControls.x += m_DemoControlsPositionOffset.x;
 	DemoControls.y += m_DemoControlsPositionOffset.y;
@@ -486,6 +507,17 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 			IGraphics::CQuadItem QuadItem(2 * Rounding + SeekBar.x + (SeekBar.w - 2 * Rounding) * Ratio, SeekBar.y, Ui()->PixelSize(), SeekBar.h);
 			Graphics()->QuadsDrawTL(&QuadItem, 1);
 			Graphics()->QuadsEnd();
+		}
+
+		if(!VideoRendering && !pInfo->m_LiveDemo && TotalTicks > 0)
+		{
+			const auto &Track = CDemoCameraTrack::Get();
+			for(const auto &K : Track.m_vKeys)
+			{
+				const float X = SeekBar.x + Rounding + (SeekBar.w - 2 * Rounding) * K.m_Tick / TotalTicks;
+				CUIRect Marker{X - 1.5f, SeekBar.y, 3.f, 6.f};
+				Marker.Draw(ColorRGBA(1.f, 0.72f, 0.2f, Track.m_Enabled ? 1.f : 0.45f), IGraphics::CORNER_ALL, 1.f);
+			}
 		}
 
 		// draw time
@@ -747,11 +779,14 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 	// close button
 	ButtonBar.VSplitRight(ButtonbarHeight, &ButtonBar, &Button);
 	static CButtonContainer s_ExitButton;
-	if(Ui()->DoButton_FontIcon(&s_ExitButton, FontIcon::XMARK, 0, &Button, BUTTONFLAG_LEFT))
+	if(Ui()->DoButton_FontIcon(&s_ExitButton, FontIcon::XMARK, 0, &Button, BUTTONFLAG_LEFT) || (Input()->KeyPress(KEY_C) && !GameClient()->m_GameConsole.IsActive() && m_DemoPlayerState == DEMOPLAYER_NONE))
 	{
+		// bestclient
+		Ui()->ClosePopupMenu(&m_DemoCameraEffectsPopupId);
+		// bestclient
 		Client()->Disconnect();
 		SetMenuPage(PAGE_DEMOS);
-		return;
+		DemolistOnUpdate(false);
 	}
 	Ui()->DoToolTip(&s_ExitButton, &Button, Localize("Close the demo player"));
 
@@ -764,6 +799,31 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 		g_Config.m_ClDemoKeyboardShortcuts ^= 1;
 	}
 	Ui()->DoToolTip(&s_KeyboardShortcutsButton, &Button, Localize("Toggle keyboard shortcuts"));
+
+	// bestclient
+	ButtonBar.VSplitRight(Margins, &ButtonBar, nullptr);
+	ButtonBar.VSplitRight(ButtonbarHeight, &ButtonBar, &Button);
+	static CButtonContainer s_DemoCameraEffectsButton;
+	const bool DemoCameraEffectsPopupOpen = Ui()->IsPopupOpen(&m_DemoCameraEffectsPopupId);
+	const bool DemoCameraEffectsEnabled = g_Config.m_BcCameraDrift || g_Config.m_BcDynamicFov;
+	if(Ui()->DoButton_FontIcon(&s_DemoCameraEffectsButton, FontIcon::GEAR, DemoCameraEffectsPopupOpen || DemoCameraEffectsEnabled, &Button, BUTTONFLAG_LEFT))
+	{
+		if(DemoCameraEffectsPopupOpen)
+		{
+			Ui()->ClosePopupMenu(&m_DemoCameraEffectsPopupId);
+		}
+		else
+		{
+			constexpr float PopupWidth = 320.0f;
+			constexpr float PopupHeight = 310.0f;
+			constexpr float PopupMargin = 5.0f;
+			const float PopupX = std::clamp(Button.x + Button.w - PopupWidth, PopupMargin, std::max(PopupMargin, Ui()->Screen()->w - PopupWidth - PopupMargin));
+			const float PopupY = Button.y >= PopupHeight + PopupMargin ? Button.y - PopupHeight - 2.0f : Button.y + Button.h + 2.0f;
+			Ui()->DoPopupMenu(&m_DemoCameraEffectsPopupId, PopupX, PopupY, PopupWidth, PopupHeight, this, PopupDemoCameraEffects);
+		}
+	}
+	Ui()->DoToolTip(&s_DemoCameraEffectsButton, &Button, Localize("Configure demo camera effects"));
+	// bestclient
 
 	// auto camera button (only available when it is possible to use)
 	if(GameClient()->m_Camera.CanUseAutoSpecCamera())
@@ -779,6 +839,10 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 	}
 
 	// demo name
+	if(!VideoRendering && !pInfo->m_LiveDemo && TotalTicks > 0 && m_DemoPlayerState == DEMOPLAYER_NONE && !Ui()->IsPopupOpen())
+	{
+#include "demo_camera_panel.inc"
+	}
 	char aDemoName[IO_MAX_PATH_LENGTH];
 	DemoPlayer()->GetDemoName(aDemoName, sizeof(aDemoName));
 	char aBuf[IO_MAX_PATH_LENGTH + 128];
@@ -814,13 +878,81 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 	}
 }
 
+// bestclient
+CUi::EPopupMenuFunctionResult CMenus::PopupDemoCameraEffects(void *pContext, CUIRect View, bool Active)
+{
+	CMenus *pMenus = static_cast<CMenus *>(pContext);
+
+	if(pMenus->Client()->State() != IClient::STATE_DEMOPLAYBACK || !pMenus->m_MenuActive || pMenus->m_Popup != POPUP_NONE)
+		return CUi::POPUP_CLOSE_CURRENT;
+	if(!Active)
+		return CUi::POPUP_CLOSE_CURRENT;
+
+	constexpr float RowHeight = 20.0f;
+	constexpr float CheckBoxHeight = 18.0f;
+	constexpr float Gap = 6.0f;
+
+	View.Margin(6.0f, &View);
+
+	CUIRect Row;
+	View.HSplitTop(RowHeight, &Row, &View);
+	pMenus->Ui()->DoLabel(&Row, Localize("Demo camera effects"), 14.0f, TEXTALIGN_MC);
+	View.HSplitTop(4.0f, nullptr, &View);
+
+	View.HSplitTop(CheckBoxHeight, &Row, &View);
+	if(pMenus->DoButton_CheckBox(&g_Config.m_BcCameraDrift, Localize("Camera drift"), g_Config.m_BcCameraDrift, &Row))
+		g_Config.m_BcCameraDrift ^= 1;
+
+	View.HSplitTop(RowHeight, &Row, &View);
+	pMenus->Ui()->DoScrollbarOption(&g_Config.m_BcCameraDriftAmount, &g_Config.m_BcCameraDriftAmount, &Row, Localize("Drift amount"), 1, 200);
+
+	View.HSplitTop(RowHeight, &Row, &View);
+	pMenus->Ui()->DoScrollbarOption(&g_Config.m_BcCameraDriftSmoothness, &g_Config.m_BcCameraDriftSmoothness, &Row, Localize("Drift smoothness"), 1, 20);
+
+	View.HSplitTop(CheckBoxHeight, &Row, &View);
+	if(pMenus->DoButton_CheckBox(&g_Config.m_BcCameraDriftReverse, Localize("Reverse drift direction"), g_Config.m_BcCameraDriftReverse, &Row))
+		g_Config.m_BcCameraDriftReverse ^= 1;
+
+	View.HSplitTop(Gap, nullptr, &View);
+	View.HSplitTop(1.0f, &Row, &View);
+	Row.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.15f), IGraphics::CORNER_NONE, 0.0f);
+	View.HSplitTop(Gap, nullptr, &View);
+
+	View.HSplitTop(CheckBoxHeight, &Row, &View);
+	if(pMenus->DoButton_CheckBox(&g_Config.m_BcDynamicFov, Localize("Dynamic FOV"), g_Config.m_BcDynamicFov, &Row))
+		g_Config.m_BcDynamicFov ^= 1;
+
+	View.HSplitTop(RowHeight, &Row, &View);
+	pMenus->Ui()->DoScrollbarOption(&g_Config.m_BcDynamicFovAmount, &g_Config.m_BcDynamicFovAmount, &Row, Localize("FOV amount"), 1, 200);
+
+	View.HSplitTop(RowHeight, &Row, &View);
+	pMenus->Ui()->DoScrollbarOption(&g_Config.m_BcDynamicFovSmoothness, &g_Config.m_BcDynamicFovSmoothness, &Row, Localize("FOV smoothness"), 1, 100);
+
+	View.HSplitTop(Gap, nullptr, &View);
+	View.HSplitTop(1.0f, &Row, &View);
+	Row.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.15f), IGraphics::CORNER_NONE, 0.0f);
+	View.HSplitTop(Gap, nullptr, &View);
+
+	View.HSplitTop(CheckBoxHeight, &Row, &View);
+	if(pMenus->DoButton_CheckBox(&g_Config.m_BcFreeviewNumpad, Localize("Numpad move (2/4/6/8)"), g_Config.m_BcFreeviewNumpad, &Row))
+		g_Config.m_BcFreeviewNumpad ^= 1;
+
+	View.HSplitTop(RowHeight, &Row, &View);
+	pMenus->Ui()->DoScrollbarOption(&g_Config.m_BcFreeviewSpeed, &g_Config.m_BcFreeviewSpeed, &Row, Localize("Freeview speed"), 1, 1000);
+
+	View.HSplitTop(RowHeight, &Row, &View);
+	pMenus->Ui()->DoScrollbarOption(&g_Config.m_BcFreeviewSmoothness, &g_Config.m_BcFreeviewSmoothness, &Row, Localize("Freeview smoothness"), 1, 100);
+
+	return CUi::POPUP_KEEP_OPEN;
+}
+// bestclient
+
 void CMenus::RenderDemoPlayerSliceSavePopup(CUIRect MainView)
 {
 	const IDemoPlayer::CInfo *pInfo = DemoPlayer()->BaseInfo();
 
 	CUIRect Box;
-	MainView.VMargin(std::max(12.0f, (MainView.w - 650.0f) * 0.5f), &Box);
-	Box.HMargin(std::max(12.0f, (Box.h - 300.0f) * 0.5f), &Box);
+	MainView.Margin(150.0f, &Box);
 
 	// background
 	Box.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 15.0f);
@@ -851,12 +983,6 @@ void CMenus::RenderDemoPlayerSliceSavePopup(CUIRect MainView)
 	str_format(aBuf, sizeof(aBuf), "%s: %s", Localize("Cut length"), aSliceLength);
 	Ui()->DoLabel(&SliceLength, aBuf, 18.0f, TEXTALIGN_ML);
 
-	const char *pSliceFolder = m_DemoPlaybackInSave ? m_aCurrentDemoFolder : "demos";
-	char aSaveFolder[IO_MAX_PATH_LENGTH];
-	Storage()->GetCompletePath(IStorage::TYPE_SAVE, pSliceFolder, aSaveFolder, sizeof(aSaveFolder));
-	CUIRect Destination;
-	Box.HSplitTop(24.0f, &Destination, &Box);
-	Ui()->DoLabel(&Destination, aSaveFolder, 13.0f, TEXTALIGN_ML, {.m_MaxWidth = Destination.w, .m_EllipsisAtEnd = true});
 	// file name
 	CUIRect NameLabel, NameBox;
 	Box.HSplitTop(24.0f, &NameLabel, &Box);
@@ -906,10 +1032,9 @@ void CMenus::RenderDemoPlayerSliceSavePopup(CUIRect MainView)
 		}
 
 		static CUi::SMessagePopupContext s_MessagePopupContext;
-		char aPath[IO_MAX_PATH_LENGTH], aAbsolutePath[IO_MAX_PATH_LENGTH];
-		str_format(aPath, sizeof(aPath), "%s/%s.demo", pSliceFolder, m_DemoSliceInput.GetString());
-		if(!GetDemoAbsolutePath(IStorage::TYPE_SAVE, aPath, aAbsolutePath) ||
-			str_utf8_comp_nocase(aAbsolutePath, DemoPlayer()->Filename()) == 0)
+		char aDemoName[IO_MAX_PATH_LENGTH];
+		DemoPlayer()->GetDemoName(aDemoName, sizeof(aDemoName));
+		if(str_comp(aDemoName, m_DemoSliceInput.GetString()) == 0)
 		{
 			s_MessagePopupContext.ErrorColor();
 			str_copy(s_MessagePopupContext.m_aMessage, Localize("Please use a different filename"));
@@ -923,6 +1048,8 @@ void CMenus::RenderDemoPlayerSliceSavePopup(CUIRect MainView)
 		}
 		else
 		{
+			char aPath[IO_MAX_PATH_LENGTH];
+			str_format(aPath, sizeof(aPath), "%s/%s.demo", m_aCurrentDemoFolder, m_DemoSliceInput.GetString());
 			if(Storage()->FileExists(aPath, IStorage::TYPE_SAVE))
 			{
 				s_ConfirmPopupContext.Reset();
@@ -938,21 +1065,30 @@ void CMenus::RenderDemoPlayerSliceSavePopup(CUIRect MainView)
 	if(s_ConfirmPopupContext.m_Result == CUi::SConfirmPopupContext::CONFIRMED)
 	{
 		char aPath[IO_MAX_PATH_LENGTH];
-		str_format(aPath, sizeof(aPath), "%s/%s.demo", pSliceFolder, m_DemoSliceInput.GetString());
+		str_format(aPath, sizeof(aPath), "%s/%s.demo", m_aCurrentDemoFolder, m_DemoSliceInput.GetString());
 		str_copy(m_aCurrentDemoSelectionName, m_DemoSliceInput.GetString());
 		if(str_endswith(m_aCurrentDemoSelectionName, ".demo"))
 			m_aCurrentDemoSelectionName[str_length(m_aCurrentDemoSelectionName) - str_length(".demo")] = '\0';
 
-		if(!Client()->DemoSlice(aPath, CMenus::DemoFilterChat, &s_RemoveChat))
+		// bestclient
+		if(GameClient()->m_DemoTeeEditor.SliceHasUnsupportedEdits(Client()->IsSixup()))
 		{
+			static CUi::SMessagePopupContext s_UnsupportedPopupContext;
+			s_UnsupportedPopupContext.ErrorColor();
+			str_copy(s_UnsupportedPopupContext.m_aMessage, Localize("Exporting tee edits from 0.7 demos is not supported"));
+			Ui()->ShowPopupMessage(Ui()->MouseX(), Ui()->MouseY(), &s_UnsupportedPopupContext);
 			s_ConfirmPopupContext.Reset();
-			PopupMessage(Localize("Error"), Localize("Unable to save the demo cut"), Localize("Ok"));
 			return;
 		}
-		if(!m_DemoPlaybackInSave)
+		// bestclient
+		if(!Client()->DemoSlice(aPath, CMenus::DemoFilterChat, &s_RemoveChat, CDemoTeeEditor::ApplyToSliceCallback, &GameClient()->m_DemoTeeEditor))
 		{
-			str_copy(m_aCurrentDemoFolder, pSliceFolder);
-			m_DemolistStorageType = IStorage::TYPE_SAVE;
+			static CUi::SMessagePopupContext s_ErrorPopupContext;
+			s_ErrorPopupContext.ErrorColor();
+			str_copy(s_ErrorPopupContext.m_aMessage, Localize("Unable to save demo"));
+			Ui()->ShowPopupMessage(Ui()->MouseX(), Ui()->MouseY(), &s_ErrorPopupContext);
+			s_ConfirmPopupContext.Reset();
+			return;
 		}
 		DemolistPopulate();
 		DemolistOnUpdate(false);
@@ -960,18 +1096,15 @@ void CMenus::RenderDemoPlayerSliceSavePopup(CUIRect MainView)
 #if defined(CONF_VIDEORECORDER)
 		if(s_RenderCut)
 		{
-			s_ConfirmPopupContext.Reset();
-			if(!GetDemoAbsolutePath(IStorage::TYPE_SAVE, aPath, m_aDemoRenderSource))
-			{
-				PopupMessage(Localize("Error loading demo"), Localize("Unable to resolve the demo path"), Localize("Ok"));
-				return;
-			}
-			m_DemoRenderSourceInSave = true;
+			// bestclient
+			GameClient()->m_DemoTeeEditor.PrepareCutRender(aPath);
+			// bestclient
 			m_Popup = POPUP_RENDER_DEMO;
-			m_Speed = DEMO_SPEED_INDEX_DEFAULT;
 			m_StartPaused = false;
 			m_DemoRenderInput.Set(m_aCurrentDemoSelectionName);
 			Ui()->SetActiveItem(&m_DemoRenderInput);
+			if(m_DemolistStorageType != IStorage::TYPE_ALL && m_DemolistStorageType != IStorage::TYPE_SAVE)
+				m_DemolistStorageType = IStorage::TYPE_ALL; // Select a storage type containing the sliced demo
 		}
 #endif
 	}
@@ -1070,8 +1203,8 @@ void CMenus::DemolistPopulate()
 		m_DemoPopulateStartTime = time_get_nanoseconds();
 		Storage()->ListDirectoryInfo(m_DemolistStorageType, m_aCurrentDemoFolder, DemolistFetchCallback, this);
 
-		// Keep parent navigation available when a subfolder was removed.
-		if(m_vDemos.empty() && (m_DemolistMultipleStorages || str_comp(m_aCurrentDemoFolder, "demos") != 0))
+		// Make sure there is a demo item to navigate back to the parent folder, if the folder contents could not be enumerated.
+		if(m_vDemos.empty())
 		{
 			CDemoItem Item;
 			str_copy(Item.m_aFilename, "..");
@@ -1172,6 +1305,8 @@ void CMenus::FetchAllHeaders()
 
 void CMenus::RenderDemoBrowser(CUIRect MainView)
 {
+	GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_DEMOS);
+
 	CUIRect ListView, DetailsView, ButtonsView;
 	MainView.Draw(ms_ColorTabbarActive, IGraphics::CORNER_B, 10.0f);
 	MainView.Margin(10.0f, &MainView);
@@ -1193,6 +1328,20 @@ void CMenus::RenderDemoBrowserList(CUIRect ListView, bool &WasListboxItemActivat
 		DemolistOnUpdate(true);
 		m_DemoBrowserListInitialized = true;
 	}
+
+#if defined(CONF_VIDEORECORDER)
+	if(!m_DemoRenderInput.IsEmpty())
+	{
+		if(DemoPlayer()->ErrorMessage()[0] == '\0')
+		{
+			m_Popup = POPUP_RENDER_DONE;
+		}
+		else
+		{
+			m_DemoRenderInput.Clear();
+		}
+	}
+#endif
 
 	class CColumn
 	{
@@ -1297,8 +1446,6 @@ void CMenus::RenderDemoBrowserList(CUIRect ListView, bool &WasListboxItemActivat
 		m_DemolistSelectedReveal = false;
 	}
 
-	if(m_DemoSearchInput.IsActive() || Ui()->IsPopupOpen() || GameClient()->m_GameConsole.IsActive())
-		s_ListBox.SetActive(false);
 	s_ListBox.DoStart(ms_ListheaderHeight, m_vpFilteredDemos.size(), 1, 3, m_DemolistSelectedIndex, &ListBox, false, IGraphics::CORNER_ALL, true);
 
 	char aBuf[64];
@@ -1542,9 +1689,6 @@ void CMenus::RenderDemoBrowserButtons(CUIRect ButtonsView, bool WasListboxItemAc
 		}
 	}
 
-	const bool DemoListHotkeys = !Ui()->IsPopupOpen() && !GameClient()->m_GameConsole.IsActive();
-	const bool ItemHotkeys = DemoListHotkeys && !m_DemoSearchInput.IsActive() && !Input()->ModifierIsPressed();
-
 	// refresh button
 	{
 		CUIRect RefreshButton;
@@ -1552,7 +1696,7 @@ void CMenus::RenderDemoBrowserButtons(CUIRect ButtonsView, bool WasListboxItemAc
 		ButtonBarBottom.VSplitLeft(ButtonBarBottom.h / 2.0f, nullptr, &ButtonBarBottom);
 		SetIconMode(true);
 		static CButtonContainer s_RefreshButton;
-		if(DoButton_Menu(&s_RefreshButton, FontIcon::ARROW_ROTATE_RIGHT, 0, &RefreshButton) || (DemoListHotkeys && (Input()->KeyPress(KEY_F5) || (Input()->KeyPress(KEY_R) && Input()->ModifierIsPressed()))))
+		if(DoButton_Menu(&s_RefreshButton, FontIcon::ARROW_ROTATE_RIGHT, 0, &RefreshButton) || Input()->KeyPress(KEY_F5) || (Input()->KeyPress(KEY_R) && Input()->ModifierIsPressed()))
 		{
 			SetIconMode(false);
 			DemolistPopulate();
@@ -1576,7 +1720,7 @@ void CMenus::RenderDemoBrowserButtons(CUIRect ButtonsView, bool WasListboxItemAc
 	}
 
 	// demos directory button
-	if(m_DemolistSelectedIndex < 0 || m_vpFilteredDemos[m_DemolistSelectedIndex]->m_StorageType != IStorage::TYPE_ALL)
+	if(m_DemolistSelectedIndex >= 0 && m_vpFilteredDemos[m_DemolistSelectedIndex]->m_StorageType != IStorage::TYPE_ALL)
 	{
 		CUIRect DemosDirectoryButton;
 		ButtonBarBottom.VSplitLeft(ButtonBarBottom.h * 10.0f, &DemosDirectoryButton, &ButtonBarBottom);
@@ -1594,13 +1738,54 @@ void CMenus::RenderDemoBrowserButtons(CUIRect ButtonsView, bool WasListboxItemAc
 	// play/open button
 	if(m_DemolistSelectedIndex >= 0)
 	{
+		// bestclient
+#if !defined(CONF_PLATFORM_ANDROID)
+		if(!m_vpFilteredDemos[m_DemolistSelectedIndex]->m_IsDir)
+		{
+			CUIRect OpenExternalButton;
+			ButtonBarBottom.VSplitRight(ButtonBarBottom.h * 3.0f, &ButtonBarBottom, &OpenExternalButton);
+			ButtonBarBottom.VSplitRight(ButtonBarBottom.h, &ButtonBarBottom, nullptr);
+			SetIconMode(true);
+			static CButtonContainer s_OpenExternalButton;
+			const bool OpenExternalPressed = DoButton_Menu(&s_OpenExternalButton, FontIcon::ARROW_UP_RIGHT_FROM_SQUARE, 0, &OpenExternalButton);
+			SetIconMode(false);
+			{
+				BcMenuBadges::SBadge CornerNew = BcMenuBadges::New;
+				CornerNew.m_FontSize = 8.0f;
+				CornerNew.m_Rounding = 3.0f;
+				CUIRect NewBadge;
+				NewBadge.h = 11.0f;
+				NewBadge.w = TextRender()->TextWidth(CornerNew.m_FontSize, CornerNew.m_pText) + 8.0f;
+				NewBadge.x = OpenExternalButton.x + OpenExternalButton.w - NewBadge.w + 2.0f;
+				NewBadge.y = OpenExternalButton.y - 2.0f;
+				BcMenuBadges::DrawAt(Graphics(), Ui(), TextRender(), NewBadge, CornerNew);
+			}
+			if(OpenExternalPressed)
+			{
+				const int StorageType = m_vpFilteredDemos[m_DemolistSelectedIndex]->m_StorageType;
+				char aRelativePath[IO_MAX_PATH_LENGTH];
+				str_format(aRelativePath, sizeof(aRelativePath), "%s/%s", m_aCurrentDemoFolder, m_vpFilteredDemos[m_DemolistSelectedIndex]->m_aFilename);
+				char aAbsolutePath[IO_MAX_PATH_LENGTH];
+				if(StorageType >= IStorage::TYPE_SAVE && StorageType < Storage()->NumPaths())
+					Storage()->GetCompletePath(StorageType, aRelativePath, aAbsolutePath, sizeof(aAbsolutePath));
+				else
+					aAbsolutePath[0] = '\0';
+				if(aAbsolutePath[0] == '\0' || !BestClientOpenDemoInNewClient(Storage(), aAbsolutePath))
+					PopupMessage(Localize("Error"), Localize("Could not open the demo in a second client"), Localize("Ok"));
+				return;
+			}
+			Ui()->DoToolTip(&s_OpenExternalButton, &OpenExternalButton, Localize("Open the selected demo in a second client"));
+		}
+#endif
+		// bestclient
 		CUIRect PlayButton;
 		ButtonBarBottom.VSplitRight(ButtonBarBottom.h * 3.0f, &ButtonBarBottom, &PlayButton);
 		ButtonBarBottom.VSplitRight(ButtonBarBottom.h, &ButtonBarBottom, nullptr);
 		SetIconMode(true);
 		static CButtonContainer s_PlayButton;
-		const bool ActivateSelectedItem = DoButton_Menu(&s_PlayButton, m_vpFilteredDemos[m_DemolistSelectedIndex]->m_IsDir ? FontIcon::FOLDER_OPEN : FontIcon::PLAY, 0, &PlayButton) ||
-						  WasListboxItemActivated || (ItemHotkeys && (Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || Input()->KeyPress(KEY_P)));
+		const bool ActivateSelectedItem = DoButton_Menu(&s_PlayButton, (m_DemolistSelectedIndex >= 0 && m_vpFilteredDemos[m_DemolistSelectedIndex]->m_IsDir) ? FontIcon::FOLDER_OPEN : FontIcon::PLAY, 0, &PlayButton) || WasListboxItemActivated ||
+						  Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) ||
+						  (Input()->KeyPress(KEY_P) && !GameClient()->m_GameConsole.IsActive() && !m_DemoSearchInput.IsActive());
 		SetIconMode(false);
 		const char *pPlayTooltip = m_vpFilteredDemos[m_DemolistSelectedIndex]->m_IsDir ? Localize("Open the selected folder") : Localize("Play the selected demo");
 		Ui()->DoToolTip(&s_PlayButton, &PlayButton, pPlayTooltip);
@@ -1642,7 +1827,10 @@ void CMenus::RenderDemoBrowserButtons(CUIRect ButtonsView, bool WasListboxItemAc
 			}
 			else // file
 			{
-				PlaySelectedDemo();
+				if(GameClient()->CurrentRaceTime() / 60 >= g_Config.m_ClConfirmDisconnectTime && g_Config.m_ClConfirmDisconnectTime >= 0)
+					PopupConfirm(Localize("Disconnect"), Localize("Are you sure that you want to disconnect and play this demo?"), Localize("Yes"), Localize("No"), &CMenus::PopupConfirmPlayDemo);
+				else
+					CMenus::PopupConfirmPlayDemo();
 				return;
 			}
 		}
@@ -1686,7 +1874,7 @@ void CMenus::RenderDemoBrowserButtons(CUIRect ButtonsView, bool WasListboxItemAc
 				CUIRect DeleteButton;
 				ButtonBarBottom.VSplitRight(ButtonBarBottom.h * 3.0f, &ButtonBarBottom, &DeleteButton);
 				ButtonBarBottom.VSplitRight(ButtonBarBottom.h / 2.0f, &ButtonBarBottom, nullptr);
-				if(DoButton_Menu(&s_DeleteButton, FontIcon::TRASH, 0, &DeleteButton) || (ItemHotkeys && (Ui()->ConsumeHotkey(CUi::HOTKEY_DELETE) || Input()->KeyPress(KEY_D))))
+				if(DoButton_Menu(&s_DeleteButton, FontIcon::TRASH, 0, &DeleteButton) || Ui()->ConsumeHotkey(CUi::HOTKEY_DELETE) || (Input()->KeyPress(KEY_D) && !GameClient()->m_GameConsole.IsActive() && !m_DemoSearchInput.IsActive()))
 				{
 					SetIconMode(false);
 					char aBuf[128 + IO_MAX_PATH_LENGTH];
@@ -1708,20 +1896,10 @@ void CMenus::RenderDemoBrowserButtons(CUIRect ButtonsView, bool WasListboxItemAc
 				ButtonBarTop.VSplitRight(ButtonBarBottom.h, &ButtonBarTop, nullptr);
 				SetIconMode(true);
 				static CButtonContainer s_RenderButton;
-				if(DoButton_Menu(&s_RenderButton, FontIcon::VIDEO, 0, &RenderButton) || (ItemHotkeys && Input()->KeyPress(KEY_R)))
+				if(DoButton_Menu(&s_RenderButton, FontIcon::VIDEO, 0, &RenderButton) || (Input()->KeyPress(KEY_R) && !GameClient()->m_GameConsole.IsActive() && !m_DemoSearchInput.IsActive()))
 				{
 					SetIconMode(false);
-					const CDemoItem &Item = *m_vpFilteredDemos[m_DemolistSelectedIndex];
-					char aRelativePath[IO_MAX_PATH_LENGTH];
-					str_format(aRelativePath, sizeof(aRelativePath), "%s/%s", m_aCurrentDemoFolder, Item.m_aFilename);
-					if(!GetDemoAbsolutePath(Item.m_StorageType, aRelativePath, m_aDemoRenderSource))
-					{
-						PopupMessage(Localize("Error loading demo"), Localize("Unable to resolve the demo path"), Localize("Ok"));
-						return;
-					}
-					m_DemoRenderSourceInSave = Item.m_StorageType == IStorage::TYPE_SAVE;
 					m_Popup = POPUP_RENDER_DEMO;
-					m_Speed = DEMO_SPEED_INDEX_DEFAULT;
 					m_StartPaused = false;
 					char aNameWithoutExt[IO_MAX_PATH_LENGTH];
 					fs_split_file_extension(m_vpFilteredDemos[m_DemolistSelectedIndex]->m_aFilename, aNameWithoutExt, sizeof(aNameWithoutExt));
@@ -1737,38 +1915,22 @@ void CMenus::RenderDemoBrowserButtons(CUIRect ButtonsView, bool WasListboxItemAc
 	}
 }
 
-bool CMenus::GetDemoAbsolutePath(int StorageType, const char *pRelativePath, char (&aAbsolutePath)[IO_MAX_PATH_LENGTH])
+void CMenus::PopupConfirmPlayDemo()
 {
-	char aCompletePath[IO_MAX_PATH_LENGTH];
-	Storage()->GetCompletePath(StorageType, pRelativePath, aCompletePath, sizeof(aCompletePath));
-	if(!fs_is_relative_path(aCompletePath))
-	{
-		str_copy(aAbsolutePath, aCompletePath);
-		return true;
-	}
-
-	char aWorkingDirectory[IO_MAX_PATH_LENGTH];
-	if(!fs_getcwd(aWorkingDirectory, sizeof(aWorkingDirectory)) ||
-		str_length(aWorkingDirectory) + 1 + str_length(aCompletePath) >= IO_MAX_PATH_LENGTH)
-		return false;
-	str_format(aAbsolutePath, sizeof(aAbsolutePath), "%s/%s", aWorkingDirectory, aCompletePath);
-	return true;
-}
-
-void CMenus::PlaySelectedDemo()
-{
-	const CDemoItem &Item = *m_vpFilteredDemos[m_DemolistSelectedIndex];
-	const int StorageType = Item.m_StorageType;
-	char aRelativePath[IO_MAX_PATH_LENGTH];
-	char aAbsolutePath[IO_MAX_PATH_LENGTH];
-	str_format(aRelativePath, sizeof(aRelativePath), "%s/%s", m_aCurrentDemoFolder, Item.m_aFilename);
-	const char *pError = GetDemoAbsolutePath(StorageType, aRelativePath, aAbsolutePath) ?
-				     Client()->DemoPlayer_Play(aAbsolutePath, IStorage::TYPE_ABSOLUTE) :
-				     Localize("Unable to resolve the demo path");
+	char aBuf[IO_MAX_PATH_LENGTH];
+	str_format(aBuf, sizeof(aBuf), "%s/%s", m_aCurrentDemoFolder, m_vpFilteredDemos[m_DemolistSelectedIndex]->m_aFilename);
+	const char *pError = Client()->DemoPlayer_Play(aBuf, m_vpFilteredDemos[m_DemolistSelectedIndex]->m_StorageType);
+	m_LastPauseChange = -1.0f;
+	m_LastSpeedChange = -1.0f;
 	if(pError)
+	{
 		PopupMessage(Localize("Error loading demo"), pError, Localize("Ok"));
+	}
 	else
-		m_DemoPlaybackInSave = StorageType == IStorage::TYPE_SAVE;
+	{
+		Ui()->SetActiveItem(nullptr);
+		return;
+	}
 }
 
 void CMenus::DemolistSelectNeighbor()
@@ -1779,9 +1941,6 @@ void CMenus::DemolistSelectNeighbor()
 
 void CMenus::PopupConfirmDeleteDemo()
 {
-	if(m_DemolistSelectedIndex < 0 || m_vpFilteredDemos[m_DemolistSelectedIndex]->m_StorageType != IStorage::TYPE_SAVE)
-		return;
-
 	char aBuf[IO_MAX_PATH_LENGTH];
 	str_format(aBuf, sizeof(aBuf), "%s/%s", m_aCurrentDemoFolder, m_vpFilteredDemos[m_DemolistSelectedIndex]->m_aFilename);
 	if(Storage()->RemoveFile(aBuf, m_vpFilteredDemos[m_DemolistSelectedIndex]->m_StorageType))
@@ -1800,9 +1959,6 @@ void CMenus::PopupConfirmDeleteDemo()
 
 void CMenus::PopupConfirmDeleteFolder()
 {
-	if(m_DemolistSelectedIndex < 0 || m_vpFilteredDemos[m_DemolistSelectedIndex]->m_StorageType != IStorage::TYPE_SAVE)
-		return;
-
 	char aBuf[IO_MAX_PATH_LENGTH];
 	str_format(aBuf, sizeof(aBuf), "%s/%s", m_aCurrentDemoFolder, m_vpFilteredDemos[m_DemolistSelectedIndex]->m_aFilename);
 	if(Storage()->RemoveFolder(aBuf, m_vpFilteredDemos[m_DemolistSelectedIndex]->m_StorageType))

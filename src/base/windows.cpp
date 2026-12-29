@@ -462,6 +462,41 @@ bool windows_shell_unregister_application(const char *executable, bool *updated)
 	return true;
 }
 
+void windows_pick_directory(const char *pCurrent, char *pOutput, int Size)
+{
+	const HRESULT Init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+	IFileOpenDialog *pDialog = nullptr;
+	if(SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pDialog))))
+	{
+		pDialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
+		IShellItem *pItem = nullptr;
+		auto Path = windows_utf8_to_wide(pCurrent);
+		for(auto &Ch : Path)
+			if(Ch == L'/')
+				Ch = L'\\';
+		if(SUCCEEDED(SHCreateItemFromParsingName(Path.c_str(), nullptr, IID_PPV_ARGS(&pItem))))
+		{
+			pDialog->SetFolder(pItem);
+			pItem->Release();
+		}
+		if(SUCCEEDED(pDialog->Show(GetActiveWindow())) && SUCCEEDED(pDialog->GetResult(&pItem)))
+		{
+			PWSTR pWide = nullptr;
+			if(SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pWide)))
+			{
+				auto Result = windows_wide_to_utf8(pWide);
+				if(Result && Result->size() < (size_t)Size)
+					str_copy(pOutput, Result->c_str(), Size);
+				CoTaskMemFree(pWide);
+			}
+			pItem->Release();
+		}
+		pDialog->Release();
+	}
+	if(SUCCEEDED(Init))
+		CoUninitialize();
+}
+
 void windows_shell_update()
 {
 	SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);

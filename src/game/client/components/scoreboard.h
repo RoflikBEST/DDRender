@@ -29,6 +29,7 @@ class CScoreboard : public CComponent
 	void RenderSpectators(CUIRect Spectators);
 	void RenderMouseHint(CUIRect MouseHint);
 	void RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart, int CountEnd, CScoreboardRenderState &State, int NumPlayersForSize = -1);
+	void RenderRecordingNotification(float x);
 
 	static void ConKeyScoreboard(IConsole::IResult *pResult, void *pUserData);
 	static void ConToggleScoreboardCursor(IConsole::IResult *pResult, void *pUserData);
@@ -49,10 +50,35 @@ class CScoreboard : public CComponent
 	{
 	public:
 		CScoreboard *m_pScoreboard = nullptr;
+		CButtonContainer m_FriendAction;
 		CButtonContainer m_MuteAction;
 		CButtonContainer m_EmoticonAction;
 
 		CButtonContainer m_SpectateButton;
+		// bestclient
+		CButtonContainer m_TeamAction;
+		CButtonContainer m_WarAction;
+		CButtonContainer m_ProfileButton;
+		CButtonContainer m_WhisperButton;
+		CButtonContainer m_CopySkinButton;
+		// bestclient
+		CButtonContainer m_CopyGunpackButton;
+		bool m_ShowCopyGunpack = false;
+		// bestclient
+		CButtonContainer m_VoteKickButton;
+		CButtonContainer m_FindHoursButton;
+		CButtonContainer m_ClipNameButton;
+		CButtonContainer m_SwapButton;
+		CButtonContainer m_VoiceMuteButton;
+		CButtonContainer m_VoiceVolumeSlider;
+		CButtonContainer m_TeamExitButton;
+		CButtonContainer m_TeamJoinButton;
+		CButtonContainer m_TeamInviteButton;
+		CButtonContainer m_TeamKickButton;
+		CButtonContainer m_TeamLockButton;
+		int m_VoiceVolumePreview = -1;
+		bool m_VoiceVolumeDirty = false;
+		// bestclient
 
 		int m_ClientId;
 		bool m_IsLocal;
@@ -83,6 +109,10 @@ class CScoreboard : public CComponent
 		CCachedText m_Score;
 		CCachedText m_ScoreMillis;
 		CCachedText m_Name;
+		CCachedText m_MuteMark;
+		// bestclient
+		CCachedText m_FriendMark;
+		// bestclient
 		CCachedText m_ReadyMark;
 		CCachedText m_Clan;
 		CCachedText m_Ping;
@@ -96,7 +126,9 @@ class CScoreboard : public CComponent
 	CCachedText m_HeadlineClan;
 	CCachedText m_HeadlinePing;
 
-	void ResetTexts();
+	// bestclient
+	vec2 m_TextPixelsPerUnit = vec2(0.0f, 0.0f);
+	// bestclient
 
 public:
 	CScoreboard();
@@ -112,6 +144,11 @@ public:
 	bool OnInput(const IInput::CEvent &Event) override;
 
 	bool IsActive() const;
+	// bestclient
+	bool IsShown() const;
+	void ResetTexts();
+	bool IsMouseUnlocked() const { return IsActive() && m_MouseUnlocked; }
+	// bestclient
 };
 
 #endif

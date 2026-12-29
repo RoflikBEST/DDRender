@@ -8,6 +8,7 @@
 
 #include <generated/protocol.h>
 
+#include <game/client/components/bestclient/fast_practice.h> // bestclient
 #include <game/client/projectile_data.h>
 #include <game/collision.h>
 #include <game/mapitems.h>
@@ -83,9 +84,10 @@ void CProjectile::Tick()
 	int Collide = Collision()->IntersectLine(PrevPos, CurPos, &ColPos, &NewPos);
 	CCharacter *pOwnerChar = GameWorld()->GetCharacterById(m_Owner);
 
-	CCharacter *pTargetChr = nullptr;
-	if(!GameWorld()->m_WorldConfig.m_IsSolo || (m_Type == WEAPON_SHOTGUN && GameWorld()->m_WorldConfig.m_IsDDRace))
-		pTargetChr = GameWorld()->IntersectCharacter(PrevPos, ColPos, m_Freeze ? 1.0f : 6.0f, ColPos, pOwnerChar, m_Owner);
+	CCharacter *pTargetChr = GameWorld()->IntersectCharacter(PrevPos, ColPos, m_Freeze ? 1.0f : 6.0f, ColPos, pOwnerChar, m_Owner);
+
+	if(GameWorld()->m_WorldConfig.m_IsSolo && !(m_Type == WEAPON_SHOTGUN && GameWorld()->m_WorldConfig.m_IsDDRace))
+		pTargetChr = nullptr;
 
 	if(m_LifeSpan > -1)
 		m_LifeSpan--;
@@ -121,6 +123,18 @@ void CProjectile::Tick()
 					pChr->Freeze();
 			}
 		}
+		// bestclient
+		auto *pPractice = GameWorld()->m_pFastPractice;
+		if(pPractice && pOwnerChar && !GameLayerClipped(ColPos) &&
+			((m_Type == WEAPON_GRENADE && pOwnerChar->Core()->m_HasTelegunGrenade) ||
+				(m_Type == WEAPON_GUN && pOwnerChar->Core()->m_HasTelegunGun)))
+		{
+			const vec2 HitPos = pTargetChr ? pTargetChr->GetPos() : ColPos;
+			bool Blue = false;
+			if(pPractice->TeleGunTile(HitPos, m_Type, Blue) || pTargetChr)
+				pPractice->QueueTeleGun(pOwnerChar, Collide ? NewPos : HitPos, CurPos, !Collide, Blue);
+		}
+		// bestclient
 		if(Collide && m_Bouncing != 0)
 		{
 			m_StartTick = GameWorld()->GameTick();
@@ -141,7 +155,7 @@ void CProjectile::Tick()
 				GameWorld()->CreatePredictedDamageIndEvent(CurPos, -std::atan2(m_Direction.x, m_Direction.y), 10, m_StartTick);
 			m_MarkedForDestroy = true;
 		}
-		else if(!m_Freeze || GameLayerClipped(CurPos))
+		else if(!m_Freeze)
 		{
 			m_MarkedForDestroy = true;
 		}
@@ -158,6 +172,22 @@ void CProjectile::Tick()
 		}
 		m_MarkedForDestroy = true;
 	}
+	// bestclient
+	if(GameWorld()->m_pFastPractice && !m_MarkedForDestroy)
+	{
+		const int Index = Collision()->GetIndex(PrevPos, CurPos);
+		const int Number = g_Config.m_SvOldTeleportWeapons ? Collision()->IsTeleport(Index) : Collision()->IsTeleportWeapon(Index);
+		if(Number > 0)
+		{
+			const auto &vExits = Collision()->TeleOuts(Number - 1);
+			if(!vExits.empty())
+			{
+				m_Pos = vExits[GameWorld()->m_Core.RandomOr0((int)vExits.size())];
+				m_StartTick = GameWorld()->GameTick();
+			}
+		}
+	}
+	// bestclient
 }
 
 // DDRace

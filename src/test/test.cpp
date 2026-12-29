@@ -263,14 +263,7 @@ int main(int argc, const char **argv)
 
 	net_init();
 
-	const int Result = RUN_ALL_TESTS();
-	if(!GTEST_FLAG_GET(list_tests) && testing::UnitTest::GetInstance()->test_to_run_count() == 0)
-	{
-		log_error("ddrender-tests", "No tests matched the current filter");
-		return 1;
-	}
-
-	return Result;
+	return RUN_ALL_TESTS();
 }
 
 TEST(TestInfo, Sort)

@@ -14,6 +14,7 @@
 #include <engine/input.h>
 #include <engine/keys.h>
 #include <engine/shared/config.h>
+#include <engine/shared/video.h>
 
 #include <SDL.h>
 
@@ -291,14 +292,20 @@ void CInput::MouseModeAbsolute()
 {
 	m_InputGrabbed = false;
 	SDL_SetRelativeMouseMode(SDL_FALSE);
+	SDL_ShowCursor(SDL_ENABLE);
 	Graphics()->SetWindowGrab(false);
 }
 
 void CInput::MouseModeRelative()
 {
 	m_InputGrabbed = true;
-	SDL_SetRelativeMouseMode(SDL_TRUE);
-	Graphics()->SetWindowGrab(true);
+	if(!m_MouseFocus)
+		return;
+	// Hide SDL's pointer even before Windows delivers the initial focus event.
+	SDL_ShowCursor(SDL_DISABLE);
+	if(SDL_GetKeyboardFocus() && SDL_SetRelativeMouseMode(SDL_TRUE) != 0)
+		log_warn("input", "Could not enable relative mouse mode: %s", SDL_GetError());
+	log_info("input", "Relative mouse %d, system cursor %d", SDL_GetRelativeMouseMode(), SDL_ShowCursor(SDL_QUERY));
 	// Clear pending relative mouse motion
 	SDL_GetRelativeMouseState(nullptr, nullptr);
 }
@@ -751,6 +758,20 @@ int CInput::Update()
 	{
 		switch(Event.type)
 		{
+#if defined(CONF_FAMILY_WINDOWS)
+		case SDL_USEREVENT:
+			if(Event.user.code == 0x44445253 && g_Config.m_ClRenderWindow != 0 && Graphics()->WindowActive()
+#if defined(CONF_VIDEORECORDER)
+				&& !IVideo::Current()
+#endif
+			)
+			{
+				log_warn("gfx", "Repeated slow swaps in borderless mode, returning to a regular window");
+				g_Config.m_ClRenderWindow = 0;
+				Graphics()->SetWindowParams(0, false);
+			}
+			break;
+#endif
 		case SDL_SYSWMEVENT:
 			ProcessSystemMessage(Event.syswm.msg);
 			break;
@@ -774,6 +795,8 @@ int CInput::Update()
 
 		// handle keys
 		case SDL_KEYDOWN:
+			if(Event.key.keysym.sym == SDLK_F4 && (Event.key.keysym.mod & KMOD_ALT))
+				return 1;
 			AddKeyEventChecked(TranslateKeyEventKey(Event.key), IInput::FLAG_PRESS | (Event.key.repeat != 0 ? FLAG_REPEAT : 0));
 			break;
 
@@ -829,15 +852,21 @@ int CInput::Update()
 			break;
 
 		case SDL_WINDOWEVENT:
+			if(!SDL_GetWindowFromID(Event.window.windowID))
+				break;
 			// Ignore keys following a focus gain as they may be part of global
 			// shortcuts
 			switch(Event.window.event)
 			{
 #if SDL_VERSION_ATLEAST(2, 0, 18)
 			case SDL_WINDOWEVENT_DISPLAY_CHANGED:
-				Graphics()->SwitchWindowScreen(Event.display.data1, false);
+				if(Event.window.data1 >= 0 && Event.window.data1 < Graphics()->GetNumScreens() &&
+					Event.window.data1 != g_Config.m_GfxScreen && Event.window.data1 == Graphics()->GetWindowScreen())
+					Graphics()->SwitchWindowScreen(Event.window.data1, false);
 				break;
 #endif
+			case SDL_WINDOWEVENT_CLOSE:
+				return 1;
 			case SDL_WINDOWEVENT_MOVED:
 				Graphics()->Move(Event.window.data1, Event.window.data2);
 				break;
@@ -846,19 +875,14 @@ int CInput::Update()
 				Graphics()->GotResized(Event.window.data1, Event.window.data2, -1);
 				break;
 			case SDL_WINDOWEVENT_FOCUS_GAINED:
-				if(m_InputGrabbed)
-				{
-#if defined(CONF_PLATFORM_MACOS) // Todo: remove this when fixed in SDL: https://github.com/libsdl-org/SDL/issues/13920
-					MouseModeAbsolute();
-#endif
-					MouseModeRelative();
-					// Clear pending relative mouse motion
-					SDL_GetRelativeMouseState(nullptr, nullptr);
-				}
+				log_info("input", "Window focused");
 				m_MouseFocus = true;
+				if(m_InputGrabbed && !SDL_GetRelativeMouseMode())
+					MouseModeRelative();
 				IgnoreKeys = true;
 				break;
 			case SDL_WINDOWEVENT_FOCUS_LOST:
+				log_info("input", "Window focus lost");
 				std::fill(std::begin(m_aCurrentKeyStates), std::end(m_aCurrentKeyStates), false);
 				m_MouseFocus = false;
 				IgnoreKeys = true;

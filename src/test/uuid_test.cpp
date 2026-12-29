@@ -2,8 +2,6 @@
 
 #include <gtest/gtest.h>
 
-#include <bit>
-
 TEST(Uuid, FromToString)
 {
 	char aUuid[UUID_MAXSTRSIZE];

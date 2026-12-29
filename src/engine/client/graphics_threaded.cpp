@@ -129,6 +129,24 @@ CGraphics_Threaded::CGraphics_Threaded()
 
 void CGraphics_Threaded::ClipEnable(int x, int y, int w, int h)
 {
+	// bestclient
+	const SScreenRotation &Rotation = m_State.m_ScreenRotation;
+	if(Rotation.Active() && w > 0 && h > 0 && ScreenWidth() > 0 && ScreenHeight() > 0)
+	{
+		const vec2 ScreenSize((float)ScreenWidth(), (float)ScreenHeight());
+		const vec2 HalfExtents = vec2((float)w, (float)h) / ScreenSize;
+		const vec2 Center = vec2(2.0f * x + w, 2.0f * y + h) / ScreenSize - vec2(1.0f, 1.0f);
+		const vec2 RotatedCenter = Rotation.Apply(Center);
+		const vec2 RotatedExtents = Rotation.BoundsHalfExtents(HalfExtents);
+		const vec2 TopLeft = (RotatedCenter - RotatedExtents + vec2(1.0f, 1.0f)) * ScreenSize * 0.5f;
+		const vec2 BottomRight = (RotatedCenter + RotatedExtents + vec2(1.0f, 1.0f)) * ScreenSize * 0.5f;
+		x = (int)std::clamp(std::floor(TopLeft.x), 0.0f, ScreenSize.x);
+		y = (int)std::clamp(std::floor(TopLeft.y), 0.0f, ScreenSize.y);
+		w = (int)std::clamp(std::ceil(BottomRight.x), 0.0f, ScreenSize.x) - x;
+		h = (int)std::clamp(std::ceil(BottomRight.y), 0.0f, ScreenSize.y) - y;
+	}
+	// bestclient
+
 	if(x < 0)
 		w += x;
 	if(y < 0)
@@ -207,10 +225,32 @@ void CGraphics_Threaded::MapScreen(const CScreenRect &ScreenRect)
 	m_State.m_ScreenBR = ScreenRect.m_BottomRight;
 }
 
+// bestclient
+void CGraphics_Threaded::SetScreenRotation(const SScreenRotation &Rotation)
+{
+	dbg_assert(m_Drawing == EDrawing::NONE, "called Graphics()->SetScreenRotation within begin");
+	m_State.m_ScreenRotation = Rotation;
+}
+// bestclient
+
 CScreenRect CGraphics_Threaded::GetScreen() const
 {
 	return CScreenRect(m_State.m_ScreenTL, m_State.m_ScreenBR);
 }
+
+// bestclient
+CScreenRect CGraphics_Threaded::GetScreenBounds() const
+{
+	const CScreenRect Screen = GetScreen();
+	const SScreenRotation &Rotation = m_State.m_ScreenRotation;
+	if(!Rotation.Active())
+		return Screen;
+
+	const vec2 Center = (Screen.m_TopLeft + Screen.m_BottomRight) * 0.5f;
+	const vec2 HalfExtents = Screen.Size() * 0.5f * Rotation.BoundsHalfExtents({1.0f, 1.0f});
+	return CScreenRect(Center - HalfExtents, Center + HalfExtents);
+}
+// bestclient
 
 void CGraphics_Threaded::LinesBegin()
 {
@@ -330,8 +370,10 @@ IGraphics::CTextureHandle CGraphics_Threaded::LoadSpriteTexture(const CImageInfo
 	// check for invisible texture, maybe due to outdated game assets
 	if(FallbackImageInfo.has_value() && IsImageSubFullyTransparent(FromImageInfo, x, y, w, h))
 	{
-		log_warn("graphics", "Asset '%s' appears to be invisible, falling back to default", pSprite->m_pName);
-		return LoadSpriteTexture(FallbackImageInfo.value(), std::nullopt, pSprite);
+		// TClient: Do not fall back to default: players intentionally use transparent custom assets (e.g. hooks/cursors).
+		log_warn("graphics", "Asset '%s' appears to be invisible", pSprite->m_pName);
+		// log_warn("graphics", "Asset '%s' appears to be invisible, falling back to default", pSprite->m_pName);
+		// return LoadSpriteTexture(FallbackImageInfo.value(), std::nullopt, pSprite);
 	}
 
 	CImageInfo SpriteInfo;
@@ -340,6 +382,18 @@ IGraphics::CTextureHandle CGraphics_Threaded::LoadSpriteTexture(const CImageInfo
 	SpriteInfo.m_Format = FromImageInfo.m_Format;
 	SpriteInfo.Allocate();
 	SpriteInfo.CopyRectFrom(FromImageInfo, x, y, w, h, 0, 0);
+	// AMO has a nearly transparent purple spill in the hook tile. Straight
+	// alpha viewers that display RGB alone expose it on every link.
+	if(str_comp(pSprite->m_pName, "hook_chain") == 0 && SpriteInfo.m_Format == CImageInfo::FORMAT_RGBA)
+	{
+		for(int y = h / 2; y < h; ++y)
+			for(int x = 0; x < w / 4; ++x)
+			{
+				auto *p = SpriteInfo.m_pData + (y * w + x) * 4;
+				if(p[3] <= 8 && p[0] == 111 && p[1] == 70 && p[2] == 128)
+					mem_zero(p, 4);
+			}
+	}
 	return LoadTextureRawMove(SpriteInfo, 0, pSprite->m_pName);
 }
 
@@ -404,6 +458,8 @@ static CCommandBuffer::SCommand_Texture_Create LoadTextureCreateCommand(int Text
 		Cmd.m_Flags |= TextureFlag::TO_3D_TEXTURE;
 	if((Flags & IGraphics::TEXLOAD_NO_2D_TEXTURE) != 0)
 		Cmd.m_Flags |= TextureFlag::NO_2D_TEXTURE;
+	if((Flags & IGraphics::TEXLOAD_NO_MIPMAPS) != 0) // bestclient
+		Cmd.m_Flags |= TextureFlag::NO_MIPMAPS; // bestclient
 
 	return Cmd;
 }
@@ -525,6 +581,34 @@ bool CGraphics_Threaded::UpdateTextTexture(CTextureHandle TextureId, int x, int 
 	else
 	{
 		const size_t MemSize = Width * Height;
+		uint8_t *pTmpData = static_cast<uint8_t *>(malloc(MemSize));
+		mem_copy(pTmpData, pData, MemSize);
+		Cmd.m_pData = pTmpData;
+	}
+	AddCmd(Cmd);
+
+	return true;
+}
+
+bool CGraphics_Threaded::UpdateTextureRaw(CTextureHandle TextureId, int x, int y, size_t Width, size_t Height, uint8_t *pData, bool IsMovedPointer)
+{
+	if(!TextureId.IsValid() || Width == 0 || Height == 0 || pData == nullptr)
+		return false;
+
+	CCommandBuffer::SCommand_Texture_Update Cmd;
+	Cmd.m_Slot = TextureId.Id();
+	Cmd.m_X = x;
+	Cmd.m_Y = y;
+	Cmd.m_Width = Width;
+	Cmd.m_Height = Height;
+
+	if(IsMovedPointer)
+	{
+		Cmd.m_pData = pData;
+	}
+	else
+	{
+		const size_t MemSize = Width * Height * 4;
 		uint8_t *pTmpData = static_cast<uint8_t *>(malloc(MemSize));
 		mem_copy(pTmpData, pData, MemSize);
 		Cmd.m_pData = pTmpData;
@@ -731,6 +815,14 @@ void CGraphics_Threaded::TextureSet(CTextureHandle TextureId)
 	dbg_assert(m_Drawing == EDrawing::NONE, "called Graphics()->TextureSet within begin");
 	dbg_assert(!TextureId.IsValid() || m_vTextureIndices[TextureId.Id()] == -1, "Texture handle was not invalid, but also did not correlate to an existing texture.");
 	m_State.m_Texture = TextureId.Id();
+}
+
+void CGraphics_Threaded::LayerPass(ELayerPass Pass, CLayerFrame *pFrame)
+{
+	CCommandBuffer::SCommand_LayerPass Cmd;
+	Cmd.m_Pass = Pass;
+	Cmd.m_pFrame = pFrame;
+	AddCmd(Cmd);
 }
 
 void CGraphics_Threaded::Clear(float r, float g, float b, bool ForceClearNow)
@@ -1572,15 +1664,10 @@ void CGraphics_Threaded::RenderQuadContainer(int ContainerIndex, int QuadOffset,
 	SQuadContainer &Container = m_vQuadContainers[ContainerIndex];
 
 	if(QuadDrawNum == -1)
-	{
 		QuadDrawNum = (int)Container.m_vQuads.size() - QuadOffset;
-	}
-	if(QuadDrawNum == 0)
-	{
+
+	if((int)Container.m_vQuads.size() < QuadOffset + QuadDrawNum || QuadDrawNum == 0)
 		return;
-	}
-	dbg_assert(QuadOffset >= 0 && QuadDrawNum > 0 && QuadOffset + QuadDrawNum <= (int)Container.m_vQuads.size(),
-		"Invalid quad container rendered: QuadOffset=%d QuadDrawNum=%d NumQuads=%d", QuadOffset, QuadDrawNum, (int)Container.m_vQuads.size());
 
 	if(IsQuadContainerBufferingEnabled())
 	{
@@ -1633,16 +1720,11 @@ void CGraphics_Threaded::RenderQuadContainerEx(int ContainerIndex, int QuadOffse
 {
 	SQuadContainer &Container = m_vQuadContainers[ContainerIndex];
 
-	if(QuadDrawNum == -1)
-	{
-		QuadDrawNum = (int)Container.m_vQuads.size() - QuadOffset;
-	}
-	if(QuadDrawNum == 0)
-	{
+	if((int)Container.m_vQuads.size() < QuadOffset + 1)
 		return;
-	}
-	dbg_assert(QuadOffset >= 0 && QuadDrawNum > 0 && QuadOffset + QuadDrawNum <= (int)Container.m_vQuads.size(),
-		"Invalid quad container rendered: QuadOffset=%d QuadDrawNum=%d NumQuads=%d", QuadOffset, QuadDrawNum, (int)Container.m_vQuads.size());
+
+	if(QuadDrawNum == -1)
+		QuadDrawNum = (int)Container.m_vQuads.size() - QuadOffset;
 
 	if(IsQuadContainerBufferingEnabled())
 	{
@@ -2097,7 +2179,10 @@ int CGraphics_Threaded::IssueInit()
 {
 	// The flags have to be kept consistent with flags set in the CGraphicsBackend_SDL_GL::SetWindowParams function!
 
-	bool IsPurelyWindowed = g_Config.m_GfxFullscreen == 0;
+	// Always use the resizable windowed path. SDL maximizes it after creation.
+	g_Config.m_GfxFullscreen = 0;
+	g_Config.m_GfxBorderless = 0;
+	bool IsPurelyWindowed = true;
 	bool IsExclusiveFullscreen = g_Config.m_GfxFullscreen == 1;
 	bool IsDesktopFullscreen = g_Config.m_GfxFullscreen == 2;
 #ifndef CONF_FAMILY_WINDOWS
@@ -2127,7 +2212,7 @@ int CGraphics_Threaded::IssueInit()
 		Flags |= IGraphicsBackend::INITFLAG_VSYNC;
 	}
 
-	const int Result = m_pBackend->Init("DDRender", &g_Config.m_GfxScreen, &g_Config.m_GfxScreenWidth, &g_Config.m_GfxScreenHeight, &g_Config.m_GfxScreenRefreshRate, &g_Config.m_GfxFsaaSamples, Flags, &m_DesktopSize.x, &m_DesktopSize.y, &m_ScreenWidth, &m_ScreenHeight, m_pStorage);
+	const int Result = m_pBackend->Init("DDRender", &g_Config.m_GfxScreen, &g_Config.m_GfxScreenWidth, &g_Config.m_GfxScreenHeight, &g_Config.m_GfxScreenRefreshRate, &g_Config.m_GfxFsaaSamples, Flags, &m_DesktopSize.x, &m_DesktopSize.y, &m_ScreenWidth, &m_ScreenHeight, m_pStorage); // bestclient
 	m_DrawableWidth = m_ScreenWidth;
 	m_DrawableHeight = m_ScreenHeight;
 	AddBackEndWarningIfExists();
@@ -2146,6 +2231,82 @@ int CGraphics_Threaded::IssueInit()
 	return Result;
 }
 
+// TClient
+bool g_GraphicsForcedAspect = true;
+
+// bestclient
+static int s_GraphicsCustomAspect = -1;
+
+static void ResolveCustomAspect(bool ApplyCustomAspect, int &CustomAspect, float &CustomAspectF)
+{
+	CustomAspect = 0;
+	CustomAspectF = 0.0f;
+	if(!ApplyCustomAspect)
+		return;
+	const int AspectMode = g_Config.m_BcCustomAspectRatioMode >= 0 ? g_Config.m_BcCustomAspectRatioMode : (g_Config.m_BcCustomAspectRatio > 0 ? 1 : 0);
+	if(AspectMode <= 0 || g_Config.m_BcCustomAspectRatio < 100)
+		return;
+	CustomAspect = g_Config.m_BcCustomAspectRatio;
+	if(AspectMode == 2 && g_Config.m_BcCustomAspectRatioNum > 0 && g_Config.m_BcCustomAspectRatioDen > 0)
+		CustomAspectF = (float)g_Config.m_BcCustomAspectRatioNum / (float)g_Config.m_BcCustomAspectRatioDen;
+	else
+		CustomAspectF = CustomAspect / 100.0f;
+}
+
+void CGraphics_Threaded::SetScreenAspectOverrideEnabled(bool Enabled)
+{
+	m_ScreenAspectOverrideEnabled = Enabled;
+}
+
+void CGraphics_Threaded::PushPreviewViewport(int X, int Y, int W, int H)
+{
+	dbg_assert(!m_PreviewViewportPushed, "preview viewport already pushed");
+	dbg_assert(W > 0 && H > 0, "invalid preview viewport");
+	m_PreviewViewportPushed = true;
+	m_PreviewSavedAspectOverride = m_ScreenAspectOverride;
+	m_PreviewSavedAspectOverrideEnabled = m_ScreenAspectOverrideEnabled;
+	m_ScreenAspectOverride = (float)W / (float)H;
+	m_ScreenAspectOverrideEnabled = true;
+	UpdateViewport(X, Y, W, H, false);
+}
+
+void CGraphics_Threaded::PopPreviewViewport()
+{
+	dbg_assert(m_PreviewViewportPushed, "preview viewport not pushed");
+	m_PreviewViewportPushed = false;
+	m_ScreenAspectOverride = m_PreviewSavedAspectOverride;
+	m_ScreenAspectOverrideEnabled = m_PreviewSavedAspectOverrideEnabled;
+	UpdateViewport(m_ViewportX, 0, m_ScreenWidth, m_ScreenHeight, false);
+}
+// bestclient
+
+void CGraphics_Threaded::SetForcedAspect(bool Force, bool ApplyCustomAspect)
+{
+	if(!IsBackendInitialized())
+		return;
+	// bestclient
+	int CustomAspect;
+	float CustomAspectF;
+	ResolveCustomAspect(ApplyCustomAspect, CustomAspect, CustomAspectF);
+	if(g_GraphicsForcedAspect == Force && s_GraphicsCustomAspect == CustomAspect && m_ScreenAspectOverride == CustomAspectF)
+		return;
+
+	g_GraphicsForcedAspect = Force;
+	s_GraphicsCustomAspect = CustomAspect;
+	m_ScreenAspectOverride = CustomAspectF;
+	// bestclient
+	m_pBackend->GetViewportSize(m_ScreenWidth, m_ScreenHeight);
+	AdjustViewport(false);
+	UpdateViewport(m_ViewportX, 0, m_ScreenWidth, m_ScreenHeight, false);
+
+	// kick the command buffer and wait
+	KickCommandBuffer();
+	WaitForIdle();
+
+	for(auto &ResizeListener : m_vResizeListeners)
+		ResizeListener();
+}
+
 void CGraphics_Threaded::AdjustViewport(bool SendViewportChangeToBackend)
 {
 	// exclude the area covered by the display cutout, as nothing rendered there is visible
@@ -2156,7 +2317,13 @@ void CGraphics_Threaded::AdjustViewport(bool SendViewportChangeToBackend)
 
 	// adjust the viewport to only allow certain aspect ratios
 	// keep this in sync with backend_vulkan GetSwapImageSize's check
-	if(m_ScreenHeight > 4 * m_ScreenWidth / 5)
+	// bestclient
+	if(s_GraphicsCustomAspect >= 100)
+	{
+		m_IsForcedViewport = false;
+	}
+	else if(m_ScreenHeight > 4 * m_ScreenWidth / 5 && g_GraphicsForcedAspect)
+	// bestclient
 	{
 		m_IsForcedViewport = true;
 		m_ScreenHeight = 4 * m_ScreenWidth / 5;
@@ -2440,10 +2607,10 @@ void CGraphics_Threaded::WarnPngliteIncompatibleImages(bool Warn)
 
 void CGraphics_Threaded::SetWindowParams(int FullscreenMode, bool IsBorderless)
 {
-	g_Config.m_GfxFullscreen = std::clamp(FullscreenMode, 0, 3);
-	g_Config.m_GfxBorderless = (int)IsBorderless;
+	g_Config.m_GfxFullscreen = 0;
+	g_Config.m_GfxBorderless = 0;
 
-	m_pBackend->SetWindowParams(g_Config.m_GfxFullscreen, g_Config.m_GfxBorderless);
+	m_pBackend->SetWindowParams(FullscreenMode, false);
 	CVideoMode CurMode;
 	m_pBackend->GetCurrentVideoMode(CurMode, m_ScreenHiDPIScale, m_DesktopSize.x, m_DesktopSize.y, g_Config.m_GfxScreen);
 	GotResized(CurMode.m_WindowWidth, CurMode.m_WindowHeight, CurMode.m_RefreshRate);
@@ -2470,37 +2637,9 @@ bool CGraphics_Threaded::SetWindowScreen(int Index, bool MoveToCenter)
 
 bool CGraphics_Threaded::SwitchWindowScreen(int Index, bool MoveToCenter)
 {
-	const int IsFullscreen = g_Config.m_GfxFullscreen;
-	const int IsBorderless = g_Config.m_GfxBorderless;
-	const bool IsPurelyWindowed = IsFullscreen == 0 && !IsBorderless;
-
-	if(!SetWindowScreen(Index, !IsPurelyWindowed || MoveToCenter))
-	{
-		return false;
-	}
-
-	if(IsFullscreen != 3 && !IsPurelyWindowed)
-	{
-		// Prevent window from being stretched over multiple monitors by temporarily switching to
-		// windowed fullscreen mode on Windows, which is desktop fullscreen mode on other systems.
-		SetWindowParams(3, false);
-	}
-
-	// In purely windowed mode we preserve the window's size instead of resizing to the screen.
-	if(!IsPurelyWindowed)
-	{
-		CVideoMode CurMode;
-		GetCurrentVideoMode(CurMode, Index);
-
-		g_Config.m_GfxScreenWidth = CurMode.m_WindowWidth;
-		g_Config.m_GfxScreenHeight = CurMode.m_WindowHeight;
-		g_Config.m_GfxScreenRefreshRate = CurMode.m_RefreshRate;
-
-		ResizeToScreen();
-	}
-
-	SetWindowParams(IsFullscreen, IsBorderless);
-	return true;
+	if(Index == g_Config.m_GfxScreen && !MoveToCenter)
+		return true;
+	return SetWindowScreen(Index, MoveToCenter);
 }
 
 void CGraphics_Threaded::Move(int x, int y)

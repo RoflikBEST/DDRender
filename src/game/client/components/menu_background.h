@@ -30,11 +30,41 @@ class CMenuBackground : public CBackground
 public:
 	enum
 	{
-		// Preserve the checkpoint tile indices used in existing themes.
 		POS_START = 0,
-		POS_DEMOS = 1,
-		POS_SETTINGS = 4,
-		NUM_POS = POS_SETTINGS + 1,
+		POS_DEMOS,
+		POS_NEWS,
+		POS_SETTINGS_LANGUAGE,
+		POS_SETTINGS_GENERAL,
+		POS_SETTINGS_PLAYER,
+		POS_SETTINGS_TEE,
+		POS_SETTINGS_APPEARANCE,
+		POS_SETTINGS_CONTROLS,
+		POS_SETTINGS_GRAPHICS,
+		POS_SETTINGS_SOUND,
+		POS_SETTINGS_DDNET,
+		POS_SETTINGS_ASSETS,
+		POS_SETTINGS_CREDITS,
+		POS_SETTINGS_RESERVED0,
+		POS_BROWSER_INTERNET,
+		POS_BROWSER_LAN,
+		POS_BROWSER_FAVORITES,
+		POS_BROWSER_CUSTOM0,
+		POS_BROWSER_CUSTOM1,
+		POS_BROWSER_CUSTOM2,
+		POS_BROWSER_CUSTOM3,
+		POS_BROWSER_CUSTOM4,
+		POS_RESERVED0,
+		POS_RESERVED1,
+		POS_RESERVED2,
+
+		NUM_POS,
+	};
+
+	enum
+	{
+		POS_BROWSER_CUSTOM_NUM = (POS_BROWSER_CUSTOM4 - POS_BROWSER_CUSTOM0) + 1,
+		POS_SETTINGS_RESERVED_NUM = 1,
+		POS_RESERVED_NUM = (POS_RESERVED2 - POS_RESERVED0) + 1,
 	};
 
 	enum
@@ -57,6 +87,10 @@ private:
 	bool m_Loading;
 
 	void ResetPositions();
+	// bestclient
+	void InitMenuBackground(const char *pMenuMap, bool HasDayHint, bool HasNightHint);
+	void LoadMenuBackground(const char *pMenuMap, bool HasDayHint, bool HasNightHint);
+	// bestclient
 
 	void LoadThemeIcon(CTheme &Theme);
 	static int ThemeScan(const char *pName, int IsDir, int DirType, void *pUser);
@@ -73,6 +107,11 @@ public:
 	void OnRender() override;
 
 	void LoadMenuBackground(bool HasDayHint = true, bool HasNightHint = true);
+	// bestclient
+	void InitSeasonal(CGameClient *pClient);
+	bool RenderSeasonal();
+	void UnloadSeasonal();
+	// bestclient
 
 	bool Render();
 	bool IsLoading() const { return m_Loading; }
@@ -83,5 +122,7 @@ public:
 
 	std::vector<CTheme> &GetThemes();
 };
+
+std::array<vec2, CMenuBackground::NUM_POS> GenerateMenuBackgroundPositions();
 
 #endif

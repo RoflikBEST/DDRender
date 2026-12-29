@@ -76,8 +76,7 @@ class CConsole : public IConsole
 	static void ConCommandStatus(IConsole::IResult *pResult, void *pUser);
 	void PrintCommandList(EAccessLevel MinAccessLevel, int ExcludeFlagMask);
 
-	class CResult;
-	bool ExecuteCommand(bool Stroke, CCommand *pCommand, CResult *pResult);
+	void ExecuteLineStroked(int Stroke, const char *pStr, int ClientId = IConsole::CLIENT_ID_UNSPECIFIED, bool InterpretSemicolons = true) override;
 
 	FGetVictimsCommandCallback m_pfnGetVictimsCommandCallback = nullptr;
 	void *m_pGetVictimsCommandUserData = nullptr;
@@ -96,7 +95,7 @@ class CConsole : public IConsole
 	enum
 	{
 		CONSOLE_MAX_STR_LENGTH = 8192,
-		MAX_PARTS = (CONSOLE_MAX_STR_LENGTH + 1) / 2,
+		MAX_PARTS = (CONSOLE_MAX_STR_LENGTH + 1) / 2
 	};
 
 	class CResult : public IResult
@@ -171,6 +170,9 @@ class CConsole : public IConsole
 	CCommand *FindCommand(const char *pName, int FlagMask);
 
 	bool m_Cheated;
+	// bestclient
+	int m_InstantStrokeDepth = 0;
+	// bestclient
 
 public:
 	CConsole(int FlagMask);
@@ -192,7 +194,9 @@ public:
 
 	bool LineIsValid(const char *pStr) override;
 	void ExecuteLine(const char *pStr, int ClientId = IConsole::CLIENT_ID_UNSPECIFIED, bool InterpretSemicolons = true) override;
-	void ExecuteLineStroked(bool Stroke, const char *pStr, int ClientId = IConsole::CLIENT_ID_UNSPECIFIED, bool InterpretSemicolons = true) override;
+	// bestclient
+	int InstantStrokeDepth() const { return m_InstantStrokeDepth; }
+	// bestclient
 	void ExecuteLineFlag(const char *pStr, int FlagMask, int ClientId = IConsole::CLIENT_ID_UNSPECIFIED, bool InterpretSemicolons = true) override;
 	bool ExecuteFile(const char *pFilename, int ClientId = IConsole::CLIENT_ID_UNSPECIFIED, bool LogFailure = false, int StorageType = IStorage::TYPE_ALL) override;
 
@@ -201,6 +205,7 @@ public:
 	void SetTeeHistorianCommandCallback(FTeeHistorianCommandCallback pfnCallback, void *pUser) override;
 	void SetUnknownCommandCallback(FUnknownCommandCallback pfnCallback, void *pUser) override;
 	void SetCanUseCommandCallback(FCanUseCommandCallback pfnCallback, void *pUser) override;
+	void InitChecksum(CChecksumData *pData) const override;
 
 	/**
 	 * Converts access level string to access level enum.

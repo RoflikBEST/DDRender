@@ -9,6 +9,7 @@
 #include <base/process.h>
 #include <base/str.h>
 
+#include <engine/client/updater.h>
 #include <engine/shared/linereader.h>
 #include <engine/storage.h>
 
@@ -24,8 +25,8 @@ class CStorage : public IStorage
 {
 	char m_aaStoragePaths[MAX_PATHS][IO_MAX_PATH_LENGTH];
 	int m_NumPaths = 0;
+	int m_DDNetPath = -1;
 	char m_aUserdir[IO_MAX_PATH_LENGTH] = "";
-	int m_DDNetPath = MAX_PATHS;
 	char m_aDatadir[IO_MAX_PATH_LENGTH] = "";
 	char m_aCurrentdir[IO_MAX_PATH_LENGTH] = "";
 	char m_aBinarydir[IO_MAX_PATH_LENGTH] = "";
@@ -54,21 +55,21 @@ public:
 			}
 		}
 
+		char aDDNet[IO_MAX_PATH_LENGTH];
+		if(InitializationType == EInitializationType::CLIENT && !fs_storage_path("DDNet", aDDNet, sizeof(aDDNet)) &&
+			fs_is_dir(aDDNet) && m_NumPaths < MAX_PATHS && AddPath(aDDNet))
+		{
+			// DDRender overrides first, then personal DDNet assets, then bundled defaults.
+			m_DDNetPath = 1;
+			for(int i = m_NumPaths - 1; i > 1; --i)
+				str_copy(m_aaStoragePaths[i], m_aaStoragePaths[i - 1]);
+			str_copy(m_aaStoragePaths[1], aDDNet);
+		}
+
 		if(InitializationType == EInitializationType::BASIC)
 		{
 			return true;
 		}
-
-#if !defined(CONF_PLATFORM_ANDROID) && !defined(CONF_PLATFORM_IOS)
-		// The original DDNet profile is a read-only source for demos and assets.
-		char aDDNetPath[IO_MAX_PATH_LENGTH];
-		if(InitializationType == EInitializationType::CLIENT &&
-			!fs_storage_path("DDNet", aDDNetPath, sizeof(aDDNetPath)) &&
-			fs_is_dir(aDDNetPath) && m_NumPaths < MAX_PATHS && AddPath(aDDNetPath))
-		{
-			m_DDNetPath = m_NumPaths - 1;
-		}
-#endif
 
 		if(m_aaStoragePaths[TYPE_SAVE][0] != '\0')
 		{
@@ -92,10 +93,12 @@ public:
 				"assets/hud",
 				"assets/particles",
 				"audio",
+				"communityicons",
 				"downloadedmaps",
 				"downloadedskins",
 				"mapres",
 				"maps",
+				"maps/auto",
 				"screenshots",
 				"screenshots/auto",
 				"screenshots/auto/stats",
@@ -113,7 +116,16 @@ public:
 
 		static constexpr const char *COMMON_DIRS[] = {
 			"dumps",
-			"demos"};
+			"demos",
+			"demos/auto",
+			"demos/auto/marked",
+			"demos/auto/race",
+			"demos/auto/server",
+			"demos/replays",
+			"editor",
+			"editor/automap",
+			"ghosts",
+			"teehistorian"};
 
 		for(const char *pDir : COMMON_DIRS)
 			Success &= CreateFolder(pDir, TYPE_SAVE);
@@ -262,7 +274,7 @@ public:
 		str_copy(m_aUserdir, "user");
 #else
 		if(fs_storage_path("DDRender", m_aUserdir, sizeof(m_aUserdir)))
-			log_error("storage", "could not determine user directory");
+			log_error("storage", "could not determine DDRender user directory");
 #endif
 	}
 
@@ -288,46 +300,40 @@ public:
 		{
 #ifdef CONF_PLATFORM_HAIKU
 			pArgv0 = realpath(pArgv0, nullptr);
-			if(pArgv0 != nullptr)
 #endif
-			{
-				unsigned int Pos = ~0U;
-				for(unsigned i = 0; pArgv0[i]; i++)
-					if(pArgv0[i] == '/' || pArgv0[i] == '\\')
-						Pos = i;
+			unsigned int Pos = ~0U;
+			for(unsigned i = 0; pArgv0[i]; i++)
+				if(pArgv0[i] == '/' || pArgv0[i] == '\\')
+					Pos = i;
 
-				if(Pos < IO_MAX_PATH_LENGTH)
+			if(Pos < IO_MAX_PATH_LENGTH)
+			{
+				char aBuf[IO_MAX_PATH_LENGTH];
+				char aDir[IO_MAX_PATH_LENGTH];
+				str_copy(aDir, pArgv0, Pos + 1);
+				str_format(aBuf, sizeof(aBuf), "%s/data/mapres", aDir);
+				if(fs_is_dir(aBuf))
 				{
-					char aBuf[IO_MAX_PATH_LENGTH];
-					char aDir[IO_MAX_PATH_LENGTH];
-					str_copy(aDir, pArgv0, Pos + 1);
-					str_format(aBuf, sizeof(aBuf), "%s/data/mapres", aDir);
-					if(fs_is_dir(aBuf))
-					{
-						str_format(m_aDatadir, sizeof(m_aDatadir), "%s/data", aDir);
-#ifdef CONF_PLATFORM_HAIKU
-						free((void *)pArgv0);
-#endif
-						return;
-					}
+					str_format(m_aDatadir, sizeof(m_aDatadir), "%s/data", aDir);
+					return;
 				}
 			}
-#ifdef CONF_PLATFORM_HAIKU
-			free((void *)pArgv0);
-#endif
 		}
+#ifdef CONF_PLATFORM_HAIKU
+		free((void *)pArgv0);
+#endif
 
 #if defined(CONF_FAMILY_UNIX)
 		// 4) check for all default locations
 		{
 			const char *apDirs[] = {
-				"/usr/share/ddrender",
-				"/usr/share/games/ddrender",
-				"/usr/local/share/ddrender",
-				"/usr/local/share/games/ddrender",
-				"/usr/pkg/share/ddrender",
-				"/usr/pkg/share/games/ddrender",
-				"/opt/ddrender"};
+				"/usr/share/ddnet",
+				"/usr/share/games/ddnet",
+				"/usr/local/share/ddnet",
+				"/usr/local/share/games/ddnet",
+				"/usr/pkg/share/ddnet",
+				"/usr/pkg/share/games/ddnet",
+				"/opt/ddnet"};
 
 			for(const char *pDir : apDirs)
 			{
@@ -377,9 +383,17 @@ public:
 
 			if(Pos < IO_MAX_PATH_LENGTH)
 			{
-				if(fs_is_file(pArgv0))
+				char aBuf[IO_MAX_PATH_LENGTH];
+				str_copy(m_aBinarydir, pArgv0, Pos + 1);
+				str_format(aBuf, sizeof(aBuf), "%s/" PLAT_SERVER_EXEC, m_aBinarydir);
+				if(fs_is_file(aBuf))
 				{
-					str_copy(m_aBinarydir, pArgv0, Pos + 1);
+					return;
+				}
+				// Also look for client binary. (see https://github.com/ddnet/ddnet/issues/11418)
+				str_format(aBuf, sizeof(aBuf), "%s/" PLAT_CLIENT_EXEC, m_aBinarydir);
+				if(fs_is_file(aBuf))
+				{
 					return;
 				}
 			}
@@ -474,23 +488,19 @@ public:
 
 	const char *GetPath(int Type, const char *pDir, char *pBuffer, unsigned BufferSize) const
 	{
-		if(Type == m_DDNetPath)
+		if(Type == m_DDNetPath && Type >= 0)
 		{
-			static constexpr const char *s_apFolders[] = {
-				"demos", "maps", "downloadedmaps", "mapres", "skins", "skins7", "downloadedskins", "assets", "audio"};
 			bool Allowed = false;
-			for(const char *pFolder : s_apFolders)
+			for(const char *pDirName : {"demos", "maps", "downloadedmaps", "mapres", "skins", "skins7", "downloadedskins", "assets", "audio", "tclient/fonts", "themes"})
 			{
-				const char *pRest = str_startswith(pDir, pFolder);
-				if(pRest && (*pRest == '/' || *pRest == '\0'))
-				{
+				const char *pRest = str_startswith(pDir, pDirName);
+				if(pRest && (!*pRest || *pRest == '/'))
 					Allowed = true;
-					break;
-				}
 			}
 			if(!Allowed || str_find(pDir, "../") || str_find(pDir, "..\\"))
 			{
-				pBuffer[0] = '\0';
+				// Empty paths are interpreted as root by directory enumeration on Windows.
+				str_format(pBuffer, BufferSize, "%s/.ddrender-unavailable", m_aaStoragePaths[Type]);
 				return pBuffer;
 			}
 		}
@@ -813,7 +823,7 @@ public:
 
 	bool RemoveFile(const char *pFilename, int Type) override
 	{
-		if(Type == m_DDNetPath)
+		if(Type == m_DDNetPath && Type >= 0)
 			return false;
 		dbg_assert(Type == TYPE_ABSOLUTE || (Type >= TYPE_SAVE && Type < m_NumPaths), "Type invalid");
 
@@ -825,7 +835,7 @@ public:
 
 	bool RemoveFolder(const char *pFilename, int Type) override
 	{
-		if(Type == m_DDNetPath)
+		if(Type == m_DDNetPath && Type >= 0)
 			return false;
 		dbg_assert(Type == TYPE_ABSOLUTE || (Type >= TYPE_SAVE && Type < m_NumPaths), "Type invalid");
 
@@ -845,7 +855,7 @@ public:
 
 	bool RenameFile(const char *pOldFilename, const char *pNewFilename, int Type) override
 	{
-		if(Type == m_DDNetPath)
+		if(Type == m_DDNetPath && Type >= 0)
 			return false;
 		dbg_assert(Type >= TYPE_SAVE && Type < m_NumPaths, "Type invalid");
 
@@ -875,7 +885,7 @@ public:
 
 	bool CreateFolder(const char *pFoldername, int Type) override
 	{
-		if(Type == m_DDNetPath)
+		if(Type == m_DDNetPath && Type >= 0)
 			return false;
 		dbg_assert(Type >= TYPE_SAVE && Type < m_NumPaths, "Type invalid");
 

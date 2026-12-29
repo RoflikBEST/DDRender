@@ -19,20 +19,8 @@
 
 #include "compression.h"
 #include "demo.h"
-#include "huffman.h"
+#include "network.h"
 #include "snapshot.h"
-
-// Demo chunks use DDNet's fixed Huffman table. Initialize it independently
-// of the engine so tools, tests and the player all decode the same format.
-static const CHuffman &DemoHuffman()
-{
-	struct CDemoHuffman : public CHuffman
-	{
-		CDemoHuffman() { Init(); }
-	};
-	static const CDemoHuffman s_Codec;
-	return s_Codec;
-}
 
 const CUuid SHA256_EXTENSION =
 	{{0x6b, 0xe6, 0xda, 0x4a, 0xce, 0xbd, 0x38, 0x0c,
@@ -289,7 +277,7 @@ bool CDemoRecorder::Write(int Type, const void *pData, int Size)
 	if(Size < 0)
 		return false;
 
-	Size = DemoHuffman().Compress(aBuffer, Size, aBuffer2, sizeof(aBuffer2)); // buffer -> buffer2
+	Size = CNetBase::Compress(aBuffer, Size, aBuffer2, sizeof(aBuffer2)); // buffer -> buffer2
 	if(Size < 0)
 		return false;
 
@@ -402,7 +390,6 @@ int CDemoRecorder::Stop(IDemoRecorder::EStopMode Mode, const char *pTargetFilena
 			log_error_color(DEMO_PRINT_COLOR, "demo_recorder", "Could not remove demo file '%s'.", m_aCurrentFilename);
 			return -1;
 		}
-		log_info_color(DEMO_PRINT_COLOR, "demo_recorder", "Stopped recording to '%s' (deleted)", m_aCurrentFilename);
 	}
 	else if(pTargetFilename[0] != '\0')
 	{
@@ -411,13 +398,9 @@ int CDemoRecorder::Stop(IDemoRecorder::EStopMode Mode, const char *pTargetFilena
 			log_error_color(DEMO_PRINT_COLOR, "demo_recorder", "Could not move demo file '%s' to '%s'.", m_aCurrentFilename, pTargetFilename);
 			return -1;
 		}
-		log_info_color(DEMO_PRINT_COLOR, "demo_recorder", "Stopped recording to '%s'", pTargetFilename);
-	}
-	else
-	{
-		log_info_color(DEMO_PRINT_COLOR, "demo_recorder", "Stopped recording to '%s'", m_aCurrentFilename);
 	}
 
+	log_info_color(DEMO_PRINT_COLOR, "demo_recorder", "Stopped recording to '%s'", m_aCurrentFilename);
 	return 0;
 }
 
@@ -689,7 +672,7 @@ void CDemoPlayer::DoTick()
 				break;
 			}
 
-			DataSize = DemoHuffman().Decompress(m_aCompressedSnapshotData, ChunkSize, m_aDecompressedSnapshotData, sizeof(m_aDecompressedSnapshotData));
+			DataSize = CNetBase::Decompress(m_aCompressedSnapshotData, ChunkSize, m_aDecompressedSnapshotData, sizeof(m_aDecompressedSnapshotData));
 			if(DataSize < 0)
 			{
 				Stop("Error during network decompression");
@@ -1008,6 +991,27 @@ bool CDemoPlayer::SeekTick(ETickOffset TickOffset)
 	return SetPos(WantedTick + 1);
 }
 
+bool CDemoPlayer::SeekCameraTick(int WantedTick)
+{
+	if(!SetPos(WantedTick))
+		return false;
+	// Snapshots can skip ticks. Seek to the enclosing pair and retain
+	// the exact playhead time instead of rounding to either snapshot.
+	while(m_Info.m_Info.m_CurrentTick < WantedTick && m_Info.m_NextTick > m_Info.m_Info.m_CurrentTick)
+	{
+		DoTick();
+		if(!IsPlaying())
+			return false;
+	}
+	if(m_Info.m_PreviousTick <= WantedTick && WantedTick <= m_Info.m_Info.m_CurrentTick)
+	{
+		m_Info.m_CurrentTime = WantedTick * time_freq() / SERVER_TICK_SPEED;
+		UpdateTimes();
+		return true;
+	}
+	return false;
+}
+
 bool CDemoPlayer::SetPos(int WantedTick)
 {
 	if(!m_File)
@@ -1230,8 +1234,8 @@ void CDemoPlayer::UpdateTimes()
 void CDemoPlayer::Stop(const char *pErrorMessage)
 {
 #if defined(CONF_VIDEORECORDER)
-	if(m_UseVideo && IVideo::Current())
-		IVideo::Current()->Stop();
+	if(m_UseVideo && IVideo::Current() && !IVideo::Current()->Stop() && pErrorMessage[0] == '\0')
+		pErrorMessage = "Export incomplete. Check free disk space, output paths and encoder logs.";
 	m_WasRecording = false;
 #endif
 
@@ -1361,6 +1365,8 @@ public:
 	bool m_Stop;
 	int m_StartTick;
 	int m_EndTick;
+	DEMOFUNC_SNAPSHOT m_pfnSnapshot;
+	void *m_pSnapshotUser;
 
 	void OnDemoPlayerSnapshot(void *pData, int Size) override
 	{
@@ -1369,7 +1375,17 @@ public:
 		if(m_EndTick != -1 && pInfo->m_Info.m_CurrentTick > m_EndTick)
 			m_Stop = true;
 		else if(m_StartTick == -1 || pInfo->m_Info.m_CurrentTick >= m_StartTick)
-			m_pDemoRecorder->RecordSnapshot(pInfo->m_Info.m_CurrentTick, pData, Size);
+		{
+			if(m_pfnSnapshot && Size > 0 && Size <= (int)sizeof(CSnapshotBuffer))
+			{
+				CSnapshotBuffer Snapshot;
+				mem_copy(Snapshot.m_aData, pData, Size);
+				m_pfnSnapshot(Snapshot.m_aData, Size, m_pDemoPlayer->IsSixup(), m_pSnapshotUser);
+				m_pDemoRecorder->RecordSnapshot(pInfo->m_Info.m_CurrentTick, Snapshot.m_aData, Size);
+			}
+			else
+				m_pDemoRecorder->RecordSnapshot(pInfo->m_Info.m_CurrentTick, pData, Size);
+		}
 	}
 
 	void OnDemoPlayerMessage(void *pData, int Size) override
@@ -1390,7 +1406,7 @@ void CDemoEditor::Init(CSnapshotDelta *pSnapshotDelta, CSnapshotDelta *pSnapshot
 	m_pStorage = pStorage;
 }
 
-bool CDemoEditor::Slice(const char *pDemo, const char *pDst, int StartTick, int EndTick, DEMOFUNC_FILTER pfnFilter, void *pUser)
+bool CDemoEditor::Slice(const char *pDemo, const char *pDst, int StartTick, int EndTick, DEMOFUNC_FILTER pfnFilter, void *pUser, DEMOFUNC_SNAPSHOT pfnSnapshot, void *pSnapshotUser)
 {
 	CDemoPlayer DemoPlayer(m_pSnapshotDelta, m_pSnapshotDeltaSixup, false);
 	if(DemoPlayer.Load(m_pStorage, pDemo, IStorage::TYPE_ALL_OR_ABSOLUTE) == -1)
@@ -1410,27 +1426,15 @@ bool CDemoEditor::Slice(const char *pDemo, const char *pDst, int StartTick, int 
 	if(!Sha256.has_value())
 	{
 		log_error_color(DEMO_PRINT_COLOR, "demo/slice", "Failed to start demo slicing because map SHA256 could not be determined.");
-		DemoPlayer.Stop();
 		return false;
 	}
 
 	CDemoRecorder DemoRecorder(DemoPlayer.IsSixup() ? m_pSnapshotDeltaSixup : m_pSnapshotDelta);
 	unsigned char *pMapData = DemoPlayer.GetMapData(m_pStorage);
-	// Keep the previous file intact until the cut has been written successfully.
-	char aTempPath[IO_MAX_PATH_LENGTH];
-	IStorage::FormatTmpPath(aTempPath, sizeof(aTempPath), pDst);
-	if(!str_endswith(aTempPath, ".tmp") || m_pStorage->FileExists(aTempPath, IStorage::TYPE_SAVE))
-	{
-		free(pMapData);
-		DemoPlayer.Stop();
-		return false;
-	}
-	const int Result = DemoRecorder.Start(m_pStorage, aTempPath, pInfo->m_Header.m_aNetversion, pMapInfo->m_aName, Sha256.value(), pMapInfo->m_Crc, pInfo->m_Header.m_aType, pMapInfo->m_Size, pMapData, nullptr, pfnFilter, pUser);
+	const int Result = DemoRecorder.Start(m_pStorage, pDst, pInfo->m_Header.m_aNetversion, pMapInfo->m_aName, Sha256.value(), pMapInfo->m_Crc, pInfo->m_Header.m_aType, pMapInfo->m_Size, pMapData, nullptr, pfnFilter, pUser) == -1;
 	free(pMapData);
 	if(Result != 0)
 	{
-		if(m_pStorage->FileExists(aTempPath, IStorage::TYPE_SAVE))
-			m_pStorage->RemoveFile(aTempPath, IStorage::TYPE_SAVE);
 		DemoPlayer.Stop();
 		return false;
 	}
@@ -1441,6 +1445,8 @@ bool CDemoEditor::Slice(const char *pDemo, const char *pDst, int StartTick, int 
 	Listener.m_Stop = false;
 	Listener.m_StartTick = StartTick;
 	Listener.m_EndTick = EndTick;
+	Listener.m_pfnSnapshot = pfnSnapshot;
+	Listener.m_pSnapshotUser = pSnapshotUser;
 	DemoPlayer.SetListener(&Listener);
 
 	DemoPlayer.Play();
@@ -1464,15 +1470,6 @@ bool CDemoEditor::Slice(const char *pDemo, const char *pDst, int StartTick, int 
 
 	const bool Success = DemoPlayer.ErrorMessage()[0] == '\0';
 	DemoPlayer.Stop();
-	if(!Success)
-	{
-		DemoRecorder.Stop(IDemoRecorder::EStopMode::REMOVE_FILE);
-		return false;
-	}
-	if(DemoRecorder.Stop(IDemoRecorder::EStopMode::KEEP_FILE, pDst) != 0)
-	{
-		m_pStorage->RemoveFile(aTempPath, IStorage::TYPE_SAVE);
-		return false;
-	}
-	return true;
+	DemoRecorder.Stop(Success ? IDemoRecorder::EStopMode::KEEP_FILE : IDemoRecorder::EStopMode::REMOVE_FILE);
+	return Success;
 }

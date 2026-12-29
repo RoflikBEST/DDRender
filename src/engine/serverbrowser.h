@@ -78,6 +78,14 @@ public:
 		bool m_Player;
 		bool m_Afk;
 		int m_FriendState;
+		// bestclient
+		bool m_BestClient = false;
+		bool m_BestClientDeveloper = false;
+		bool m_BestClientFake = false;
+		bool m_BestClientLight = false;
+		bool m_BestClientEgo = false; // bestclient
+
+		// bestclient
 		// skin info 0.6
 		char m_aSkin[MAX_SKIN_LENGTH];
 		bool m_CustomSkinColors;
@@ -127,6 +135,19 @@ public:
 	std::vector<CClient> m_vClients;
 	int m_NumFilteredPlayers;
 	bool m_RequiresLogin;
+	// bestclient
+	int m_NumBestClientPlayers = 0;
+	bool m_HasBestClientPlayers = false;
+	int m_NumBestClientDeveloperPlayers = 0;
+	bool m_HasBestClientDeveloperPlayers = false;
+	int m_NumBestClientOriginalPlayers = 0; // bestclient
+	int m_NumBestClientLightPlayers = 0;
+	int m_NumBestClientEgoPlayers = 0; // bestclient
+	int m_NumRushiePlayers = 0; // bestclient
+	bool m_HasMapSha256 = false;
+	SHA256_DIGEST m_MapSha256{};
+	char m_aMapUrl[512]{};
+	// bestclient
 
 	static int EstimateLatency(int Loc1, int Loc2);
 	static bool ParseLocation(int *pResult, const char *pString);
@@ -280,6 +301,9 @@ class IServerBrowser : public IInterface
 {
 	MACRO_INTERFACE("serverbrowser")
 public:
+	// bestclient
+	int m_TrainingPort = 0;
+	// bestclient
 	/* Constants: Server Browser Sorting
 		SORT_NAME - Sort by name.
 		SORT_PING - Sort by ping.
@@ -288,6 +312,7 @@ public:
 		SORT_NUMPLAYERS - Sort after how many players there are on the server.
 		SORT_NUMFRIENDS - Sort after how many friends there are on the server.
 		SORT_FAVORITES - Sort by favorite status, number of players and then ping.
+		SORT_NUMBESTCLIENT - Sort after how many BestClient players there are on the server.
 	*/
 	enum
 	{
@@ -298,6 +323,10 @@ public:
 		SORT_NUMPLAYERS,
 		SORT_NUMFRIENDS,
 		SORT_FAVORITES,
+		// bestclient
+		SORT_NUMBESTCLIENT,
+		SORT_NUMRUSHIE,
+		// bestclient
 	};
 
 	enum
@@ -351,6 +380,18 @@ public:
 
 	static constexpr const char *SEARCH_EXCLUDE_TOKEN = ";";
 
+	// bestclient
+	struct CBestClientPlayerEntry
+	{
+		char m_aServerAddress[MAX_SERVER_ADDRESSES * NETADDR_MAXSTRSIZE];
+		char m_aName[MAX_NAME_LENGTH];
+		bool m_Developer;
+		bool m_Fake;
+		bool m_Light;
+		bool m_Ego; // bestclient
+	};
+	// bestclient
+
 	virtual void Refresh(int Type, bool Force = false) = 0;
 	virtual bool IsRefreshing() const = 0;
 	virtual bool IsGettingServerlist() const = 0;
@@ -392,6 +433,9 @@ public:
 	virtual CServerEntry *Find(const NETADDR &Addr) = 0;
 	virtual int GetCurrentType() = 0;
 	virtual const char *GetTutorialServer() = 0;
+	// bestclient
+	virtual void SetBestClientPlayers(const std::vector<CBestClientPlayerEntry> &vPlayers) = 0;
+	// bestclient
 };
 
 #endif

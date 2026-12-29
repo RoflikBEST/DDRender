@@ -22,6 +22,37 @@
 
 using namespace std::chrono_literals;
 
+std::array<vec2, CMenuBackground::NUM_POS> GenerateMenuBackgroundPositions()
+{
+	std::array<vec2, CMenuBackground::NUM_POS> Positions;
+
+	Positions[CMenuBackground::POS_START] = vec2(500.0f, 500.0f);
+	Positions[CMenuBackground::POS_BROWSER_INTERNET] = vec2(1000.0f, 1000.0f);
+	Positions[CMenuBackground::POS_BROWSER_LAN] = vec2(1100.0f, 1000.0f);
+	Positions[CMenuBackground::POS_DEMOS] = vec2(900.0f, 100.0f);
+	Positions[CMenuBackground::POS_NEWS] = vec2(500.0f, 750.0f);
+	Positions[CMenuBackground::POS_BROWSER_FAVORITES] = vec2(1250.0f, 500.0f);
+	Positions[CMenuBackground::POS_SETTINGS_LANGUAGE] = vec2(500.0f, 1200.0f);
+	Positions[CMenuBackground::POS_SETTINGS_GENERAL] = vec2(500.0f, 1000.0f);
+	Positions[CMenuBackground::POS_SETTINGS_PLAYER] = vec2(600.0f, 1000.0f);
+	Positions[CMenuBackground::POS_SETTINGS_TEE] = vec2(700.0f, 1000.0f);
+	Positions[CMenuBackground::POS_SETTINGS_APPEARANCE] = vec2(200.0f, 1000.0f);
+	Positions[CMenuBackground::POS_SETTINGS_CONTROLS] = vec2(800.0f, 1000.0f);
+	Positions[CMenuBackground::POS_SETTINGS_GRAPHICS] = vec2(900.0f, 1000.0f);
+	Positions[CMenuBackground::POS_SETTINGS_SOUND] = vec2(1000.0f, 1000.0f);
+	Positions[CMenuBackground::POS_SETTINGS_DDNET] = vec2(1200.0f, 200.0f);
+	Positions[CMenuBackground::POS_SETTINGS_ASSETS] = vec2(500.0f, 500.0f);
+	Positions[CMenuBackground::POS_SETTINGS_CREDITS] = vec2(1100.0f, 1000.0f);
+	for(int i = 0; i < CMenuBackground::POS_BROWSER_CUSTOM_NUM; ++i)
+		Positions[CMenuBackground::POS_BROWSER_CUSTOM0 + i] = vec2(500.0f + (75.0f * (float)i), 650.0f - (75.0f * (float)i));
+	for(int i = 0; i < CMenuBackground::POS_SETTINGS_RESERVED_NUM; ++i)
+		Positions[CMenuBackground::POS_SETTINGS_RESERVED0 + i] = vec2(0, 0);
+	for(int i = 0; i < CMenuBackground::POS_RESERVED_NUM; ++i)
+		Positions[CMenuBackground::POS_RESERVED0 + i] = vec2(0, 0);
+
+	return Positions;
+}
+
 CMenuBackground::CMenuBackground() :
 	CBackground(ERenderType::RENDERTYPE_FULL_DESIGN, false)
 {
@@ -31,8 +62,10 @@ CMenuBackground::CMenuBackground() :
 	m_Camera.m_PrevCenter = vec2(0.0f, 0.0f); // unused in this class
 	m_ChangedPosition = false;
 
-	m_CurrentPosition = -1;
 	ResetPositions();
+
+	m_CurrentPosition = -1;
+	m_MoveTime = 0.0f;
 
 	m_IsInit = false;
 	m_Loading = false;
@@ -45,15 +78,24 @@ void CMenuBackground::OnInterfacesInit(CGameClient *pClient)
 	m_Camera.OnInterfacesInit(pClient);
 }
 
+// bestclient
 void CMenuBackground::OnInit()
+{
+	InitMenuBackground(g_Config.m_ClMenuMap, true, true);
+}
+
+void CMenuBackground::InitMenuBackground(const char *pMenuMap, bool HasDayHint, bool HasNightHint)
+// bestclient
 {
 	m_pBackgroundMap = CreateMap();
 	m_pMap = m_pBackgroundMap.get();
 
 	m_IsInit = true;
 
-	if(g_Config.m_ClMenuMap[0] != '\0')
-		LoadMenuBackground();
+	// bestclient
+	if(pMenuMap[0] != '\0')
+		LoadMenuBackground(pMenuMap, HasDayHint, HasNightHint);
+	// bestclient
 
 	m_Camera.m_ZoomSet = false;
 	m_Camera.m_ZoomSmoothingTarget = 0;
@@ -61,12 +103,7 @@ void CMenuBackground::OnInit()
 
 void CMenuBackground::ResetPositions()
 {
-	m_aPositions[POS_START] = vec2(500.0f, 500.0f);
-	m_aPositions[POS_DEMOS] = vec2(900.0f, 100.0f);
-	m_aPositions[POS_SETTINGS] = vec2(500.0f, 1000.0f);
-	const int Position = m_CurrentPosition;
-	m_CurrentPosition = -1;
-	ChangePosition(Position);
+	m_aPositions = GenerateMenuBackgroundPositions();
 }
 
 void CMenuBackground::LoadThemeIcon(CTheme &Theme)
@@ -137,7 +174,14 @@ int CMenuBackground::ThemeScan(const char *pName, int IsDir, int DirType, void *
 	return 0;
 }
 
+// bestclient
 void CMenuBackground::LoadMenuBackground(bool HasDayHint, bool HasNightHint)
+{
+	LoadMenuBackground(g_Config.m_ClMenuMap, HasDayHint, HasNightHint);
+}
+
+void CMenuBackground::LoadMenuBackground(const char *pMenuMap, bool HasDayHint, bool HasNightHint)
+// bestclient
 {
 	if(!m_IsInit)
 		return;
@@ -152,13 +196,13 @@ void CMenuBackground::LoadMenuBackground(bool HasDayHint, bool HasNightHint)
 
 	ResetPositions();
 
-	str_copy(m_aMapName, g_Config.m_ClMenuMap);
+	// bestclient
+	str_copy(m_aMapName, pMenuMap);
 
-	if(g_Config.m_ClMenuMap[0] != '\0')
+	if(pMenuMap[0] != '\0')
 	{
 		m_Loading = true;
-
-		const char *pMenuMap = g_Config.m_ClMenuMap;
+		// bestclient
 		if(str_comp(pMenuMap, "auto") == 0)
 		{
 			const ETimeSeason Season = time_season();
@@ -237,29 +281,23 @@ void CMenuBackground::LoadMenuBackground(bool HasDayHint, bool HasNightHint)
 			m_pImages->LoadBackground(m_pLayers, m_pMap);
 			CMapLayers::OnMapLoad();
 
-			// Read the positions for the three pages from existing menu themes.
-			const CMapItemLayerTilemap *pGameLayer = m_pLayers->GameLayer();
-			if(pGameLayer != nullptr)
+			// look for custom positions
+			CMapItemLayerTilemap *pGameLayer = m_pLayers->GameLayer();
+			const CTile *pTiles = static_cast<const CTile *>(m_pLayers->Map()->GetData(pGameLayer->m_Data));
+			for(int y = 0; y < pGameLayer->m_Height; ++y)
 			{
-				const auto *pTiles = static_cast<const CTile *>(m_pLayers->Map()->GetData(pGameLayer->m_Data));
-				if(pTiles != nullptr)
+				for(int x = 0; x < pGameLayer->m_Width; ++x)
 				{
-					for(int y = 0; y < pGameLayer->m_Height; ++y)
+					unsigned char Index = pTiles[y * pGameLayer->m_Width + x].m_Index;
+					if(Index >= TILE_TIME_CHECKPOINT_FIRST && Index <= TILE_TIME_CHECKPOINT_LAST)
 					{
-						for(int x = 0; x < pGameLayer->m_Width; ++x)
-						{
-							const CTile &Tile = pTiles[y * pGameLayer->m_Width + x];
-							const int Position = Tile.m_Index - TILE_TIME_CHECKPOINT_FIRST;
-							if(Position == POS_START || Position == POS_DEMOS || Position == POS_SETTINGS)
-								m_aPositions[Position] = vec2(x * 32.0f + 16.0f, y * 32.0f + 16.0f);
-							x += Tile.m_Skip;
-						}
+						int ArrayIndex = std::clamp<int>((Index - TILE_TIME_CHECKPOINT_FIRST), 0, NUM_POS);
+						m_aPositions[ArrayIndex] = vec2(x * 32.0f + 16.0f, y * 32.0f + 16.0f);
 					}
+
+					x += pTiles[y * pGameLayer->m_Width + x].m_Skip;
 				}
 			}
-			const int Position = m_CurrentPosition;
-			m_CurrentPosition = -1;
-			ChangePosition(Position);
 		}
 		m_Loading = false;
 	}
@@ -292,7 +330,7 @@ bool CMenuBackground::Render()
 	{
 		// positions for the animation
 		vec2 DirToCenter;
-		if(distance(m_AnimationStartPos, m_RotationCenter) > 0.5f)
+		if(DistToCenter > 0.5f)
 			DirToCenter = normalize(m_AnimationStartPos - m_RotationCenter);
 		else
 			DirToCenter = vec2(1, 0);
@@ -304,16 +342,23 @@ bool CMenuBackground::Render()
 			m_CurrentDirection = vec2(1.0f, 0.0f);
 
 		// move time
-		m_MoveTime = std::min(1.0f, m_MoveTime + std::clamp(Client()->RenderFrameTime(), 0.0f, 0.1f) * g_Config.m_ClCameraSpeed / 10.0f);
+		m_MoveTime += std::clamp(Client()->RenderFrameTime(), 0.0f, 0.1f) * g_Config.m_ClCameraSpeed / 10.0f;
 		float XVal = 1 - m_MoveTime;
 		XVal = std::pow(XVal, 7.0f);
 
 		m_Camera.m_Center = TargetPos + m_CurrentDirection * (XVal * Distance);
+		if(m_CurrentPosition < 0)
+		{
+			m_AnimationStartPos = m_Camera.m_Center;
+			m_MoveTime = 0.0f;
+		}
 
 		m_ChangedPosition = false;
 	}
 
 	CMapLayers::OnRender();
+
+	m_CurrentPosition = -1;
 
 	return true;
 }
@@ -325,13 +370,19 @@ CCamera *CMenuBackground::GetCurCamera()
 
 void CMenuBackground::ChangePosition(int PositionNumber)
 {
-	if(PositionNumber != POS_START && PositionNumber != POS_DEMOS && PositionNumber != POS_SETTINGS)
-		PositionNumber = POS_START;
-	if(PositionNumber == m_CurrentPosition)
-		return;
+	if(PositionNumber != m_CurrentPosition)
+	{
+		if(PositionNumber >= POS_START && PositionNumber < NUM_POS)
+		{
+			m_CurrentPosition = PositionNumber;
+		}
+		else
+		{
+			m_CurrentPosition = POS_START;
+		}
 
-	m_CurrentPosition = PositionNumber;
-	m_ChangedPosition = true;
+		m_ChangedPosition = true;
+	}
 	m_AnimationStartPos = m_Camera.m_Center;
 	m_RotationCenter = m_aPositions[m_CurrentPosition];
 	m_MoveTime = 0.0f;

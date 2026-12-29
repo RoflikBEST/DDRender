@@ -2,6 +2,7 @@
 #include <base/str.h>
 #include <base/windows.h>
 
+#include <engine/server/server.h>
 
 #include <game/gamecore.h>
 
@@ -1163,8 +1164,6 @@ TEST(Str, ValidFilename)
 	EXPECT_FALSE(str_valid_filename("NUL"));
 	EXPECT_FALSE(str_valid_filename("COM4"));
 	EXPECT_FALSE(str_valid_filename("lpt²"));
-	EXPECT_FALSE(str_valid_filename("CONIN$"));
-	EXPECT_FALSE(str_valid_filename("CONOUT$"));
 	// reserved names allowed as prefix if not separated by period
 	EXPECT_TRUE(str_valid_filename("console"));
 	EXPECT_TRUE(str_valid_filename("console.log"));
@@ -1172,11 +1171,6 @@ TEST(Str, ValidFilename)
 	EXPECT_TRUE(str_valid_filename("Auxiliary"));
 	EXPECT_TRUE(str_valid_filename("Null"));
 	EXPECT_TRUE(str_valid_filename("Null.txt"));
-	// reserved names not allowed if followed by space before period
-	EXPECT_FALSE(str_valid_filename("con .txt"));
-	EXPECT_FALSE(str_valid_filename("con .tar.gz"));
-	EXPECT_TRUE(str_valid_filename("COM1 abc"));
-	EXPECT_TRUE(str_valid_filename("COM1 abc.txt"));
 }
 
 TEST(Str, CleanWhitespaces)

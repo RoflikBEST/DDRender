@@ -10,6 +10,7 @@
 #include <engine/client/backend_sdl.h>
 #endif
 #include <engine/graphics.h>
+#include <engine/shared/video.h>
 
 #include <cstdint>
 
@@ -85,7 +86,10 @@ void CCommandProcessorFragment_OpenGL::SetState(const CCommandBuffer::SState &St
 		break;
 	case EBlendMode::ALPHA:
 		glEnable(GL_BLEND);
-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		if(m_DrawingTee)
+			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		else
+			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		break;
 	case EBlendMode::ADDITIVE:
 		glEnable(GL_BLEND);
@@ -175,6 +179,31 @@ void CCommandProcessorFragment_OpenGL::SetState(const CCommandBuffer::SState &St
 	// screen mapping
 	glMatrixMode(GL_PROJECTION);
 	glLoadIdentity();
+	// bestclient
+	const SScreenRotation &Rotation = State.m_ScreenRotation;
+	if(Rotation.Active())
+	{
+		const float aMatrix[16] = {
+			Rotation.m_Cos,
+			-Rotation.m_SinTimesAspect,
+			0.0f,
+			0.0f,
+			Rotation.m_SinOverAspect,
+			Rotation.m_Cos,
+			0.0f,
+			0.0f,
+			0.0f,
+			0.0f,
+			1.0f,
+			0.0f,
+			0.0f,
+			0.0f,
+			0.0f,
+			1.0f,
+		};
+		glMultMatrixf(aMatrix);
+	}
+	// bestclient
 	glOrtho(State.m_ScreenTL.x, State.m_ScreenBR.x, State.m_ScreenBR.y, State.m_ScreenTL.y, -10.0f, 10.f);
 #endif
 }
@@ -304,6 +333,155 @@ GfxOpenGLMessageCallback(GLenum Source,
 	log_log(GetLogSeverity(Severity), "gfx/opengl", "[%s] (importance: %s) %s", GetErrorName(Type), GetSeverityString(Severity), pMsg);
 }
 #endif
+
+void CCommandProcessorFragment_OpenGL::Cmd_LayerPass(const CCommandBuffer::SCommand_LayerPass *pCommand)
+{
+	auto &Frame = *pCommand->m_pFrame;
+#if defined(BACKEND_AS_OPENGL_ES)
+	Frame.m_Failed = true;
+#else
+	using EPass = IGraphics::ELayerPass;
+	const int Width = Frame.m_Width;
+	const int Height = Frame.m_Height;
+	if(!glGenFramebuffers || !glBlendFuncSeparate || !glBlitFramebuffer || Width <= 0 || Height <= 0)
+	{
+		Frame.m_Failed = true;
+		return;
+	}
+
+	auto Bind = [&](CExportTarget &Target) {
+		if(!Target.m_Fbo)
+		{
+			glGenFramebuffers(1, &Target.m_Fbo);
+			glGenRenderbuffers(1, &Target.m_Color);
+		}
+		glBindFramebuffer(GL_FRAMEBUFFER, Target.m_Fbo);
+		if(Target.m_Width != Width || Target.m_Height != Height)
+		{
+			glBindRenderbuffer(GL_RENDERBUFFER, Target.m_Color);
+			glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA16, Width, Height);
+			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, Target.m_Color);
+			GLint ActualWidth = 0;
+			glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &ActualWidth);
+			glBindRenderbuffer(GL_RENDERBUFFER, 0);
+			if(ActualWidth != Width || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+			{
+				log_error("gfx/opengl", "Could not allocate %dx%d RGBA16 export target", Width, Height);
+				Frame.m_Failed = true;
+				glBindFramebuffer(GL_FRAMEBUFFER, 0);
+				return false;
+			}
+			Target.m_Width = Width;
+			Target.m_Height = Height;
+		}
+		glViewport(0, 0, Width, Height);
+		return true;
+	};
+	auto ReadPixels = [&](std::vector<uint8_t> &vPixels) {
+		vPixels.resize((size_t)Width * Height * 8);
+		for(int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i)
+		{
+		}
+		glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_SHORT, vPixels.data());
+		const GLenum Error = glGetError();
+		if(Error != GL_NO_ERROR)
+		{
+			log_error("gfx/opengl", "Video readback failed (0x%x)", Error);
+			Frame.m_Failed = true;
+		}
+	};
+	auto Present = [&](GLuint Source) {
+		// The presentation copy is the only downscale. Both recorded passes
+		// were rasterized at the export resolution before this blit.
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+		if(m_LastClipEnable)
+			glDisable(GL_SCISSOR_TEST);
+		if(!Frame.m_Failed && m_CanvasWidth && m_CanvasHeight)
+		{
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, Source);
+			const float Scale = std::min((float)m_CanvasWidth / Width, (float)m_CanvasHeight / Height);
+			const int W = (int)(Width * Scale);
+			const int H = (int)(Height * Scale);
+			const int X = m_ViewportX + (m_CanvasWidth - W) / 2;
+			const int Y = m_ViewportY + (m_CanvasHeight - H) / 2;
+			glClear(GL_COLOR_BUFFER_BIT);
+			glBlitFramebuffer(0, 0, Width, Height, X, Y, X + W, Y + H, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+		}
+		if(m_LastClipEnable)
+			glEnable(GL_SCISSOR_TEST);
+		glBindFramebuffer(GL_FRAMEBUFFER, Source);
+	};
+	if(pCommand->m_Pass == EPass::BEGIN_FRAME)
+	{
+		Frame.m_Ready = false;
+		Bind(m_SceneTarget);
+	}
+	else if(pCommand->m_Pass == EPass::BEGIN_MAP || pCommand->m_Pass == EPass::BEGIN_TEE || pCommand->m_Pass == EPass::END_TEE)
+	{
+		if(Frame.m_Failed)
+			return;
+		const auto &Output = Frame.m_Output;
+		if(pCommand->m_Pass == EPass::BEGIN_MAP)
+		{
+			if(Output.Background())
+			{
+				ReadPixels(Frame.m_vBackground);
+				if(!Output.Tee() && !Output.Map())
+					Present(m_SceneTarget.m_Fbo);
+			}
+		}
+		else if(pCommand->m_Pass == EPass::BEGIN_TEE)
+		{
+			if(Output.Map() && Output.Tee())
+				ReadPixels(Frame.m_vMap);
+			if(!Bind(m_TeeTarget))
+				return;
+		}
+		else
+		{
+			if(Output.Tee())
+				ReadPixels(Frame.m_vTee);
+			// Keep the tee for preview and reuse the rear target for the foreground.
+			if(!Output.Map())
+				return;
+			if(!Bind(m_SceneTarget) || !Output.Tee())
+				return;
+		}
+		if(m_LastClipEnable)
+			glDisable(GL_SCISSOR_TEST);
+		GLfloat aClear[4];
+		glGetFloatv(GL_COLOR_CLEAR_VALUE, aClear);
+		glClearColor(0.f, 0.f, 0.f, 0.f);
+		glClear(GL_COLOR_BUFFER_BIT);
+		glClearColor(aClear[0], aClear[1], aClear[2], aClear[3]);
+		if(m_LastClipEnable)
+			glEnable(GL_SCISSOR_TEST);
+		m_DrawingTee = true;
+		glEnable(GL_BLEND);
+		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		m_LastBlendMode = EBlendMode::ALPHA;
+	}
+	else
+	{
+		if(!Frame.m_Failed && Frame.m_Composite)
+			ReadPixels(Frame.m_vBackground);
+		if(!Frame.m_Failed && Frame.m_Output.Map())
+			ReadPixels(Frame.m_Output.Tee() ? Frame.m_vFront : Frame.m_vMap);
+		if(m_DrawingTee)
+		{
+			m_DrawingTee = false;
+			glEnable(GL_BLEND);
+			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+			m_LastBlendMode = EBlendMode::ALPHA;
+		}
+		if(Frame.m_Composite || Frame.m_Output.Map() || Frame.m_Output.Tee())
+			Present(Frame.m_Composite || !Frame.m_Output.Tee() ? m_SceneTarget.m_Fbo : m_TeeTarget.m_Fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		glViewport(m_ViewportX, m_ViewportY, m_CanvasWidth, m_CanvasHeight);
+		Frame.m_Ready = !Frame.m_Failed;
+	}
+#endif
+}
 
 bool CCommandProcessorFragment_OpenGL::GetPresentedImageData(uint32_t &Width, uint32_t &Height, CImageInfo::EImageFormat &Format, std::vector<uint8_t> &vDstData)
 {
@@ -942,6 +1120,11 @@ void CCommandProcessorFragment_OpenGL::Cmd_TextTexture_Update(const CCommandBuff
 	TextureUpdate(pCommand->m_Slot, pCommand->m_X, pCommand->m_Y, pCommand->m_Width, pCommand->m_Height, GL_ALPHA, pCommand->m_pData);
 }
 
+void CCommandProcessorFragment_OpenGL::Cmd_Texture_Update(const CCommandBuffer::SCommand_Texture_Update *pCommand)
+{
+	TextureUpdate(pCommand->m_Slot, pCommand->m_X, pCommand->m_Y, pCommand->m_Width, pCommand->m_Height, GL_RGBA, pCommand->m_pData);
+}
+
 void CCommandProcessorFragment_OpenGL::Cmd_TextTextures_Destroy(const CCommandBuffer::SCommand_TextTextures_Destroy *pCommand)
 {
 	DestroyTexture(pCommand->m_Slot);
@@ -1009,10 +1192,6 @@ void CCommandProcessorFragment_OpenGL::Cmd_Render(const CCommandBuffer::SCommand
 	default:
 		dbg_assert_failed("Invalid primitive type: %d", (int)pCommand->m_PrimType);
 	};
-
-	glDisableClientState(GL_VERTEX_ARRAY);
-	glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-	glDisableClientState(GL_COLOR_ARRAY);
 #endif
 }
 
@@ -1096,6 +1275,16 @@ ERunCommandReturnTypes CCommandProcessorFragment_OpenGL::RunCommand(const CComma
 		Cmd_Init(static_cast<const SCommand_Init *>(pBaseCommand));
 		break;
 	case CCommandProcessorFragment_OpenGL::CMD_SHUTDOWN:
+	#ifndef BACKEND_AS_OPENGL_ES
+		for(auto *pTarget : {&m_SceneTarget, &m_TeeTarget})
+		{
+			if(pTarget->m_Fbo)
+			{
+				glDeleteFramebuffers(1, &pTarget->m_Fbo);
+				glDeleteRenderbuffers(1, &pTarget->m_Color);
+			}
+		}
+	#endif
 		Cmd_Shutdown(static_cast<const SCommand_Shutdown *>(pBaseCommand));
 		break;
 	case CCommandBuffer::CMD_TEXTURE_CREATE:
@@ -1112,6 +1301,12 @@ ERunCommandReturnTypes CCommandProcessorFragment_OpenGL::RunCommand(const CComma
 		break;
 	case CCommandBuffer::CMD_TEXT_TEXTURE_UPDATE:
 		Cmd_TextTexture_Update(static_cast<const CCommandBuffer::SCommand_TextTexture_Update *>(pBaseCommand));
+		break;
+	case CCommandBuffer::CMD_LAYER_PASS:
+		Cmd_LayerPass(static_cast<const CCommandBuffer::SCommand_LayerPass *>(pBaseCommand));
+		break;
+	case CCommandBuffer::CMD_TEXTURE_UPDATE:
+		Cmd_Texture_Update(static_cast<const CCommandBuffer::SCommand_Texture_Update *>(pBaseCommand));
 		break;
 	case CCommandBuffer::CMD_CLEAR:
 		Cmd_Clear(static_cast<const CCommandBuffer::SCommand_Clear *>(pBaseCommand));
@@ -1151,6 +1346,11 @@ ERunCommandReturnTypes CCommandProcessorFragment_OpenGL::RunCommand(const CComma
 	case CCommandBuffer::CMD_RENDER_QUAD_CONTAINER: Cmd_RenderQuadContainer(static_cast<const CCommandBuffer::SCommand_RenderQuadContainer *>(pBaseCommand)); break;
 	case CCommandBuffer::CMD_RENDER_QUAD_CONTAINER_EX: Cmd_RenderQuadContainerEx(static_cast<const CCommandBuffer::SCommand_RenderQuadContainerEx *>(pBaseCommand)); break;
 	case CCommandBuffer::CMD_RENDER_QUAD_CONTAINER_SPRITE_MULTIPLE: Cmd_RenderQuadContainerAsSpriteMultiple(static_cast<const CCommandBuffer::SCommand_RenderQuadContainerAsSpriteMultiple *>(pBaseCommand)); break;
+	// bestclient
+	case CCommandBuffer::CMD_SWAP:
+		Cmd_BeforeSwap();
+		return ERunCommandReturnTypes::RUN_COMMAND_COMMAND_UNHANDLED;
+	// bestclient
 	default: return ERunCommandReturnTypes::RUN_COMMAND_COMMAND_UNHANDLED;
 	}
 
@@ -1170,7 +1370,7 @@ void CCommandProcessorFragment_OpenGL2::SetState(const CCommandBuffer::SState &S
 	{
 		m_LastBlendMode = EBlendMode::ALPHA;
 		glEnable(GL_BLEND);
-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, m_DrawingTee ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	}
 	if(State.m_BlendMode != m_LastBlendMode && State.m_BlendMode != EBlendMode::NONE)
 	{
@@ -1183,11 +1383,11 @@ void CCommandProcessorFragment_OpenGL2::SetState(const CCommandBuffer::SState &S
 			break;
 		case EBlendMode::ALPHA:
 			// glEnable(GL_BLEND);
-			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, m_DrawingTee ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 			break;
 		case EBlendMode::ADDITIVE:
 			// glEnable(GL_BLEND);
-			glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, m_DrawingTee ? GL_ONE : GL_SRC_ALPHA, GL_ONE);
 			break;
 		default:
 			dbg_assert_failed("Invalid blend mode: %d", (int)State.m_BlendMode);
@@ -1289,10 +1489,11 @@ void CCommandProcessorFragment_OpenGL2::SetState(const CCommandBuffer::SState &S
 		}
 	}
 
-	if(pProgram->m_LastScreenTL != State.m_ScreenTL || pProgram->m_LastScreenBR != State.m_ScreenBR)
+	if(pProgram->m_LastScreenTL != State.m_ScreenTL || pProgram->m_LastScreenBR != State.m_ScreenBR || pProgram->m_LastScreenRotation != State.m_ScreenRotation) // bestclient
 	{
 		pProgram->m_LastScreenTL = State.m_ScreenTL;
 		pProgram->m_LastScreenBR = State.m_ScreenBR;
+		pProgram->m_LastScreenRotation = State.m_ScreenRotation; // bestclient
 
 		// screen mapping
 		// orthographic projection matrix
@@ -1307,6 +1508,18 @@ void CCommandProcessorFragment_OpenGL2::SetState(const CCommandBuffer::SState &S
 			0,
 			-((State.m_ScreenTL.y + State.m_ScreenBR.y) / (State.m_ScreenTL.y - State.m_ScreenBR.y)),
 		};
+
+		// bestclient
+		if(State.m_ScreenRotation.Active())
+		{
+			for(int Column : {0, 1, 3})
+			{
+				const vec2 Transformed = State.m_ScreenRotation.Apply({m[Column], -m[Column + 4]});
+				m[Column] = Transformed.x;
+				m[Column + 4] = -Transformed.y;
+			}
+		}
+		// bestclient
 
 		// transpose bcs of column-major order of opengl
 		glUniformMatrix4x2fv(pProgram->m_LocPos, 1, true, (float *)&m);

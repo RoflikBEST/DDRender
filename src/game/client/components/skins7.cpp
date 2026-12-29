@@ -21,6 +21,9 @@
 #include <engine/shared/protocol7.h>
 #include <engine/storage.h>
 
+#include <generated/client_data7.h> // bestclient
+
+#include <game/client/components/bestclient/animated_skin.h> // bestclient
 #include <game/client/gameclient.h>
 #include <game/localization.h>
 
@@ -47,6 +50,7 @@ void CSkins7::CSkinPart::ApplyTo(CTeeRenderInfo::CSixup &SixupRenderInfo) const
 	if(m_Type == protocol7::SKINPART_BODY)
 	{
 		SixupRenderInfo.m_BloodColor = m_BloodColor;
+		SixupRenderInfo.m_pAnimatedSkinMask = m_pAnimatedSkinMask; // bestclient
 	}
 }
 
@@ -148,6 +152,21 @@ bool CSkins7::LoadSkinPart(int PartType, const char *pName, int DirType)
 		return false;
 	}
 
+	// Keep 0.6 and 0.7 skin memory usage under the same quality limit. // bestclient
+	const size_t MaxWidth = (size_t)g_Config.m_ClSkinMaxWidth;
+	if(Info.m_Width > MaxWidth)
+	{
+		size_t NewWidth = MaxWidth;
+		size_t NewHeight = (NewWidth * Info.m_Height) / Info.m_Width;
+		if(NewWidth < 1)
+			NewWidth = 1;
+		if(NewHeight < 1)
+			NewHeight = 1;
+		log_info("skins7", "Downscaling skin part '%s/%s' from %" PRIzu "x%" PRIzu " to %" PRIzu "x%" PRIzu,
+			CSkins7::ms_apSkinPartNames[PartType], pName, Info.m_Width, Info.m_Height, NewWidth, NewHeight);
+		ResizeImage(Info, NewWidth, NewHeight); // bestclient
+	}
+
 	CSkinPart Part;
 	Part.m_Type = PartType;
 	Part.m_Flags = 0;
@@ -162,6 +181,13 @@ bool CSkins7::LoadSkinPart(int PartType, const char *pName, int DirType)
 	str_copy(Part.m_aName, pName, std::min(PartNameSize + 1, sizeof(Part.m_aName)));
 	Part.m_OriginalTexture = Graphics()->LoadTextureRaw(Info, 0, aFilename);
 	Part.m_BloodColor = DetermineBloodColor(Part.m_Type, Info);
+	if(PartType == protocol7::SKINPART_BODY) // bestclient
+	{
+		const auto &BodySprite = client_data7::g_pData->m_aSprites[client_data7::SPRITE_TEE_BODY];
+		const int CellW = Info.m_Width / BodySprite.m_pSet->m_Gridx;
+		const int CellH = Info.m_Height / BodySprite.m_pSet->m_Gridy;
+		Part.m_pAnimatedSkinMask = MakeAnimatedSkinMask(Info, BodySprite.m_X * CellW, BodySprite.m_Y * CellH, BodySprite.m_W * CellW, BodySprite.m_H * CellH);
+	} // bestclient
 	ConvertToGrayscale(Info);
 	Part.m_ColorableTexture = Graphics()->LoadTextureRawMove(Info, 0, aFilename);
 
@@ -368,7 +394,7 @@ void CSkins7::OnInit()
 	InitPlaceholderSkinParts();
 
 	Refresh([this]() {
-		GameClient()->m_Menus.RenderLoading(Localize("Loading DDRender"), Localize("Loading skin files"), 0);
+		GameClient()->m_Menus.RenderLoading(Localize("Loading DDNet Client"), Localize("Loading skin files"), 0);
 	});
 }
 
