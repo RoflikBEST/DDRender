@@ -97,6 +97,30 @@ Demos
 Effects
 == Эффекты
 
+Import settings
+== Перенос настроек
+
+Choose a client to import appearance, sound and sensitivity.
+== Откуда перенести оформление, звук и чувствительность мыши?
+
+Your original settings will stay unchanged.
+== Исходные настройки останутся без изменений.
+
+Import all
+== Перенести из всех
+
+Skip
+== Пропустить
+
+For shared settings, BestClient takes priority, then TClient.
+== При совпадении настроек приоритет у BestClient, затем у TClient.
+
+No compatible settings found in the DDNet folder.
+== В папке DDNet нет совместимых настроек.
+
+Could not save DDRender settings.
+== Не удалось сохранить настройки DDRender.
+
 Camera tilt
 == Наклон камеры
 

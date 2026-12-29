@@ -50,6 +50,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -720,7 +721,8 @@ void CMenus::OnInterfacesInit(CGameClient *pClient)
 void CMenus::OnInit()
 {
 	m_MenuPage = PAGE_DEMOS;
-
+	if(!std::getenv("DDRENDER_HEADLESS") && !Storage()->FileExists(s_aConfigDomains[ConfigDomain::DDNET].m_aConfigPath, IStorage::TYPE_SAVE))
+		ShowSettingsImport(true);
 
 	Console()->Chain("snd_enable", ConchainUpdateMusicState, this);
 	Console()->Chain("snd_enable_music", ConchainUpdateMusicState, this);
@@ -977,6 +979,12 @@ void CMenus::Render()
 
 void CMenus::RenderPopupFullscreen(CUIRect Screen)
 {
+	if(m_Popup == POPUP_IMPORT_SETTINGS)
+	{
+		RenderSettingsImport(Screen);
+		return;
+	}
+
 	char aBuf[1536];
 	const char *pTitle = "";
 	const char *pExtraText = "";

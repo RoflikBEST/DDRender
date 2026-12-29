@@ -25,10 +25,10 @@ namespace BestClientUiTheme
 		Current = std::clamp(Current, 0.0f, 1.0f);
 
 		CUIRect Rail;
-		pRect->HMargin(3.0f, &Rail);
+		pRect->HMargin(std::max(3.0f, (pRect->h - 12.0f) * 0.5f), &Rail);
 		const float Rounding = SliderRounding(Rail.h);
 
-		const bool InsideRail = pUi->MouseHovered(&Rail);
+		const bool InsideRail = pUi->MouseHovered(pRect);
 		bool Grabbed = false;
 
 		if(pUi->CheckActiveItem(pId))
@@ -79,7 +79,7 @@ namespace BestClientUiTheme
 
 		if(pValueText && pValueText[0])
 		{
-			const float FontSize = pRect->h * CUi::ms_FontmodHeight * 0.8f;
+			const float FontSize = std::min(pRect->h, 18.0f) * CUi::ms_FontmodHeight * 0.8f;
 			SLabelProperties Props;
 			if(!IsCustomUiTextGradient())
 				Props.SetColor(SliderValueColor());

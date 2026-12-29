@@ -3119,6 +3119,7 @@ if(CLIENT)
     components/menus.cpp
     components/menus.h
     components/menus_demo.cpp
+    components/menus_import.cpp
     components/menus_settings.cpp
     components/menus_settings_appearance.cpp
     components/menus_settings_assets.cpp

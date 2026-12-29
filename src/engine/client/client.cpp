@@ -13,8 +13,6 @@
 #include <base/hash.h>
 #include <base/hash_ctxt.h>
 #include <base/io.h>
-#include <engine/shared/linereader.h>
-#include <charconv>
 #include <base/log.h>
 #include <base/logger.h>
 #include <base/math.h>
@@ -1149,121 +1147,6 @@ const char *CClient::DummyName()
 const char *CClient::ErrorString() const
 {
 	return m_aNetClient[CONN_MAIN].ErrorString();
-}
-
-static void ImportDemoPreferences()
-{
-	char aDir[IO_MAX_PATH_LENGTH];
-	if(fs_storage_path("DDNet", aDir, sizeof(aDir)))
-		return;
-	struct CField
-	{
-		const char *m_pName;
-		int *m_pInt;
-		unsigned *m_pColor;
-		long long m_Min, m_Max;
-	};
-	static const CField s_aFields[] = {
-#define SET_CONFIG_DOMAIN(Domain)
-#define MACRO_CONFIG_INT(Name, Script, Def, Min, Max, Flags, Desc) {#Script, &g_Config.m_##Name, nullptr, Min, Max},
-#define MACRO_CONFIG_COL(Name, Script, Def, Flags, Desc) {#Script, nullptr, &g_Config.m_##Name, 0, 0xffffffffLL},
-#define MACRO_CONFIG_STR(Name, Script, Len, Def, Flags, Desc)
-#include <engine/shared/config_includes.h>
-#undef MACRO_CONFIG_INT
-#undef MACRO_CONFIG_COL
-#undef MACRO_CONFIG_STR
-#undef SET_CONFIG_DOMAIN
-	};
-	int Imported = 0;
-	const char *apFiles[] = {"settings_ddnet.cfg", "settings_tclient.cfg", "settings_BestClient.cfg"};
-	const char *apNames[] = {"DDNet", "TClient", "BestClient"};
-	SDL_MessageBoxButtonData aButtons[5] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, -1, "Пропустить"}};
-	int Count = 1;
-	for(int i = 0; i < 3; ++i)
-	{
-		char aPath[IO_MAX_PATH_LENGTH];
-		str_format(aPath, sizeof(aPath), "%s/%s", aDir, apFiles[i]);
-		if(fs_is_file(aPath))
-			aButtons[Count++] = {0, i, apNames[i]};
-	}
-	if(Count == 1)
-		return;
-	if(Count > 2)
-		aButtons[Count++] = {0, 3, "Все"};
-	const SDL_MessageBoxData Dialog = {SDL_MESSAGEBOX_INFORMATION, nullptr, "DDRender",
-		"Откуда перенести оформление, эффекты и звук?\nИсходные настройки останутся без изменений.\nПри выборе всех приоритет у BestClient, затем у TClient.",
-		Count, aButtons, nullptr};
-	int Source = -1;
-	if(SDL_ShowMessageBox(&Dialog, &Source) != 0 || Source < 0)
-		return;
-
-	for(int i = 0; i < 3; ++i)
-	{
-		if(Source != 3 && Source != i)
-			continue;
-		const char *pFile = apFiles[i];
-		char aPath[IO_MAX_PATH_LENGTH];
-		str_format(aPath, sizeof(aPath), "%s/%s", aDir, pFile);
-		CLineReader Reader;
-		if(!Reader.OpenFile(io_open(aPath, IOFLAG_READ)))
-			continue;
-		while(const char *pLine = Reader.Get())
-		{
-			const char *pSpace = str_find(pLine, " ");
-			if(!pSpace)
-				continue;
-			const std::string Key(pLine, pSpace);
-			const char *pValue = str_skip_whitespaces_const(pSpace);
-			const char *pEnd = pValue + str_length(pValue);
-			if(pEnd - pValue >= 2 && *pValue == '"' && pEnd[-1] == '"')
-			{
-				const std::string Value(pValue + 1, pEnd - 1);
-				if(Value.find_first_of("/\\\":;") != std::string::npos || Value == "." || Value == "..")
-					continue;
-				auto Copy = [&](const char *pKey, auto &Dest) {
-					if(Key == pKey && Value.size() < sizeof(Dest))
-					{
-						str_copy(Dest, Value.c_str());
-						++Imported;
-					}
-				};
-				Copy("cl_asset_game", g_Config.m_ClAssetGame);
-				Copy("cl_asset_emoticons", g_Config.m_ClAssetEmoticons);
-				Copy("cl_asset_particles", g_Config.m_ClAssetParticles);
-				Copy("cl_asset_hud", g_Config.m_ClAssetHud);
-				Copy("cl_asset_extras", g_Config.m_ClAssetExtras);
-				Copy("cl_assets_entities", g_Config.m_ClAssetsEntities);
-				Copy("cl_asset_cursor", g_Config.m_ClAssetCursor);
-				Copy("cl_asset_arrow", g_Config.m_ClAssetArrow);
-				Copy("snd_pack", g_Config.m_SndPack);
-				Copy("player_skin", g_Config.m_ClPlayerSkin);
-				Copy("bc_frozen_skin", g_Config.m_BcFrozenSkin);
-				continue;
-			}
-			bool Visual = false;
-			for(const char *pPrefix : {"cl_nameplates", "cl_show", "cl_chat", "cl_message", "cl_laser", "cl_hook", "cl_text_entities", "cl_background", "cl_overlay", "cl_dyncam", "cl_smooth", "cl_default_zoom", "cl_freeze", "cl_fat_skins", "cl_airjump", "cl_direction", "cl_spec", "tc_tee", "tc_rainbow", "tc_color", "tc_frozen", "tc_render", "bc_jelly", "bc_fgf", "bc_enchant", "bc_weather", "bc_glow", "bc_motion_blur", "bc_gradient", "bc_chat_bubble", "bc_cursor_trail", "bc_3d", "bc_lightning", "bc_animated_skin", "bc_nameplate", "bc_laser", "bc_rocket", "bc_frozen", "bc_hook", "bc_tee", "bc_weapon", "bc_trail", "bc_particle", "bc_camera", "snd_game", "snd_volume", "snd_map_volume", "ui_color", "player_color", "player_use_custom_color"})
-				if(str_startswith(Key.c_str(), pPrefix))
-					Visual = true;
-			if(!Visual || Key == "cl_smooth_zoom_time")
-				continue;
-			long long Value;
-			const auto Parsed = std::from_chars(pValue, pEnd, Value);
-			if(Parsed.ec != std::errc() || Parsed.ptr != pEnd)
-				continue;
-			for(const auto &Field : s_aFields)
-			{
-				if(Key != Field.m_pName || Value < Field.m_Min || Value > Field.m_Max)
-					continue;
-				if(Field.m_pInt)
-					*Field.m_pInt = (int)Value;
-				else
-					*Field.m_pColor = (unsigned)Value;
-				++Imported;
-				break;
-			}
-		}
-	}
-	log_info("ddrender", "Imported %d local appearance settings", Imported);
 }
 
 void CClient::Render()
@@ -3702,8 +3585,6 @@ int main(int argc, const char **argv)
 		pConsole->ExecuteLine("add_bindwheel \"HUD\" \"toggle cl_showhud 0 1\"", IConsole::CLIENT_ID_UNSPECIFIED);
 		pConsole->ExecuteLine("add_bindwheel \"Zoom -\" \"zoom-\"", IConsole::CLIENT_ID_UNSPECIFIED);
 		pConsole->ExecuteLine("add_bindwheel \"Play / Pause\" \"demo_play\"", IConsole::CLIENT_ID_UNSPECIFIED);
-		if(!SDL_getenv("DDRENDER_HEADLESS"))
-			ImportDemoPreferences();
 	}
 	else
 	{

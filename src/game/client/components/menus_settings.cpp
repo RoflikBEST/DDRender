@@ -134,13 +134,13 @@ void CMenus::RenderSettings(CUIRect MainView)
 	};
 	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
 	const int TabCorners = NavOnLeft ? IGraphics::CORNER_L : IGraphics::CORNER_R;
-	const float TabHeight = std::min(40.0f, TabBar.h / std::size(aTabs));
+	const float TabHeight = std::min(36.0f, TabBar.h / std::size(aTabs));
 	bool ValidPage = false;
 	for(const auto &Tab : aTabs)
 	{
 		const int i = Tab.m_Page;
-		TabBar.HSplitTop(TabHeight * 0.2f, nullptr, &TabBar);
-		TabBar.HSplitTop(TabHeight * 0.8f, &Button, &TabBar);
+		TabBar.HSplitTop(TabHeight * 0.25f, nullptr, &TabBar);
+		TabBar.HSplitTop(TabHeight * 0.75f, &Button, &TabBar);
 		if(DoButton_MenuTab(&s_aTabButtons[i], Tab.m_pName, g_Config.m_UiSettingsPage == i, &Button, TabCorners, &m_aAnimatorsSettingsTab[i]))
 			g_Config.m_UiSettingsPage = i;
 		ValidPage |= g_Config.m_UiSettingsPage == i;

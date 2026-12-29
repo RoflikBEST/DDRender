@@ -479,6 +479,10 @@ protected:
 	// found in menus.cpp
 	void Render();
 	void RenderPopupFullscreen(CUIRect Screen);
+	std::array<std::string, 3> m_aImportPaths;
+	void ShowSettingsImport(bool Automatic);
+	void RenderSettingsImport(CUIRect Screen);
+	int ImportSettings(int Source);
 	void RenderPopupConnecting(CUIRect Screen);
 	void RenderPopupLoading(CUIRect Screen);
 #if defined(CONF_VIDEORECORDER)
@@ -787,7 +791,7 @@ public:
 		POPUP_MESSAGE, // generic message popup (one button)
 		POPUP_CONFIRM, // generic confirmation popup (two buttons)
 		POPUP_DISCONNECTED,
-		POPUP_LANGUAGE,
+		POPUP_IMPORT_SETTINGS,
 		POPUP_RENAME_DEMO,
 		POPUP_RENDER_DEMO,
 		POPUP_RENDER_DONE,

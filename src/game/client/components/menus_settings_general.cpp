@@ -66,14 +66,23 @@ void CMenus::RenderSettingsGeneral(CUIRect MainView)
 
 		Left.HSplitTop(10.0f, nullptr, &Left);
 		DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_BcDynamicCamera, Localize("Camera tilt"), &g_Config.m_BcDynamicCamera, &Left, 20.0f);
-		Left.HSplitTop(24.0f, &Button, &Left);
+		Left.HSplitTop(20.0f, &Button, &Left);
 		Ui()->DoScrollbarOption(&g_Config.m_BcDynamicCameraStrength, &g_Config.m_BcDynamicCameraStrength, &Button, BcLocalize("Tilt strength"), 1, 30);
-		Left.HSplitTop(24.0f, &Button, &Left);
+		Left.HSplitTop(20.0f, &Button, &Left);
 		Ui()->DoScrollbarOption(&g_Config.m_BcDynamicCameraSpeed, &g_Config.m_BcDynamicCameraSpeed, &Button, BcLocalize("Tilt speed"), 1, 10);
 
 		Right.HSplitTop(5.0f, nullptr, &Right);
 		RenderLanguageSelection(Right); // bestclient
 	}
+
+	CUIRect Footer, Scale, Import;
+	ClientSettings.HSplitBottom(32.0f, &ClientSettings, &Footer);
+	Footer.HSplitTop(10.0f, nullptr, &Footer);
+	Footer.VSplitMid(&Scale, &Import, 20.0f);
+	Ui()->DoScrollbarOption(&g_Config.m_UiScale, &g_Config.m_UiScale, &Scale, BcLocalize("UI scale"), 50, 110, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_DELAYUPDATE, "%");
+	static CButtonContainer s_Import;
+	if(DoButton_Menu(&s_Import, Localize("Import settings"), 0, &Import))
+		ShowSettingsImport(false);
 
 	RenderThemeSelection(ClientSettings);
 }
